@@ -312,7 +312,7 @@ subst "${MTLS_CONF}" "CHANGEME_MTLS_GATEWAY_SECRET" "${MTLS_GW_SECRET}"
 chmod 600 "${MTLS_CONF}"   # nginx reads config as root; keep the marker off other host users
 ok "rendered config/nginx/conf.d/30-iot-mtls.conf"
 
-# --- APISIX runtime + declarative config (read by root in-container) ---
+# --- APISIX runtime + declarative config (container runs as uid 636) ---
 APISIX_CFG="${ROOT_DIR}/config/apisix/config.yaml"
 render "${APISIX_CFG}.tpl"
 subst "${APISIX_CFG}" "CHANGEME_APISIX_ADMIN_KEY" "${APISIX_KEY}"
@@ -378,6 +378,23 @@ if count:
     with open(yaml_path, "w") as f:
         f.write(new)
 PY
+
+# apache/apisix:3.11.0-debian runs as uid 636 (not root), and its entrypoint
+# rewrites config.yaml in place when APISIX_STAND_ALONE=true. On Linux, keep
+# base mode 0600 (apisix.yaml embeds the TLS private key) and grant access
+# only to APISIX_UID (default 636): chown when root, POSIX ACL when non-root.
+APISIX_UID="${APISIX_UID:-636}"
+if [ "$(uname -s)" = "Linux" ]; then
+  if [ "$(id -u)" -eq 0 ]; then
+    chown "${APISIX_UID}:${APISIX_UID}" "${APISIX_CFG}" "${APISIX_YAML}" 2>/dev/null || true
+  elif command -v setfacl >/dev/null 2>&1; then
+    if ! (setfacl -m "u:${APISIX_UID}:rw" "${APISIX_CFG}" && setfacl -m "u:${APISIX_UID}:r" "${APISIX_YAML}"); then
+      warn "Could not set POSIX ACL for APISIX uid ${APISIX_UID} on config/apisix/{config,apisix}.yaml; tesa-apisix may fail with Permission denied"
+    fi
+  else
+    warn "setfacl not found; apache/apisix runs as uid ${APISIX_UID} and cannot read 0600 config/apisix/{config,apisix}.yaml as non-root. Install 'acl' and re-run, or grant uid ${APISIX_UID} rw/r access."
+  fi
+fi
 
 step "Done"
 ok "Secrets ready. Next: ./scripts/install.sh   (or: make install)"
