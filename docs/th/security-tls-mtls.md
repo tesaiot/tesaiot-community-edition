@@ -132,6 +132,27 @@ bundle ได้ ไฟล์ `ca-bundle.pem` เริ่มจาก bootstrap
 append นี่แหละที่ใช้ตรวจใบรับรองอุปกรณ์จริง การเปลี่ยนเป็น `optional` จะรองรับ fleet แบบผสม
 (API ตัดสินรายคำขอ) แต่เสีย guarantee แบบ fail-closed — ไม่แนะนำ
 
+### การใช้ Let's Encrypt / Public CA สำหรับ serverTLS
+
+`config/nginx/conf.d/10-redirect.conf` เปิดเส้นทาง `/.well-known/acme-challenge/`
+จาก `/var/www/certbot` ซึ่ง `docker-compose.yml` mount แบบ read-only จาก
+`${CERTBOT_WEBROOT:-./config/certbot/www}` เมื่อพอร์ต `80` เข้าถึงได้จากโดเมนของคุณ
+สามารถขอใบรับรองได้โดยไม่ต้องหยุด nginx:
+
+```bash
+certbot certonly --webroot -w ./config/certbot/www -d "$DOMAIN"
+cp -L "/etc/letsencrypt/live/${DOMAIN}/fullchain.pem" config/tls/server-cert.pem
+cp -L "/etc/letsencrypt/live/${DOMAIN}/privkey.pem"   config/tls/server-key.pem
+chmod 644 config/tls/server-cert.pem
+chmod 600 config/tls/server-key.pem
+docker compose restart nginx
+```
+
+หมายเหตุ: ใบรับรองจาก Public CA ใช้สำหรับ serverTLS เท่านั้น (ใบรับรอง mTLS ของอุปกรณ์ยังคงใช้
+Vault PKI ใน `ca-bundle.pem`) และหากรัน `make set-domain` ภายหลัง ไฟล์
+`server-cert.pem` / `server-key.pem` จะถูกสร้างใหม่เป็นแบบ self-signed จึงต้องคัดลอกใบรับรอง
+Public CA กลับเข้าไปอีกครั้ง
+
 ## คำแนะนำสำหรับ production
 
 - เปลี่ยนใบรับรอง self-signed ครั้งแรกเป็นใบรับรองจาก Vault PKI ทันที (รัน `make init-pki`)
