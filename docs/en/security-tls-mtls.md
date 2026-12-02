@@ -178,10 +178,34 @@ The CA bundle (`ca-bundle.pem`) is the trust anchor nginx and EMQX use to verify
 
 ### Option B — Let's Encrypt / public CA
 
-Put your fullchain and key at `config/tls/server-cert.pem` /
-`config/tls/server-key.pem` (the `10-redirect.conf` server block already serves
-the `/.well-known/acme-challenge/` path). Restart nginx. Note: a public CA only
-covers serverTLS; mTLS client certs still come from Vault PKI.
+`config/nginx/conf.d/10-redirect.conf` serves `/.well-known/acme-challenge/`
+from `/var/www/certbot`, which `docker-compose.yml` bind-mounts read-only from
+`${CERTBOT_WEBROOT:-./config/certbot/www}`. With port `80` reachable for your
+domain, issue a certificate without stopping nginx:
+
+```bash
+certbot certonly --webroot -w ./config/certbot/www -d "$DOMAIN"
+```
+
+Copy the certificate and key into `config/tls/` with `-L` (dereferencing
+Certbot's `live/` symlinks), keeping `ca-bundle.pem` untouched for mTLS, then
+restart nginx:
+
+```bash
+cp -L "/etc/letsencrypt/live/${DOMAIN}/fullchain.pem" config/tls/server-cert.pem
+cp -L "/etc/letsencrypt/live/${DOMAIN}/privkey.pem"   config/tls/server-key.pem
+chmod 644 config/tls/server-cert.pem
+chmod 600 config/tls/server-key.pem
+docker compose restart nginx
+```
+
+Note:
+- A public CA only covers serverTLS; mTLS client certs still come from Vault PKI
+  (`ca-bundle.pem`).
+- Re-running `make set-domain` regenerates self-signed `server-cert.pem` /
+  `server-key.pem`, so re-copy your public CA files afterward.
+- Schedule renewal with a Certbot `--deploy-hook` or host timer that repeats the
+  `cp -L` and `docker compose restart nginx` steps.
 
 ---
 

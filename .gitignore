@@ -73,6 +73,10 @@ backups/*
 logs/*
 !logs/.gitkeep
 
+# ACME / Let's Encrypt HTTP-01 challenge webroot (mounted into nginx)
+config/certbot/www/*
+!config/certbot/www/.gitkeep
+
 # OS / editor
 .DS_Store
 Thumbs.db
