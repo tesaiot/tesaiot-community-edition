@@ -57,6 +57,9 @@ RUN test -f dist/index.html || (echo "Build failed!" && exit 1)
 # nginx in docker-compose.yml)
 FROM nginx:1.30.7-alpine
 
+# Pull Alpine security patches (e.g. openssl/libxml2) while keeping nginx pinned
+RUN apk upgrade --no-cache
+
 # Build arguments for build info + image labels
 ARG CACHEBUST=1
 ARG BUILD_DATE=unknown
