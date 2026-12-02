@@ -267,7 +267,6 @@ def issue_certificate(device_id):
 
         # Policy gate: default CSR-first; allow auto-generate only if policy permits
         try:
-            from ..core.database import get_db
             db = get_db()
             org_id = (g.current_user or {}).get('organization_id')
             pol = (db.org_policies.find_one({'organization_id': org_id}) or {}).get('certificate', {}) if (db and org_id) else {}
@@ -294,7 +293,6 @@ def issue_certificate(device_id):
         try:
             # Enforce PKI-backed issuance on fallback as well (no placeholders)
             from ..services.pki_provisioning_service import PKIProvisioningService
-            from ..core.database import get_db, get_vault
 
             db = get_db()
             if db is None:
