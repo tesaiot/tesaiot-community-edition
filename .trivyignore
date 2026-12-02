@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright TESAIoT Platform contributors
+#
+# Temporary expiring ignore for tar@7.5.22 bundled inside npm@11.21.2
+# (inBundle: true), pulled by @node-red/registry@5.0.10 in
+# examples/applications/nodered-integration/package-lock.json.
+# Top-level tar is overridden to 8.0.5 and services/admin-ui no longer depends
+# on tar; no npm release on the registry (up through 11.21.3 / 12.2.3) bundles
+# tar >= 8.0.0 yet. Revert once npm ships tar >= 8.0.0.
+CVE-2026-140252 exp:2027-01-15
