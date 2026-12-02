@@ -253,5 +253,8 @@ else
 fi
 
 step "Done"
-ok "Vault PKI ready. Restart vault-agent so it picks up the new AppRole:"
-echo "    docker compose restart vault-agent emqx api"
+# `up -d --force-recreate` (NOT `restart`): `restart` never re-reads the updated
+# API_ROLE_ID / API_SECRET_ID written to .env above, while `--force-recreate`
+# also restarts vault-agent and emqx so they pick up the new AppRole files/certs.
+ok "Vault PKI ready. Recreate services so they pick up the new AppRole and .env:"
+echo "    docker compose up -d --force-recreate vault-agent emqx api"
