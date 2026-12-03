@@ -347,8 +347,8 @@ export default function FullUserManagement() {
     if (currentUser?.role === 'super_admin' || currentUser?.email === 'admin@tesa.local') return true;
     
     // Organization Admin can only manage users in their own organization
-    // Handle both 'org_admin' and 'organization_admin' role names
-    if (currentUser?.role === 'org_admin' || currentUser?.role === 'organization_admin' || hasBDHOrgAdminAccess) {
+    // Handle 'org_admin', 'organization_admin', and bootstrap/wizard 'admin' roles
+    if (currentUser?.role === 'org_admin' || currentUser?.role === 'organization_admin' || currentUser?.role === 'admin' || hasBDHOrgAdminAccess) {
       // Cannot manage super admins
       if (user.role === 'super_admin') return false;
       // Can only manage users in same organization
