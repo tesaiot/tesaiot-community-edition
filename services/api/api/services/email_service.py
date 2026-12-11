@@ -257,8 +257,15 @@ class EmailService(BaseService):
             return
             
         try:
-            # Try to find templates directory
+            # Try to find templates directory (packaged under api/templates/email)
+            package_template_dir = os.path.join(
+                os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                'templates',
+                'email'
+            )
             template_dirs = [
+                package_template_dir,
+                '/app/api/templates/email',
                 '/app/templates/email',
                 './templates/email'
             ]
@@ -388,8 +395,13 @@ class EmailService(BaseService):
             Tuple of (subject, html_body, text_body)
         """
         try:
-            # Merge template variables with provided data
-            template_data = {**template.template_variables, **data}
+            # Merge default + template variables with provided data
+            template_data = {
+                'platform_name': self.config.get('from_name') or 'TESA IoT Platform',
+                'current_year': datetime.utcnow().year,
+                **template.template_variables,
+                **data,
+            }
             
             # Render subject (simple string substitution if Jinja2 not available)
             if JINJA2_AVAILABLE:
@@ -781,7 +793,7 @@ class EmailService(BaseService):
             rendered_subject, rendered_html, rendered_text = await self._render_template(
                 template, template_data or {}
             )
-            email_msg.subject = rendered_subject
+            email_msg.subject = email_msg.subject or rendered_subject
             if rendered_html:
                 email_msg.html_body = rendered_html
             if rendered_text:
@@ -830,6 +842,7 @@ class EmailService(BaseService):
         template_name: str,
         template_data: Dict[str, Any],
         priority: EmailPriority = EmailPriority.NORMAL,
+        subject: str = "",
         **kwargs
     ) -> EmailDeliveryResult:
         """
@@ -840,6 +853,7 @@ class EmailService(BaseService):
             template_name: Template name/identifier
             template_data: Data for template rendering
             priority: Email priority
+            subject: Optional subject override (defaults to template subject)
             **kwargs: Additional options
             
         Returns:
@@ -852,7 +866,7 @@ class EmailService(BaseService):
         
         return await self.send_email(
             to_addresses=to_addresses,
-            subject="",  # Will be set by template
+            subject=subject,
             template=template,
             template_data=template_data,
             priority=priority,
@@ -874,19 +888,32 @@ class EmailService(BaseService):
             'welcome': EmailTemplate(
                 name='welcome',
                 subject_template='Welcome to {{ platform_name }}',
-                html_template='<h2>Welcome to {{ platform_name }}!</h2><p>Dear {{ user_name }},</p><p>Your account has been successfully created. You can now access all platform features.</p><p>Best regards,<br>{{ platform_name }} Team</p>',
-                text_template='Welcome to {{ platform_name }}!\n\nDear {{ user_name }},\n\nYour account has been successfully created. You can now access all platform features.\n\nBest regards,\n{{ platform_name }} Team'
+                html_template='<h2>Welcome to {{ platform_name }}!</h2><p>Dear {{ user_name }},</p><p>Your account has been created.</p>{% if otp_code %}<p>Your verification code is: <strong>{{ otp_code }}</strong></p>{% endif %}{% if verification_url %}<p>Verify and set your password here: <a href="{{ verification_url }}">{{ verification_url }}</a></p>{% endif %}<p>Best regards,<br>{{ platform_name }} Team</p>',
+                text_template='Welcome to {{ platform_name }}!\n\nDear {{ user_name }},\n\nYour account has been created.\n{% if otp_code %}\nYour verification code is: {{ otp_code }}\n{% endif %}{% if verification_url %}\nVerify and set your password here: {{ verification_url }}\n{% endif %}\nBest regards,\n{{ platform_name }} Team'
             ),
             'otp': EmailTemplate(
                 name='otp',
                 subject_template='Your verification code: {{ otp_code }}',
-                text_template='Your verification code is: {{ otp_code }}\n\nThis code expires in {{ expiry_minutes }} minutes.\n\nIf you did not request this code, please ignore this email.\n\nBest regards,\n{{ platform_name }}'
+                html_template='otp_verification.html',
+                text_template='otp_verification.txt'
+            ),
+            'otp_verification': EmailTemplate(
+                name='otp_verification',
+                subject_template='Verify Your {{ platform_name }} Account',
+                html_template='otp_verification.html',
+                text_template='otp_verification.txt'
             ),
             'password_reset': EmailTemplate(
                 name='password_reset',
                 subject_template='Password Reset Request for {{ platform_name }}',
-                html_template='<h2>Password Reset Request</h2><p>Dear {{ user_name }},</p><p>You requested a password reset for your {{ platform_name }} account.</p><p>If you did not make this request, please ignore this email.</p><p>Best regards,<br>{{ platform_name }} Team</p>',
-                text_template='Password Reset Request\n\nDear {{ user_name }},\n\nYou requested a password reset for your {{ platform_name }} account.\n\nIf you did not make this request, please ignore this email.\n\nBest regards,\n{{ platform_name }} Team'
+                html_template='password_reset.html',
+                text_template='password_reset.txt'
+            ),
+            'password_reset_success': EmailTemplate(
+                name='password_reset_success',
+                subject_template='Password Reset Successful - {{ platform_name }}',
+                html_template='<h2>Password Reset Successful</h2><p>Hello {{ user_name }},</p><p>Your password for {{ platform_name }} was reset at {{ reset_time or "just now" }}.</p><p>If you did not perform this action, please contact your administrator immediately.</p>',
+                text_template='Password Reset Successful\n\nHello {{ user_name }},\n\nYour password for {{ platform_name }} was reset at {{ reset_time or "just now" }}.\n\nIf you did not perform this action, please contact your administrator immediately.'
             ),
             'device_alert': EmailTemplate(
                 name='device_alert',
@@ -1105,30 +1132,46 @@ class EmailService(BaseService):
     
     def send_email_sync(self, to_email: str, subject: str, template_name: str, template_data: dict) -> dict:
         """
-        Synchronous wrapper for send_email to be used from non-async contexts.
-        Simply calls the async send_email method directly and waits for the result.
+        Synchronous wrapper for send_templated_email to be used from non-async
+        contexts (e.g. Flask views) without requiring nest_asyncio.
         """
-        import nest_asyncio
-        
-        # Allow nested event loops (for cases where Flask is already running in a loop)
-        nest_asyncio.apply()
-        
-        async def _send():
-            result = await self.send_email(
+        from concurrent.futures import ThreadPoolExecutor
+
+        async def _send() -> EmailDeliveryResult:
+            return await self.send_templated_email(
                 to_addresses=to_email,
-                subject=subject,
                 template_name=template_name,
-                template_data=template_data
+                template_data=template_data,
+                subject=subject,
             )
-            return result
-        
-        # Run the async function and get the result
-        try:
+
+        def _run_in_new_loop() -> EmailDeliveryResult:
             loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-            result = loop.run_until_complete(_send())
-            loop.close()
-            return result
+            try:
+                asyncio.set_event_loop(loop)
+                return loop.run_until_complete(_send())
+            finally:
+                loop.close()
+
+        try:
+            try:
+                asyncio.get_running_loop()
+                has_running_loop = True
+            except RuntimeError:
+                has_running_loop = False
+
+            if has_running_loop:
+                with ThreadPoolExecutor(max_workers=1) as executor:
+                    result = executor.submit(_run_in_new_loop).result()
+            else:
+                result = _run_in_new_loop()
+
+            return {
+                'success': result.status == EmailStatus.SENT,
+                'message_id': result.message_id,
+                'status': result.status.value,
+                'error': result.error_message,
+            }
         except Exception as e:
             self.logger.error(f"Error in send_email_sync: {str(e)}")
             return {'success': False, 'error': str(e)}
