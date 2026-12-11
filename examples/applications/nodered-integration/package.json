@@ -17,7 +17,7 @@
     "flowfuse"
   ],
   "scripts": {
-    "start": "node-red --settings ./settings.js --userDir .",
+    "start": "npx --yes node-red --settings ./settings.js --userDir .",
     "build": "npm run build:ts && npm run build:assets",
     "build:ts": "tsc -p tsconfig.json",
     "build:assets": "node ./scripts/copy-node-assets.cjs",
@@ -33,17 +33,15 @@
     "@flowfuse/node-red-dashboard": "^1.27.2",
     "axios": "^1.8.4",
     "joi": "^17.11.0",
-    "node-red": "^5.0.10",
     "qs": "^6.12.1",
     "ws": "^8.18.0"
   },
-  "overrides": {
-    "tar": "^8.0.5",
-    "@node-red/editor-api": {
-      "ws": "^7.5.14"
-    },
-    "@node-red/nodes": {
-      "ws": "^7.5.14"
+  "peerDependencies": {
+    "node-red": ">=3.1.0"
+  },
+  "peerDependenciesMeta": {
+    "node-red": {
+      "optional": true
     }
   },
   "devDependencies": {

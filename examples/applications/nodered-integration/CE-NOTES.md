@@ -11,6 +11,9 @@ Custom Node-RED nodes for TESAIoT (`tesaiot-api-gateway`, `-device-data`, `-devi
   (`X-API-KEY`) and a bearer `token` for CE's JWT-gated read endpoints.
 - Removed the WSS/real-time streaming node target and `organization_id` (excluded/single-org
   on CE) where present in config.
+- Moved `node-red` to an optional `peerDependency` (standard for `node-red-contrib-*`
+  plugins): Docker uses the `nodered/node-red` base image, while local `npm start` /
+  `./run.sh start` runs `npx --yes node-red` (or an existing global `node-red`).
 
 ## Remaining CE wiring
 - **Auth boundary:** `device-data` (telemetry) works with an API key; `device-lists` /
