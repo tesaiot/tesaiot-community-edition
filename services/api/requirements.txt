@@ -102,4 +102,6 @@ python-magic==0.4.27
 qrcode[pil]==7.4.2
 msgpack==1.2.3
 structlog>=23.2.0
-orjson>=3.9.0
+# orjson removed 2026-12-11: nothing in this repository imports it (nor uses
+# ORJSONResponse), and orjson <= 3.13.0 carries four unpatched advisories
+# (PYSEC-2026-4403..4406) that fail pip-audit --strict.
