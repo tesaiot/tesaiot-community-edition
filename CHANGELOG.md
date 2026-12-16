@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **nginx and APISIX send the bootstrap CA with the server certificate.**
+  `generate-secrets.sh` wrote only the leaf to `config/tls/server-cert.pem`,
+  so nginx (443, 9444) and APISIX (9443) presented a single certificate. A
+  client that takes its trust anchor from the presented chain, such as BENTO
+  Scene, failed the TLS handshake. The file now holds the leaf followed by the
+  CA that signed it, on a new install and after `make set-domain`.
+
+  **Existing installs:** the next `make secrets` (or `make install`,
+  `make set-domain`) appends the issuing CA from `ca-bundle.pem` to a
+  leaf-only `server-cert.pem`, re-renders `apisix.yaml` with the same chain and
+  reloads nginx. A `server-cert.pem` that already holds a chain, or whose
+  issuer is not in `ca-bundle.pem`, is left as it is.
+
 ## [1.3.8] - 2026-11-19
 
 ### Security

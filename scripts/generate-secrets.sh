@@ -208,6 +208,14 @@ mkdir -p "${TLS_DIR}"
 SRV_CERT="${TLS_DIR}/server-cert.pem"
 SRV_KEY="${TLS_DIR}/server-key.pem"
 CA_BUNDLE="${TLS_DIR}/ca-bundle.pem"
+TMP="$(mktemp -d)"
+trap 'rm -rf "${TMP}"' EXIT
+# Set when server-cert.pem changes, so a running nginx is reloaded at the end.
+TLS_CHANGED=0
+
+count_certs() {  # file -> number of PEM certificates in it
+  grep -c -- '-----BEGIN CERTIFICATE-----' "$1" 2>/dev/null || true
+}
 
 # A domain change implies a new cert: the bootstrap cert's CN/SAN carry the
 # OLD domain, while the APISIX snis below are rewritten to the new one — that
@@ -216,8 +224,6 @@ CA_BUNDLE="${TLS_DIR}/ca-bundle.pem"
 if [ -f "${SRV_CERT}" ] && [ "${FORCE}" -eq 0 ] && [ "${DOMAIN_CHANGED}" -eq 0 ]; then
   ok "server cert already present - keeping it (Vault PKI may replace it later)"
 else
-  TMP="$(mktemp -d)"
-  trap 'rm -rf "${TMP}"' EXIT
   # Self-signed CA. It MUST carry keyUsage(keyCertSign,cRLSign) +
   # basicConstraints(CA:TRUE); without keyUsage, strict TLS stacks (OpenSSL 3,
   # Go, Java, Python requests) refuse it as a trust anchor with
@@ -242,17 +248,63 @@ extendedKeyUsage = serverAuth
 EOF
   openssl x509 -req -in "${TMP}/server.csr" \
     -CA "${TMP}/ca.pem" -CAkey "${TMP}/ca-key.pem" -CAcreateserial \
-    -out "${SRV_CERT}" -days 825 -extfile "${TMP}/ext.cnf" >/dev/null 2>&1
+    -out "${TMP}/server.pem" -days 825 -extfile "${TMP}/ext.cnf" >/dev/null 2>&1
+  # nginx (443, 9444) and APISIX (9443) send whatever this file holds, so it
+  # carries the leaf followed by the CA that signed it. With the leaf alone, a
+  # client that takes its trust anchor from the presented chain has nothing to
+  # anchor to and fails the handshake.
+  cat "${TMP}/server.pem" "${TMP}/ca.pem" > "${SRV_CERT}"
   # ca-bundle is the trust anchor nginx uses to verify client certs in mTLS.
   # init-vault-pki.sh APPENDS the Vault root+intermediate chain to it later
   # (that chain is what actually validates device certs).
   cp "${TMP}/ca.pem" "${CA_BUNDLE}"
   chmod 600 "${SRV_KEY}"
   chmod 644 "${SRV_CERT}" "${CA_BUNDLE}"
-  ok "self-signed server cert + CA written to config/tls/"
+  TLS_CHANGED=1
+  ok "self-signed server cert (+ its CA, as the chain) and CA bundle written to config/tls/"
   warn "These are bootstrap certs. Run init-vault-pki.sh (make init-pki) to switch to Vault-issued certs."
   [ "${DOMAIN_CHANGED}" -eq 1 ] \
     && warn "Domain changed: ca-bundle.pem was reset to the new bootstrap CA - re-run 'make init-pki' to re-append the Vault client-CA chain for device mTLS."
+fi
+
+# Releases up to v1.3.8 wrote the leaf alone. If server-cert.pem still holds a
+# single certificate, append its issuers from ca-bundle.pem, leaf first, up to
+# the self-signed root. A candidate must carry the issuer's name AND verify the
+# signature: every bootstrap CA has the same name, so the name alone could pick
+# the CA of an earlier install. A file that already holds a chain is never
+# touched, so re-runs add nothing; nor is a certificate whose issuer is not in
+# ca-bundle.pem (an operator's own certificate), apart from a warning.
+if [ "$(count_certs "${SRV_CERT}")" -eq 1 ] && [ -f "${CA_BUNDLE}" ]; then
+  awk -v dir="${TMP}" '
+    /-----BEGIN CERTIFICATE-----/ { n++; f = sprintf("%s/bundle-%03d.pem", dir, n) }
+    f { print > f }
+    /-----END CERTIFICATE-----/ { close(f); f = "" }' "${CA_BUNDLE}"
+  cp "${SRV_CERT}" "${TMP}/chain.pem"
+  cur="${SRV_CERT}"
+  for _ in 1 2 3 4 5; do
+    issuer="$(openssl x509 -in "${cur}" -noout -issuer_hash 2>/dev/null)" || break
+    [ "${issuer}" = "$(openssl x509 -in "${cur}" -noout -subject_hash)" ] && break  # root reached
+    next=""
+    for cand in "${TMP}"/bundle-*.pem; do
+      [ -f "${cand}" ] || continue
+      [ "$(openssl x509 -in "${cand}" -noout -subject_hash 2>/dev/null)" = "${issuer}" ] || continue
+      if openssl verify -partial_chain -CAfile "${cand}" "${cur}" >/dev/null 2>&1; then
+        next="${cand}"
+        break
+      fi
+    done
+    [ -n "${next}" ] || break
+    cat "${next}" >> "${TMP}/chain.pem"
+    cur="${next}"
+  done
+  if [ "$(count_certs "${TMP}/chain.pem")" -gt 1 ]; then
+    cat "${TMP}/chain.pem" > "${SRV_CERT}"   # rewrite in place: keeps owner + mode
+    TLS_CHANGED=1
+    ok "server-cert.pem now carries its CA chain from ca-bundle.pem ($(count_certs "${SRV_CERT}") certificates)"
+  elif [ "$(openssl x509 -in "${SRV_CERT}" -noout -issuer_hash 2>/dev/null)" \
+         != "$(openssl x509 -in "${SRV_CERT}" -noout -subject_hash 2>/dev/null)" ]; then
+    warn "server-cert.pem holds the leaf alone and no CA in ca-bundle.pem verifies it - clients that trust the presented chain will fail; put the full chain (leaf first) in server-cert.pem."
+  fi
 fi
 
 # ---------------------------------------------------------------------------
@@ -393,6 +445,18 @@ if [ "$(uname -s)" = "Linux" ]; then
     fi
   else
     warn "setfacl not found; apache/apisix runs as uid ${APISIX_UID} and cannot read 0600 config/apisix/{config,apisix}.yaml as non-root. Install 'acl' and re-run, or grant uid ${APISIX_UID} rw/r access."
+  fi
+fi
+
+# nginx reads server-cert.pem at start and on reload only, and `make set-domain`
+# (compose up -d) leaves the nginx container running as it was, so reload it
+# here when the file changed. During a first install nginx is not up yet and
+# reads the file when it starts.
+if [ "${TLS_CHANGED}" -eq 1 ]; then
+  if docker exec tesa-nginx nginx -s reload >/dev/null 2>&1; then
+    ok "nginx reloaded with the new server certificate chain"
+  else
+    log "nginx not reloaded (not running yet?) - it reads the certificate when it starts; on a running install: docker compose restart nginx"
   fi
 fi
 

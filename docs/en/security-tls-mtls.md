@@ -153,8 +153,10 @@ cryptographic identity; the API ties it to the device record in MongoDB.
 ## 4. Replacing the first-run self-signed certificates
 
 `generate-secrets.sh` writes a **self-signed** CA + server cert to
-`config/tls/` so TLS works on first boot. For anything beyond evaluation,
-replace them:
+`config/tls/` so TLS works on first boot. `server-cert.pem` holds the server
+cert followed by that CA, so nginx and APISIX send both and a client that
+trusts the CA it is shown can verify the server. For anything beyond
+evaluation, replace them:
 
 ### Option A — Vault PKI server certificate
 
