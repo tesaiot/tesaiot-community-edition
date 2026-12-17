@@ -113,6 +113,9 @@ auto_rotate_loop() {
   done
 }
 
+# The names may have changed since the certificate on disk was issued.
+sh /vault/scripts/reissue-on-name-change.sh || echo "[reissue] could not check the certificate names" >&2
+
 # Start background loops
 unseal_loop &
 token_perms_loop &

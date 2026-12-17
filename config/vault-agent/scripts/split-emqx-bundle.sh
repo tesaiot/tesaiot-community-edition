@@ -10,9 +10,11 @@ CERT_OUT="/opt/emqx/etc/certs/cert-with-chain.pem"
 KEY_OUT="/opt/emqx/etc/certs/key.pem"
 CA_OUT="/opt/emqx/etc/certs/vault-ca-bundle.pem"
 
+# The two templates render in either order. When the ECDSA one is first, there is
+# nothing to do yet: this script runs again once the RSA bundle is written.
 if [ ! -f "$BUNDLE" ]; then
-  echo "[split] bundle not found: $BUNDLE" >&2
-  exit 1
+  echo "[split] waiting for $BUNDLE"
+  exit 0
 fi
 
 TMPDIR=$(mktemp -d)

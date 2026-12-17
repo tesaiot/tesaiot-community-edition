@@ -16,6 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`make set-domain` with an IPv4 address writes it as `IP:` in the certificates.**
+  It was written as `DNS:`, which clients never match against an address, so
+  connecting by IP failed verification on 443, 9443 and 9444.
+- **The MQTT broker certificate follows `make set-domain`.** vault-agent kept the
+  certificate it had already issued, so 8883, 8884 and 8084 went on presenting the
+  old names until it neared expiry, for a domain name as well as an address. It is
+  now issued again, by the same intermediate CA, whenever the names change. After
+  upgrading, see "After `make set-domain`" in [docs/en/mqtt-emqx.md](docs/en/mqtt-emqx.md).
 - **Telemetry sent without a timestamp is stored as UTC.** `POST
   /api/v1/devices/<id>/telemetry/ingest` stored the container's local time, which
   was then read back as UTC: with the default `TZ=Asia/Bangkok` every reading

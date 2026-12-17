@@ -83,6 +83,16 @@ is_ipv4() {  # value
   [[ "$1" =~ ^${o}(\.${o}){3}$ ]]
 }
 
+# True when config/tls holds a certificate from our own bootstrap CA that does not
+# verify for this address. A certificate from anyone else is the operator's own
+# and is left alone.
+address_missing_from_bootstrap_cert() {  # ipv4
+  local cert="${ROOT_DIR}/config/tls/server-cert.pem"
+  [ -f "${cert}" ] || return 1
+  grep -q "TESAIoT Community Edition Bootstrap CA" <<<"$(openssl x509 -in "${cert}" -noout -issuer 2>/dev/null)" || return 1
+  grep -q "does NOT match" <<<"$(openssl x509 -in "${cert}" -noout -checkip "$1" 2>/dev/null)"
+}
+
 # Re-derive every user-facing host/origin/URL from a single DOMAIN. Safe to run
 # on an existing .env, so "set the domain in one place" is literally true: the
 # derived EMQX_CERT_*/TESA_PUBLIC_*/ADMIN_EMAIL/BRIDGE_API_USER vars are always
@@ -96,7 +106,12 @@ apply_domain() {  # domain
   # validates against the issued EMQX cert after a custom-domain install.
   # 'tesa-emqx' MUST stay so the in-cluster mqtt-bridge can do full hostname
   # verification (MQTT_TLS_VERIFY_HOSTNAME=true) over the internal Docker DNS.
-  replace EMQX_CERT_ALT_NAMES "${d},mqtt.${d},localhost,tesa-emqx"
+  # An address goes in EMQX_CERT_IP_SANS (below), never among the names.
+  if is_ipv4 "${d}"; then
+    replace EMQX_CERT_ALT_NAMES "localhost,mqtt.localhost,tesa-emqx"
+  else
+    replace EMQX_CERT_ALT_NAMES "${d},mqtt.${d},localhost,tesa-emqx"
+  fi
   replace TESA_PUBLIC_API_BASE_URL "https://${d}"
   replace TESA_PUBLIC_INGEST_BASE_URL "https://${d}:9444"
   replace TESA_PUBLIC_MQTT_HOST "${d}"
@@ -184,9 +199,20 @@ if [ -n "${DOMAIN_ARG}" ] && [ -f "${ENV_FILE}" ]; then
   if [ "${CUR_DOMAIN}" != "${DOMAIN_ARG}" ]; then
     [ -n "${CUR_DOMAIN}" ] \
       && warn "Changing DOMAIN: '${CUR_DOMAIN}' -> '${DOMAIN_ARG}' (re-deriving EMQX_CERT_*/TESA_PUBLIC_*/ADMIN_EMAIL/BRIDGE_API_USER)."
+    # An address that is being replaced leaves the broker certificate too.
+    if is_ipv4 "${CUR_DOMAIN}" && [ "${CUR_DOMAIN}" != "127.0.0.1" ]; then
+      old_sans="$(env_get EMQX_CERT_IP_SANS 2>/dev/null || true)"
+      old_sans=",${old_sans},"; old_sans="${old_sans//,${CUR_DOMAIN},/,}"
+      old_sans="${old_sans#,}"; old_sans="${old_sans%,}"
+      [ -n "${old_sans}" ] && replace EMQX_CERT_IP_SANS "${old_sans}"
+    fi
     apply_domain "${DOMAIN_ARG}"
     DOMAIN_CHANGED=1
     ok "DOMAIN set to ${DOMAIN_ARG} (all derived host/origin/URL vars re-applied)."
+  elif is_ipv4 "${DOMAIN_ARG}" && address_missing_from_bootstrap_cert "${DOMAIN_ARG}"; then
+    # Set to an address by an earlier release: the certificate names it as DNS:.
+    warn "The bootstrap certificate does not name ${DOMAIN_ARG} as an IP address - issuing it again."
+    DOMAIN_CHANGED=1
   fi
 fi
 
