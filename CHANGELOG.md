@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Telemetry sent without a timestamp is stored as UTC.** `POST
+  /api/v1/devices/<id>/telemetry/ingest` stored the container's local time, which
+  was then read back as UTC: with the default `TZ=Asia/Bangkok` every reading
+  appeared seven hours in the future. The "today" counters now start at local
+  midnight. Readings stored before this fix keep the shifted time; for up to
+  seven hours after upgrading, one of them can still be shown as the latest value.
+
 ## [1.3.9] - 2026-12-17
 
 A fix release. There are no data migrations. To upgrade, check out `v1.3.9`,
