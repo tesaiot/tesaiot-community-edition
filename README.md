@@ -20,18 +20,19 @@ HTTPS, and watch it live — all running on one Docker host.
 <!-- ![OpenSSF Best Practices](https://www.bestpractices.dev/projects/<id>/badge) -->
 <!-- ![CI](https://github.com/<org>/<repo>/actions/workflows/ci.yml/badge.svg) -->
 
-## What's new in v1.3.8
+## What's new in v1.3.9
 
-A security release. To upgrade from v1.3.7, run `docker compose pull && docker compose up -d`; there are no data migrations.
+A fix release; there are no data migrations. To upgrade from v1.3.8, check out `v1.3.9`, run `make secrets`, then `make build` (or `make pull` for the pre-built images) and `make up` ([upgrade guide](docs/en/upgrade.md)).
 
-- **Organization API keys are read-only.** Before this release, a key issued for reading could also write telemetry. It now gets `403 API_KEY_READ_ONLY` on every write route.
-- **No device can read another device's data.** Before this release, a device whose id started with `tesa_mqtt_` received the whole fleet's telemetry. That rule is gone, and the platform now refuses device ids with that prefix.
-- **NGINX CVE-2026-123007 fixed.** `tesa-nginx` and the `admin-ui` image run `nginx:1.30.7-alpine`. APISIX serves HTTP/1.1 only on 9443 until a fixed OpenResty ships (see [`SECURITY.md`](SECURITY.md)).
-- **No open dependency advisories.** pip-audit, npm audit and Trivy all report zero findings, and CI fails on any new HIGH or CRITICAL finding. FastAPI moved to 0.133 with pydantic 2, and PyJWT replaced python-jose.
-- **Fixed: a telemetry read no longer lags the latest write by up to 5 minutes.**
-- **One visible change:** a device-management request with no token now gets `401` instead of `403`.
+- **Clients that build trust from the presented chain now connect.** nginx (443, 9444) and APISIX (9443) send the bootstrap CA after the server certificate. `make secrets` adds the CA to an existing install's `server-cert.pem`.
+- **Non-root Linux installs work end to end.** APISIX gets access to its config files through `chown` or a POSIX ACL, and preflight stops with the install command when `setfacl` is missing. Install the `acl` package first (`sudo apt-get install -y acl` on Debian and Ubuntu).
+- **OTP and password-reset emails are sent.**
+- **The bootstrap admin can manage organization users** from the Actions menu on `/users`.
+- **Let's Encrypt (TLS Option B) works:** the certbot webroot is mounted into nginx.
+- **`init-vault-pki.sh` prints the right command** (`docker compose up -d --force-recreate …`) so services pick up the new AppRole.
+- **No open dependency advisories** in npm audit or pip-audit.
 
-Full details are in [`CHANGELOG.md`](CHANGELOG.md#138---2026-11-19) and on the [v1.3.8 release page](https://github.com/tesaiot/tesaiot-community-edition/releases/tag/v1.3.8).
+Full details are in [`CHANGELOG.md`](CHANGELOG.md#139---2026-12-17) and on the [v1.3.9 release page](https://github.com/tesaiot/tesaiot-community-edition/releases/tag/v1.3.9). The previous release notes are on the [v1.3.8 release page](https://github.com/tesaiot/tesaiot-community-edition/releases/tag/v1.3.8).
 
 ## Security hardening
 

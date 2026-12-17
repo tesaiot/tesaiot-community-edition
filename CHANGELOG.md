@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.9] - 2026-12-17
+
+A fix release. There are no data migrations. To upgrade, check out `v1.3.9`,
+run `make secrets` (it adds the CA to an existing `server-cert.pem`, see below),
+then `make build` (or `make pull` for the pre-built images) and `make up`. See [docs/en/upgrade.md](docs/en/upgrade.md).
+
 ### Fixed
 
 - **nginx and APISIX send the bootstrap CA with the server certificate.**
@@ -27,6 +33,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   without the `acl` package only got a warning, the install carried on, and
   `tesa-apisix` restarted in a loop. `preflight-check.sh` now fails there and
   prints the install command for the distribution it finds.
+
+- **APISIX could not read its rendered config on a non-root Linux install.**
+  The `apache/apisix` image runs as uid 636, and `generate-secrets.sh` wrote
+  `apisix.yaml` and `config.yaml` with mode 0600 owned by the installing user,
+  so `tesa-apisix` restarted in a loop after `make install` and
+  `make set-domain`. The files keep mode 0600 (`apisix.yaml` holds the TLS
+  private key) and the script now grants the APISIX uid access only: `chown`
+  when run as root, a POSIX ACL through `setfacl` otherwise. Set `APISIX_UID`
+  if your image runs as another uid.
+- **The Let's Encrypt webroot was not mounted.** nginx serves
+  `/.well-known/acme-challenge/` from `/var/www/certbot`, and TLS Option B
+  relies on it, but `docker-compose.yml` never mounted that directory. It now
+  mounts `${CERTBOT_WEBROOT:-./config/certbot/www}` read-only. Option B in
+  `docs/en|th/security-tls-mtls.md` now describes it.
+- **`init-vault-pki.sh` printed a restart command that kept the old AppRole.**
+  `docker compose restart` does not re-read `.env`, so the API kept the
+  previous `API_ROLE_ID` / `API_SECRET_ID`. The script now prints
+  `docker compose up -d --force-recreate vault-agent emqx api`.
+- **OTP and password-reset emails failed to send.** `send_email_sync()`
+  imported `nest_asyncio`, which the image does not install, called the plain
+  sender with a template name, and returned an object where the OTP flow
+  expected a dict. It now runs on the standard library event loop, sends
+  through the templated path, returns a dict, and finds the packaged templates
+  in `api/templates/email` (`otp_verification`, `password_reset`,
+  `password_reset_success`, `welcome`).
+- **The bootstrap organization admin could not manage users.** On `/users` the
+  row Actions menu (View, Edit, Reset Password, Resend OTP,
+  Activate/Deactivate) was hidden for the `admin` role that the setup wizard
+  creates. `canManageUser()` now accepts `admin`, as `canCreateUsers()`
+  already did.
+- Removed two redundant local `get_db` imports in the certificates controller.
+
+### Changed
+
+- **Dependencies.** In `admin-ui`: react-router 7.18.7, ws 8.23.1,
+  `@tailwindcss/vite` and tailwindcss 4.3.5. The `admin-ui` runtime image runs
+  `apk upgrade` on top of the pinned `nginx:1.30.7-alpine` to take the current
+  Alpine security updates. `orjson` is removed from the API requirements;
+  nothing imports it. npm audit and pip-audit report zero findings.
+- **Node-RED example.** `node-red` is now an optional peer dependency of the
+  example plugin, as is usual for `node-red-contrib-*` packages; the Docker
+  image provides it, and `./run.sh start` runs `npx node-red` locally.
+- **Trivy ignore list.** `.trivyignore` lists the `tar` advisories inside the
+  npm that `@node-red/registry` bundles in the Node-RED example. No npm release
+  bundles a fixed `tar` yet, and each entry expires on 2027-01-15.
 
 ## [1.3.8] - 2026-11-19
 
