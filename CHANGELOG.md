@@ -24,6 +24,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   both "today" telemetry counters start at local midnight. Readings stored before
   this fix keep the shifted time; for up to seven hours after upgrading, one of
   them can still be shown as the latest value.
+- **The MQTT bridge waits for the broker and the API instead of exiting.**
+  After a host reboot the bridge could start before EMQX listened, exit, and be
+  restarted by Docker, logging in each time. The sixth login met the per-IP
+  limit (429, retry after about 15 minutes) and no telemetry reached the API
+  until the window ended. It now retries within one process and honours
+  `Retry-After`.
 
 ## [1.3.9] - 2026-12-17
 
