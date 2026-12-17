@@ -16,7 +16,7 @@ TESAIoT Community Edition รองรับการยืนยันตัว
 ไฟล์ภายใต้ `./config/tls`:
 
 ```
-server-cert.pem   ใบรับรองเซิร์ฟเวอร์
+server-cert.pem   ใบรับรองเซิร์ฟเวอร์ ตามด้วย CA ที่ออกใบรับรองนั้น (chain)
 server-key.pem    private key (ห้าม commit)
 ca-bundle.pem     CA bundle ใช้ตรวจสอบใบรับรองไคลเอนต์ (mTLS)
 ```
