@@ -493,6 +493,10 @@ services:
       EMQX_LOG__CONSOLE__LEVEL: warning
       EMQX_LOG__FILE__LEVEL: warning
       EMQX_DASHBOARD__DEFAULT_PASSWORD: ${EMQX_DASHBOARD_PASSWORD}
+      # Erlang caches certificate files and by default looks again every 2 minutes.
+      # 10 s, so a certificate vault-agent writes (make set-domain, renewal) is sent
+      # at once and connected clients stay connected.
+      ERL_ZFLAGS: "-ssl ssl_pem_cache_clean 10000"
       EMQX_WEBHOOK_SECRET: ${EMQX_WEBHOOK_SECRET}
       TZ: ${TZ:-Asia/Bangkok}
     ports:

@@ -102,7 +102,8 @@ auto_rotate_loop() {
         echo "[auto-rotate] Rendered cert is ${AGE}s old (limit ${CERT_MAX_AGE_SECS}s). Forcing re-render via vault agent -once..."
         # Re-render templates once (uses AppRole in config.hcl). Safe to run alongside main agent.
         vault agent -once -config="$AGENT_CFG" || true
-        # reload-emqx.sh is also executed by the template 'command' on render; run once more as best-effort
+        # Best-effort listener restart after a forced re-render. The template command does not
+        # do this: EMQX re-reads changed files itself (ERL_ZFLAGS in docker-compose.yml).
         if [ -f /vault/scripts/reload-emqx.sh ]; then
           sh /vault/scripts/reload-emqx.sh || true
         fi

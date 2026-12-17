@@ -9,10 +9,11 @@
 # does, and reads what 8883, 8884 and 8084 present before and after. Needs
 # docker, openssl and the three images; uses its own container and network names
 # and publishes on 127.0.0.1 random ports, so a running install is not touched.
+# Linux only (uses GNU sed -i and coreutils timeout).
 set -euo pipefail
 
 SRC="$(cd "${1:-$(dirname "${BASH_SOURCE[0]}")/..}" && pwd)"
-IP=192.168.77.5
+IP=192.0.2.5
 VAULT_IMG=hashicorp/vault:1.18.3
 EMQX_IMG=emqx/emqx:5.10.0
 P="ce-cert-test-$$"
@@ -74,6 +75,7 @@ docker run -d --name "${P}-emqx" --network "${P}" \
   -v "${R}/config/emqx/emqx.conf:/opt/emqx/etc/emqx.conf:ro" \
   -v "${R}/config/emqx/acl.conf:/opt/emqx/etc/acl.conf:ro" \
   -v "${R}/config/emqx/auth-built-in-db-bootstrap.csv:/opt/emqx/etc/auth-built-in-db-bootstrap.csv:ro" \
+  -e ERL_ZFLAGS="-ssl ssl_pem_cache_clean 10000" \
   "${EMQX_IMG}" >/dev/null
 
 # A device certificate for the mTLS listener.

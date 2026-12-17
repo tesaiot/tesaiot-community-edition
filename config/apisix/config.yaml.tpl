@@ -35,6 +35,7 @@ apisix:
       key: CHANGEME_APISIX_ADMIN_KEY
       role: admin
   ssl:
+    # FALLBACK_SNI: generate-secrets.sh puts the IPv4 DOMAIN here (no SNI arrives with an address)
     ssl_ciphers: ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305
     ssl_protocols: TLSv1.2 TLSv1.3
     ssl_session_tickets: false

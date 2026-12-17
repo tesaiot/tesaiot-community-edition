@@ -303,11 +303,36 @@ class TestAddressAsDomain:
             f.write(ce.read(ca))
         shutil.copy2(ca, ce.bundle)
         assert self._verify(ce, '-verify_ip', '192.168.77.5').returncode != 0
+        env_file = os.path.join(ce.root, '.env')
+        text = re.sub(r'^EMQX_CERT_ALT_NAMES=.*$',
+                      'EMQX_CERT_ALT_NAMES=192.168.77.5,mqtt.192.168.77.5,localhost,tesa-emqx',
+                      ce.read(env_file), flags=re.M)
+        with open(env_file, 'w') as f:
+            f.write(text)
         ce.run('--domain=192.168.77.5')
         r = self._verify(ce, '-verify_ip', '192.168.77.5')
         assert r.returncode == 0, r.stderr
+        assert self._env(ce, 'EMQX_CERT_ALT_NAMES') == 'localhost,mqtt.localhost,tesa-emqx'
         _, calls = ce.run('--domain=192.168.77.5')
         assert _NGINX_RELOAD not in calls
+
+    @pytest.mark.parametrize('value', ['010.0.0.1', '1.2.3', '999.1.1.1', '0.0.0.0'])
+    def test_an_unusable_address_is_refused(self, ce, value):
+        ce.run()
+        r = subprocess.run(['bash', os.path.join(ce.root, 'scripts', 'generate-secrets.sh'), f'--domain={value}'],
+                           env=ce.env, capture_output=True, text=True)
+        assert r.returncode != 0
+        assert self._env(ce, 'DOMAIN') == 'localhost'
+
+    def test_apisix_answers_an_address_without_sni(self, ce):
+        cfg = os.path.join(ce.root, 'config', 'apisix', 'config.yaml')
+        ce.run()
+        assert 'fallback_sni:' not in ce.read(cfg)
+        _, calls = ce.run('--domain=192.168.77.5')
+        assert re.search(r'^    fallback_sni: "192\.168\.77\.5"$', ce.read(cfg), re.M)
+        assert 'restart tesa-apisix' in calls
+        ce.run('--domain=iot.example.com')
+        assert 'fallback_sni:' not in ce.read(cfg)
 
     def test_an_operators_certificate_is_left_alone(self, ce):
         ce.run()
@@ -347,3 +372,8 @@ class TestBrokerCertificateNames:
         self._issued(tmp_path)
         self._start(tmp_path, '127.0.0.1')
         assert not (tmp_path / 'emqx-bundle.pem').exists()
+
+    def test_emqx_looks_at_its_certificate_files_often(self):
+        """Its PEM cache would otherwise keep sending the old certificate for two minutes."""
+        with open(os.path.join(_REPO, 'docker-compose.yml')) as f:
+            assert 'ERL_ZFLAGS: "-ssl ssl_pem_cache_clean 10000"' in f.read()

@@ -130,8 +130,8 @@ address only, not IPv6. It changes the certificates as follows:
   uses that file or pins the bootstrap CA.
 - `8883`, `8884`, `8084`: the broker certificate is issued again for the new name or
   address by the **same intermediate CA**, so a client that pins the intermediate, or
-  already trusts the Vault chain, keeps what it has. It can take a few minutes for
-  EMQX to start sending the new certificate.
+  already trusts the Vault chain, keeps what it has. EMQX starts sending it within
+  about ten seconds of being issued, and connected clients stay connected.
 
 Upgrading from 1.3.9 or earlier, if `set-domain` was ever run on this host:
 

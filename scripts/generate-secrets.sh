@@ -35,6 +35,13 @@ done
 command -v openssl >/dev/null 2>&1 || die "openssl is required"
 command -v python3 >/dev/null 2>&1 || die "python3 is required (used to patch the APISIX TLS material safely)"
 
+# A dotted-quad DOMAIN is an address, not a name: a certificate has to carry it
+# as IP:, because TLS clients never match an address against DNS: entries.
+is_ipv4() {  # value
+  local o='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
+  [[ "$1" =~ ^${o}(\.${o}){3}$ ]]
+}
+
 # Validate --domain as an RFC-1123 hostname (labels of [A-Za-z0-9-], no
 # leading/trailing hyphen, dot-separated, <=253 chars). Reject anything else
 # with a clear error instead of seeding a broken value into certs and URLs.
@@ -42,6 +49,11 @@ if [ -n "${DOMAIN_ARG}" ]; then
   if [ "${#DOMAIN_ARG}" -gt 253 ] \
      || ! printf '%s' "${DOMAIN_ARG}" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$'; then
     die "invalid --domain '${DOMAIN_ARG}' - expected a hostname like iot.example.com (letters/digits/hyphens, dot-separated labels)"
+  fi
+  # Digits and dots only is meant as an address: it has to be a usable one.
+  if [[ "${DOMAIN_ARG}" =~ ^[0-9.]+$ ]] \
+     && { ! is_ipv4 "${DOMAIN_ARG}" || [ "${DOMAIN_ARG}" = "0.0.0.0" ]; }; then
+    die "invalid --domain '${DOMAIN_ARG}' - not a usable IPv4 address (four numbers 0-255 without leading zeros, not 0.0.0.0)"
   fi
 fi
 
@@ -90,7 +102,9 @@ address_missing_from_bootstrap_cert() {  # ipv4
   local cert="${ROOT_DIR}/config/tls/server-cert.pem"
   [ -f "${cert}" ] || return 1
   grep -q "TESAIoT Community Edition Bootstrap CA" <<<"$(openssl x509 -in "${cert}" -noout -issuer 2>/dev/null)" || return 1
-  grep -q "does NOT match" <<<"$(openssl x509 -in "${cert}" -noout -checkip "$1" 2>/dev/null)"
+  # -noout -text, not -checkip: LibreSSL (macOS) does not have -checkip.
+  ! openssl x509 -in "${cert}" -noout -text 2>/dev/null \
+    | grep -Eq "IP Address:${1//./\\.}(,|[[:space:]]|$)"
 }
 
 # Re-derive every user-facing host/origin/URL from a single DOMAIN. Safe to run
@@ -212,6 +226,7 @@ if [ -n "${DOMAIN_ARG}" ] && [ -f "${ENV_FILE}" ]; then
   elif is_ipv4 "${DOMAIN_ARG}" && address_missing_from_bootstrap_cert "${DOMAIN_ARG}"; then
     # Set to an address by an earlier release: the certificate names it as DNS:.
     warn "The bootstrap certificate does not name ${DOMAIN_ARG} as an IP address - issuing it again."
+    apply_domain "${DOMAIN_ARG}"
     DOMAIN_CHANGED=1
   fi
 fi
@@ -418,6 +433,11 @@ ok "rendered config/nginx/conf.d/30-iot-mtls.conf"
 APISIX_CFG="${ROOT_DIR}/config/apisix/config.yaml"
 render "${APISIX_CFG}.tpl"
 subst "${APISIX_CFG}" "CHANGEME_APISIX_ADMIN_KEY" "${APISIX_KEY}"
+if is_ipv4 "${DOMAIN_VAL}"; then
+  # No SNI arrives from a client that connects to an address.
+  sed "s|^\( *\)# FALLBACK_SNI.*|\1fallback_sni: \"${DOMAIN_VAL}\"|" "${APISIX_CFG}" > "${APISIX_CFG}.tmp" \
+    && mv "${APISIX_CFG}.tmp" "${APISIX_CFG}"
+fi
 chmod 600 "${APISIX_CFG}"
 
 APISIX_YAML="${ROOT_DIR}/config/apisix/apisix.yaml"
@@ -508,6 +528,13 @@ if [ "${TLS_CHANGED}" -eq 1 ]; then
   else
     log "nginx not reloaded (not running yet?) - it reads the certificate when it starts; on a running install: docker compose restart nginx"
   fi
+fi
+
+# A running APISIX still holds the files it mounted before they were rendered
+# again (they are replaced, and config.yaml is read at start only), and
+# `make set-domain` (compose up -d) leaves it running: restart it.
+if docker restart tesa-apisix >/dev/null 2>&1; then
+  ok "APISIX restarted with the rendered config"
 fi
 
 step "Done"
