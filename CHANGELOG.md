@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`docs/{en,th}/mqtt-emqx.md` say which CA the MQTT TLS listeners send.**
+  `8883`, `8884` and `8084` send the broker certificate and the intermediate CA,
+  not the root, unlike `443`, `9443` and `9444`. The page shows how a client that
+  pins a CA by fingerprint reads the intermediate's SHA-256 fingerprint.
+
 ### Fixed
 
 - **Telemetry sent without a timestamp is stored as UTC.** `POST

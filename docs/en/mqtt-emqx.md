@@ -103,6 +103,23 @@ The CA bundle comes from the Vault PKI (the device cert/key for mTLS, and the
 serverTLS trust anchor, are obtained from the platform — see
 [device-management.md](device-management.md)).
 
+### What the MQTT TLS listeners send
+
+`8883`, `8884` and `8084` send the broker certificate and the intermediate CA, not the
+root CA. This differs from `443`, `9443` and `9444`, which use the bootstrap CA.
+
+- A client that takes a CA file needs `ca-bundle.pem`, as in the examples above.
+- A client that pins a CA by fingerprint, such as BENTO Scene, pins the intermediate,
+  the second certificate the listener sends:
+
+```bash
+echo | openssl s_client -showcerts -connect <DOMAIN>:8884 2>/dev/null |
+  awk '/BEGIN CERT/{n++} n==2' | openssl x509 -noout -fingerprint -sha256
+```
+
+Run it on the CE host, or compare the value with one taken there: a fingerprint read
+over an untrusted network only says what answered.
+
 ---
 
 ## 6. Dashboard & operations
