@@ -46,7 +46,7 @@ stack ประกอบด้วย 11 services ที่จัดการผ�
 
 ## เริ่มต้นอย่างรวดเร็ว
 
-ต้องมี Docker Engine + Docker Compose v2, `openssl`, `python3`, `curl` รันได้ทั้งบน
+ต้องมี Docker Engine + Docker Compose v2, `openssl`, `python3`, `curl` (บน Linux ที่ไม่ได้ติดตั้งด้วย root ต้องมี `acl` ด้วย) รันได้ทั้งบน
 Linux และบน **Docker Desktop** (macOS ทั้ง Intel และ Apple Silicon รวมถึง Windows/WSL 2)
 อิมเมจทั้งหมดเป็น multi-arch
 
