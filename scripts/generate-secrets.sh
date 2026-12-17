@@ -103,8 +103,8 @@ address_missing_from_bootstrap_cert() {  # ipv4
   [ -f "${cert}" ] || return 1
   grep -q "TESAIoT Community Edition Bootstrap CA" <<<"$(openssl x509 -in "${cert}" -noout -issuer 2>/dev/null)" || return 1
   # -noout -text, not -checkip: LibreSSL (macOS) does not have -checkip.
-  ! openssl x509 -in "${cert}" -noout -text 2>/dev/null \
-    | grep -Eq "IP Address:${1//./\\.}(,|[[:space:]]|$)"
+  ! grep -Eq "IP Address:${1//./\\.}(,|[[:space:]]|$)" \
+    <<<"$(openssl x509 -in "${cert}" -noout -text 2>/dev/null)"
 }
 
 # Re-derive every user-facing host/origin/URL from a single DOMAIN. Safe to run
