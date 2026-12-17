@@ -237,3 +237,39 @@ class TestSetDomain:
         _, ca = _assert_leaf_then_its_ca(ce, 'iot.example.com')
         assert ca != old_ca
         assert _NGINX_RELOAD in calls
+
+
+class TestAddressAsDomain:
+    """`make set-domain DOMAIN=<IPv4>`: clients verify an address against IP: entries only."""
+
+    def _verify(self, ce, *how):
+        leaf, _ = ce.certs(ce.cert)
+        leaf_file = os.path.join(ce.root, 'leaf.pem')
+        with open(leaf_file, 'w') as f:
+            f.write(leaf)
+        return subprocess.run(['openssl', 'verify', '-CAfile', ce.bundle, *how, leaf_file],
+                              capture_output=True, text=True)
+
+    def _env(self, ce, key):
+        return re.search(rf'^{key}=(.*)$', ce.read(os.path.join(ce.root, '.env')), re.M).group(1)
+
+    def test_leaf_verifies_for_the_address(self, ce):
+        ce.run()
+        ce.run('--domain=192.168.77.5')
+        r = self._verify(ce, '-verify_ip', '192.168.77.5')
+        assert r.returncode == 0, r.stderr
+        assert self._verify(ce, '-verify_ip', '127.0.0.1').returncode == 0
+        assert self._verify(ce, '-verify_hostname', 'localhost').returncode == 0
+        assert self._verify(ce, '-verify_ip', '192.168.77.6').returncode != 0
+
+    def test_broker_certificate_gets_the_address_once(self, ce):
+        ce.run()
+        ce.run('--domain=192.168.77.5')
+        ce.run()
+        assert self._env(ce, 'EMQX_CERT_IP_SANS') == '127.0.0.1,192.168.77.5'
+
+    def test_a_name_is_still_a_name(self, ce):
+        ce.run()
+        ce.run('--domain=iot.example.com')
+        assert self._verify(ce, '-verify_hostname', 'iot.example.com').returncode == 0
+        assert self._env(ce, 'EMQX_CERT_IP_SANS') == '127.0.0.1'

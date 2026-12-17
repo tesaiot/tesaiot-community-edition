@@ -76,6 +76,13 @@ ensure_env_secret() {  # key  nchars
   fi
 }
 
+# A dotted-quad DOMAIN is an address, not a name: a certificate has to carry it
+# as IP:, because TLS clients never match an address against DNS: entries.
+is_ipv4() {  # value
+  local o='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
+  [[ "$1" =~ ^${o}(\.${o}){3}$ ]]
+}
+
 # Re-derive every user-facing host/origin/URL from a single DOMAIN. Safe to run
 # on an existing .env, so "set the domain in one place" is literally true: the
 # derived EMQX_CERT_*/TESA_PUBLIC_*/ADMIN_EMAIL/BRIDGE_API_USER vars are always
@@ -186,6 +193,18 @@ fi
 DOMAIN_VAL="$(domain)"
 log "Using DOMAIN=${DOMAIN_VAL}"
 
+# The Vault-issued broker certificate (8883/8884/8084) takes addresses from
+# EMQX_CERT_IP_SANS. Added on every run, so an install already set to an address
+# gains it too; entries an operator put there are kept.
+if is_ipv4 "${DOMAIN_VAL}"; then
+  ip_sans="$(env_get EMQX_CERT_IP_SANS 2>/dev/null || true)"
+  ip_sans="${ip_sans:-127.0.0.1}"
+  case ",${ip_sans}," in
+    *",${DOMAIN_VAL},"*) ;;
+    *) replace EMQX_CERT_IP_SANS "${ip_sans},${DOMAIN_VAL}" ;;
+  esac
+fi
+
 # ---------------------------------------------------------------------------
 step "2/4  MongoDB keyfile"
 # ---------------------------------------------------------------------------
@@ -237,11 +256,16 @@ else
     -addext "subjectKeyIdentifier=hash" >/dev/null 2>&1
   # Server cert signed by that CA, SAN = DOMAIN (+localhost/127.0.0.1), with a
   # proper serverAuth EKU + keyUsage so strict clients accept the leaf too.
+  if is_ipv4 "${DOMAIN_VAL}"; then
+    san="IP:${DOMAIN_VAL},DNS:localhost,DNS:mqtt.localhost,IP:127.0.0.1"
+  else
+    san="DNS:${DOMAIN_VAL},DNS:localhost,DNS:mqtt.${DOMAIN_VAL},IP:127.0.0.1"
+  fi
   openssl req -newkey rsa:2048 -nodes \
     -keyout "${SRV_KEY}" -out "${TMP}/server.csr" \
     -subj "/O=TESAIoT Community Edition/CN=${DOMAIN_VAL}" >/dev/null 2>&1
   cat > "${TMP}/ext.cnf" <<EOF
-subjectAltName = DNS:${DOMAIN_VAL},DNS:localhost,DNS:mqtt.${DOMAIN_VAL},IP:127.0.0.1
+subjectAltName = ${san}
 basicConstraints = critical, CA:FALSE
 keyUsage = critical, digitalSignature, keyEncipherment
 extendedKeyUsage = serverAuth
