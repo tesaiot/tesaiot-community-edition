@@ -78,6 +78,7 @@ Windows, as long as Docker Engine and the Compose v2 plugin are available.
 | **Docker Compose v2 plugin** | orchestration (the legacy `docker-compose` is **not** supported) | `docker compose version` |
 | **openssl** | generates secrets, keyfile, first-run TLS | `openssl version` |
 | **python3** | patches the APISIX TLS material + SNI list during secret generation | `python3 --version` |
+| **acl** (`setfacl`) | Linux, installing as a non-root user: lets APISIX read its config files | `setfacl --version` |
 | **curl** | health checks, API probing | `curl --version` |
 | **git** | clone the repo | `git --version` |
 | **make** | runs the Makefile targets (optional but convenient) | `make --version` |

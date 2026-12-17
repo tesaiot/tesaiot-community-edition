@@ -51,6 +51,34 @@ else
   warn "curl not found (recommended; healthcheck/manual API probing use it)"
 fi
 
+# --- setfacl (Linux, non-root) ---------------------------------------------
+# generate-secrets.sh keeps config/apisix/{config,apisix}.yaml at mode 0600 and,
+# when it does not run as root, lets APISIX (uid 636) in through a POSIX ACL.
+# Without setfacl the install carries on and tesa-apisix restarts forever, so
+# stop here and say which package to install.
+acl_install_command() {
+  local release="${OS_RELEASE_FILE:-/etc/os-release}" ids=""
+  if [ -r "${release}" ]; then
+    ids="$(sed -n -e 's/^ID=//p' -e 's/^ID_LIKE=//p' "${release}" | tr -d "\"'" | tr '\n' ' ')"
+  fi
+  case " ${ids} " in
+    *" debian "* | *" ubuntu "*) echo "sudo apt-get update && sudo apt-get install -y acl" ;;
+    *" fedora "* | *" rhel "* | *" centos "*) echo "sudo dnf install -y acl" ;;
+    *" arch "*) echo "sudo pacman -S --noconfirm acl" ;;
+    *" suse "* | *" opensuse "*) echo "sudo zypper install -y acl" ;;
+    *" alpine "*) echo "sudo apk add acl" ;;
+    *) echo "install the 'acl' package with your package manager" ;;
+  esac
+}
+if [ "$(uname -s)" = "Linux" ] && [ "$(id -u)" -ne 0 ]; then
+  if command -v setfacl >/dev/null 2>&1; then
+    ok "setfacl found"
+  else
+    err "setfacl not installed - APISIX cannot read its config without it. Run: $(acl_install_command)"
+    FAIL=1
+  fi
+fi
+
 # --- Ports free ------------------------------------------------------------
 # Host ports the stack binds. We only warn (a port may be owned by a previous
 # run of this same stack), so this never blocks a redeploy.

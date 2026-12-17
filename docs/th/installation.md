@@ -14,6 +14,7 @@
 | Docker Compose | v2 (ปลั๊กอิน) | v2 ล่าสุด |
 | openssl | ติดตั้งแล้ว | ติดตั้งแล้ว |
 | python3 | ติดตั้งแล้ว (generate-secrets.sh ใช้แพตช์ TLS/SNI ของ APISIX) | ติดตั้งแล้ว |
+| acl (`setfacl`) | ติดตั้งแล้ว (Linux ที่ติดตั้งด้วยผู้ใช้ที่ไม่ใช่ root) | ติดตั้งแล้ว |
 
 > ใช้ได้เฉพาะ Docker Compose **v2** (คำสั่ง `docker compose`) เท่านั้น
 > ไม่รองรับ `docker-compose` รุ่นเก่า

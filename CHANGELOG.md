@@ -22,6 +22,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reloads nginx. A `server-cert.pem` that already holds a chain, or whose
   issuer is not in `ca-bundle.pem`, is left as it is.
 
+- **A host without `setfacl` now stops at preflight.** On Linux, when the install
+  is not run as root, APISIX reads its config files through a POSIX ACL. A host
+  without the `acl` package only got a warning, the install carried on, and
+  `tesa-apisix` restarted in a loop. `preflight-check.sh` now fails there and
+  prints the install command for the distribution it finds.
+
 ## [1.3.8] - 2026-11-19
 
 ### Security

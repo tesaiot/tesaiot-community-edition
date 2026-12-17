@@ -186,7 +186,8 @@ APISIX runs in standalone YAML mode, so **etcd is not required**.
 ## Quickstart
 
 > Requires a 64-bit host with Docker Engine + the Docker Compose v2 plugin,
-> `openssl`, `python3`, and `curl`. Runs on Linux and on **Docker Desktop**
+> `openssl`, `python3`, and `curl` (on Linux, `acl` too when you do not install as
+> root). Runs on Linux and on **Docker Desktop**
 > (macOS — Intel and Apple Silicon — and Windows/WSL 2); all images are
 > multi-arch. See [docs/en/installation.md](docs/en/installation.md) for full
 > prerequisites and server sizing.
