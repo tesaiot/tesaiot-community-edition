@@ -16,6 +16,7 @@ import sys
 import types
 import importlib.util
 from datetime import datetime, timedelta, timezone
+from typing import Any, Dict
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _API_DIR = os.path.abspath(os.path.join(_HERE, '..', '..', 'api'))
@@ -125,3 +126,62 @@ def test_today_starts_at_local_midnight():
     assert (local.hour, local.minute, local.second) == (0, 0, 0)
     assert local.date() == now.astimezone().date()
     assert timedelta(0) <= now - start < timedelta(days=1)
+
+
+def test_start_of_local_day_refuses_a_naive_time():
+    timefmt = _timefmt()
+    try:
+        timefmt.start_of_local_day(datetime(2026, 12, 17, 4, 8, 55))
+    except timefmt.NaiveDatetimeError:
+        return
+    raise AssertionError('a naive time has no single local day')
+
+
+def _async_method(path, class_name, method_name, namespace):
+    """Compile one method of a class alone, so its module's imports are not needed."""
+    with open(path, encoding='utf-8') as fh:
+        tree = ast.parse(fh.read())
+    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == class_name)
+    method = next(n for n in cls.body
+                  if isinstance(n, ast.AsyncFunctionDef) and n.name == method_name)
+    exec(compile(ast.Module(body=[method], type_ignores=[]), path, 'exec'), namespace)
+    return namespace[method_name]
+
+
+def test_dashboard_repository_counts_today_from_local_midnight():
+    import asyncio
+
+    timefmt = _timefmt()
+    path = os.path.join(_API_DIR, 'modules', 'dashboard', 'repositories',
+                        'dashboard_stats_repository.py')
+    count_today = _async_method(path, 'DashboardStatsRepository', '_get_data_points_today',
+                                {'datetime': datetime, 'Dict': Dict, 'Any': Any,
+                                 'start_of_local_day': timefmt.start_of_local_day})
+    seen = []
+
+    async def _execute_count_query(collection, query):
+        seen.append((collection, query))
+        return 3
+
+    repo = types.SimpleNamespace(db=object(), logger=None,
+                                 _execute_count_query=_execute_count_query)
+    assert asyncio.run(count_today(repo, {'organization_id': 'o1'})) == 3
+
+    collection, query = seen[0]
+    assert collection == 'telemetry'
+    assert query['organization_id'] == 'o1'
+    start = query['timestamp']['$gte']
+    assert start.tzinfo is not None, 'a naive midnight is compared as UTC'
+    assert start == timefmt.start_of_local_day()
+
+
+def test_api_key_routes_take_time_from_an_aware_clock():
+    path = os.path.join(_API_DIR, 'controllers', 'device_api_key.py')
+    with open(path, encoding='utf-8') as fh:
+        tree = ast.parse(fh.read())
+    naive = [node.lineno for node in ast.walk(tree)
+             if isinstance(node, ast.Call)
+             and isinstance(node.func, ast.Attribute) and node.func.attr in ('now', 'utcnow')
+             and isinstance(node.func.value, ast.Name) and node.func.value.id == 'datetime'
+             and not node.args and not node.keywords]
+    assert not naive, f'naive datetime.now()/utcnow() at line(s) {naive}'

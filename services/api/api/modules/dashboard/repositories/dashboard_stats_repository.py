@@ -24,6 +24,7 @@ from ..models.dashboard_models import (
     StatsSecurityContext
 )
 from ..utils.metrics_decorator import track_dashboard_method
+from ....utils.timefmt import start_of_local_day
 
 logger = logging.getLogger(__name__)
 
@@ -339,10 +340,10 @@ class DashboardStatsRepository(IDashboardRepository):
             if not self.db:
                 return 0
             
-            today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+            # Telemetry timestamps are UTC; a naive local midnight would be read as UTC.
             telemetry_filter = {
                 **org_filter,
-                'timestamp': {'$gte': today}
+                'timestamp': {'$gte': start_of_local_day()}
             }
             
             return await self._execute_count_query('telemetry', telemetry_filter)

@@ -405,7 +405,7 @@ def update_status():
         db = get_db()
         update_fields = {
             'last_activity': now_utc(),
-            'status_updated_at': datetime.now()
+            'status_updated_at': now_utc()
         }
         
         # Add status fields if provided
@@ -495,6 +495,3 @@ def get_api_key_statistics():
             'error': 'Failed to retrieve API key statistics',
             'message': str(e)
         }), 500
-
-# Import datetime for telemetry endpoint
-from datetime import datetime
