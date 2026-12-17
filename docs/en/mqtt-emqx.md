@@ -120,6 +120,28 @@ echo | openssl s_client -showcerts -connect <DOMAIN>:8884 2>/dev/null |
 Run it on the CE host, or compare the value with one taken there: a fingerprint read
 over an untrusted network only says what answered.
 
+### After `make set-domain`
+
+`make set-domain DOMAIN=<name or IPv4 address>` accepts a domain name or an IPv4
+address only, not IPv6. It changes the certificates as follows:
+
+- `443`, `9443`, `9444`: a **new bootstrap CA**, so its fingerprint changes. Run
+  `make init-pki`, then give the new `config/tls/ca-bundle.pem` to every client that
+  uses that file or pins the bootstrap CA.
+- `8883`, `8884`, `8084`: the broker certificate is issued again for the new name or
+  address by the **same intermediate CA**, so a client that pins the intermediate, or
+  already trusts the Vault chain, keeps what it has. EMQX starts sending it within
+  about ten seconds of being issued, and connected clients stay connected.
+
+Upgrading from 1.3.9 or earlier, if `set-domain` was ever run on this host:
+
+```bash
+docker compose up -d --force-recreate vault-agent   # issues the broker certificate again
+# only if DOMAIN is an IP address (the old certificate names it as DNS:):
+make set-domain DOMAIN=<the same address>
+make init-pki
+```
+
 ---
 
 ## 6. Dashboard & operations

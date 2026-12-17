@@ -10,9 +10,11 @@ CERT_OUT="/opt/emqx/etc/certs/cert-with-chain.pem"
 KEY_OUT="/opt/emqx/etc/certs/key.pem"
 CA_OUT="/opt/emqx/etc/certs/vault-ca-bundle.pem"
 
+# The two templates render in either order. When the ECDSA one is first, there is
+# nothing to do yet: this script runs again once the RSA bundle is written.
 if [ ! -f "$BUNDLE" ]; then
-  echo "[split] bundle not found: $BUNDLE" >&2
-  exit 1
+  echo "[split] waiting for $BUNDLE"
+  exit 0
 fi
 
 TMPDIR=$(mktemp -d)
@@ -43,15 +45,19 @@ pem_ok "$TMPDIR/issuing_ca.pem"  || { echo "[split] invalid/empty issuing CA in 
 # the private key MUST be readable by 1000 (0640 root:root would make every
 # TLS listener fail to start on a fresh install). This script runs as root
 # inside the vault-agent container, so chown works on the shared volume.
-cat "$TMPDIR/leaf.pem" "$TMPDIR/issuing_ca.pem" > "$CERT_OUT"
-chown 1000:1000 "$CERT_OUT"
-chmod 0644 "$CERT_OUT"
+# Each output is built next to its place and renamed over it, so EMQX never
+# reads a half-written file.
+cat "$TMPDIR/leaf.pem" "$TMPDIR/issuing_ca.pem" > "$CERT_OUT.tmp"
+chown 1000:1000 "$CERT_OUT.tmp"
+chmod 0644 "$CERT_OUT.tmp"
+mv -f "$CERT_OUT.tmp" "$CERT_OUT"
 
-cp "$TMPDIR/key.pem" "$KEY_OUT"
-chown 1000:1000 "$KEY_OUT"
-chmod 0600 "$KEY_OUT"
+( umask 077; cat "$TMPDIR/key.pem" > "$KEY_OUT.tmp" )
+chown 1000:1000 "$KEY_OUT.tmp"
+chmod 0600 "$KEY_OUT.tmp"
+mv -f "$KEY_OUT.tmp" "$KEY_OUT"
 
-cat "$TMPDIR/issuing_ca.pem" "$TMPDIR/root_ca.pem" > "$CA_OUT"
+cat "$TMPDIR/issuing_ca.pem" "$TMPDIR/root_ca.pem" > "$CA_OUT.tmp"
 
 # Trust anchors that are NOT part of the Vault PKI belong in the CA bundle too.
 # A device whose client certificate was issued by some other authority — an
@@ -86,7 +92,7 @@ if [ -d "$ANCHOR_DIR" ]; then
   for anchor in "$ANCHOR_DIR"/*.pem; do
     [ -f "$anchor" ] || continue
     if pem_ok "$anchor"; then
-      cat "$anchor" >> "$CA_OUT"
+      cat "$anchor" >> "$CA_OUT.tmp"
       echo "[split] added trust anchor: $(basename "$anchor")"
     else
       # Appending a truncated file would corrupt the bundle and take down every
@@ -96,8 +102,9 @@ if [ -d "$ANCHOR_DIR" ]; then
   done
 fi
 
-chown 1000:1000 "$CA_OUT"
-chmod 0644 "$CA_OUT"
+chown 1000:1000 "$CA_OUT.tmp"
+chmod 0644 "$CA_OUT.tmp"
+mv -f "$CA_OUT.tmp" "$CA_OUT"
 
 # Print summary
 echo "[split] Wrote:"
@@ -119,23 +126,24 @@ if [ -f "$ECDSA_BUNDLE" ]; then
   pem_ok "$TMPDIR/ecdsa_leaf.pem" || { echo "[split] invalid/empty ECDSA cert in bundle" >&2; }
 
   # Same ownership rationale as the RSA outputs above: emqx runs as uid 1000.
-  cat "$TMPDIR/ecdsa_leaf.pem" "$TMPDIR/ecdsa_issuing_ca.pem" > "$ECDSA_CERT_OUT"
-  chown 1000:1000 "$ECDSA_CERT_OUT"
-  chmod 0644 "$ECDSA_CERT_OUT"
+  cat "$TMPDIR/ecdsa_leaf.pem" "$TMPDIR/ecdsa_issuing_ca.pem" > "$ECDSA_CERT_OUT.tmp"
+  chown 1000:1000 "$ECDSA_CERT_OUT.tmp"
+  chmod 0644 "$ECDSA_CERT_OUT.tmp"
+  mv -f "$ECDSA_CERT_OUT.tmp" "$ECDSA_CERT_OUT"
 
-  cp "$TMPDIR/ecdsa_key.pem" "$ECDSA_KEY_OUT"
-  chown 1000:1000 "$ECDSA_KEY_OUT"
-  chmod 0600 "$ECDSA_KEY_OUT"
+  ( umask 077; cat "$TMPDIR/ecdsa_key.pem" > "$ECDSA_KEY_OUT.tmp" )
+  chown 1000:1000 "$ECDSA_KEY_OUT.tmp"
+  chmod 0600 "$ECDSA_KEY_OUT.tmp"
+  mv -f "$ECDSA_KEY_OUT.tmp" "$ECDSA_KEY_OUT"
 
   echo "[split] Wrote ECDSA:"
   echo "  - $ECDSA_CERT_OUT"
   echo "  - $ECDSA_KEY_OUT"
 fi
 
-# Attempt EMQX reload if available in PATH (inside agent container we may not reach EMQX)
-if command -v emqx >/dev/null 2>&1; then
-  emqx ctl reload || true
-fi
+# No reload from here: restarting a listener does not make EMQX send a new
+# certificate (its PEM cache keeps the old one) and drops every client. EMQX
+# reads the renamed files itself; ERL_ZFLAGS in docker-compose.yml says how soon.
 
 exit 0
 

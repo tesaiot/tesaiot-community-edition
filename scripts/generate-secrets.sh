@@ -35,6 +35,13 @@ done
 command -v openssl >/dev/null 2>&1 || die "openssl is required"
 command -v python3 >/dev/null 2>&1 || die "python3 is required (used to patch the APISIX TLS material safely)"
 
+# A dotted-quad DOMAIN is an address, not a name: a certificate has to carry it
+# as IP:, because TLS clients never match an address against DNS: entries.
+is_ipv4() {  # value
+  local o='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
+  [[ "$1" =~ ^${o}(\.${o}){3}$ ]]
+}
+
 # Validate --domain as an RFC-1123 hostname (labels of [A-Za-z0-9-], no
 # leading/trailing hyphen, dot-separated, <=253 chars). Reject anything else
 # with a clear error instead of seeding a broken value into certs and URLs.
@@ -42,6 +49,11 @@ if [ -n "${DOMAIN_ARG}" ]; then
   if [ "${#DOMAIN_ARG}" -gt 253 ] \
      || ! printf '%s' "${DOMAIN_ARG}" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$'; then
     die "invalid --domain '${DOMAIN_ARG}' - expected a hostname like iot.example.com (letters/digits/hyphens, dot-separated labels)"
+  fi
+  # Digits and dots only is meant as an address: it has to be a usable one.
+  if [[ "${DOMAIN_ARG}" =~ ^[0-9.]+$ ]] \
+     && { ! is_ipv4 "${DOMAIN_ARG}" || [ "${DOMAIN_ARG}" = "0.0.0.0" ]; }; then
+    die "invalid --domain '${DOMAIN_ARG}' - not a usable IPv4 address (four numbers 0-255 without leading zeros, not 0.0.0.0)"
   fi
 fi
 
@@ -76,6 +88,25 @@ ensure_env_secret() {  # key  nchars
   fi
 }
 
+# A dotted-quad DOMAIN is an address, not a name: a certificate has to carry it
+# as IP:, because TLS clients never match an address against DNS: entries.
+is_ipv4() {  # value
+  local o='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
+  [[ "$1" =~ ^${o}(\.${o}){3}$ ]]
+}
+
+# True when config/tls holds a certificate from our own bootstrap CA that does not
+# verify for this address. A certificate from anyone else is the operator's own
+# and is left alone.
+address_missing_from_bootstrap_cert() {  # ipv4
+  local cert="${ROOT_DIR}/config/tls/server-cert.pem"
+  [ -f "${cert}" ] || return 1
+  grep -q "TESAIoT Community Edition Bootstrap CA" <<<"$(openssl x509 -in "${cert}" -noout -issuer 2>/dev/null)" || return 1
+  # -noout -text, not -checkip: LibreSSL (macOS) does not have -checkip.
+  ! grep -Eq "IP Address:${1//./\\.}(,|[[:space:]]|$)" \
+    <<<"$(openssl x509 -in "${cert}" -noout -text 2>/dev/null)"
+}
+
 # Re-derive every user-facing host/origin/URL from a single DOMAIN. Safe to run
 # on an existing .env, so "set the domain in one place" is literally true: the
 # derived EMQX_CERT_*/TESA_PUBLIC_*/ADMIN_EMAIL/BRIDGE_API_USER vars are always
@@ -89,7 +120,12 @@ apply_domain() {  # domain
   # validates against the issued EMQX cert after a custom-domain install.
   # 'tesa-emqx' MUST stay so the in-cluster mqtt-bridge can do full hostname
   # verification (MQTT_TLS_VERIFY_HOSTNAME=true) over the internal Docker DNS.
-  replace EMQX_CERT_ALT_NAMES "${d},mqtt.${d},localhost,tesa-emqx"
+  # An address goes in EMQX_CERT_IP_SANS (below), never among the names.
+  if is_ipv4 "${d}"; then
+    replace EMQX_CERT_ALT_NAMES "localhost,mqtt.localhost,tesa-emqx"
+  else
+    replace EMQX_CERT_ALT_NAMES "${d},mqtt.${d},localhost,tesa-emqx"
+  fi
   replace TESA_PUBLIC_API_BASE_URL "https://${d}"
   replace TESA_PUBLIC_INGEST_BASE_URL "https://${d}:9444"
   replace TESA_PUBLIC_MQTT_HOST "${d}"
@@ -177,14 +213,38 @@ if [ -n "${DOMAIN_ARG}" ] && [ -f "${ENV_FILE}" ]; then
   if [ "${CUR_DOMAIN}" != "${DOMAIN_ARG}" ]; then
     [ -n "${CUR_DOMAIN}" ] \
       && warn "Changing DOMAIN: '${CUR_DOMAIN}' -> '${DOMAIN_ARG}' (re-deriving EMQX_CERT_*/TESA_PUBLIC_*/ADMIN_EMAIL/BRIDGE_API_USER)."
+    # An address that is being replaced leaves the broker certificate too.
+    if is_ipv4 "${CUR_DOMAIN}" && [ "${CUR_DOMAIN}" != "127.0.0.1" ]; then
+      old_sans="$(env_get EMQX_CERT_IP_SANS 2>/dev/null || true)"
+      old_sans=",${old_sans},"; old_sans="${old_sans//,${CUR_DOMAIN},/,}"
+      old_sans="${old_sans#,}"; old_sans="${old_sans%,}"
+      [ -n "${old_sans}" ] && replace EMQX_CERT_IP_SANS "${old_sans}"
+    fi
     apply_domain "${DOMAIN_ARG}"
     DOMAIN_CHANGED=1
     ok "DOMAIN set to ${DOMAIN_ARG} (all derived host/origin/URL vars re-applied)."
+  elif is_ipv4 "${DOMAIN_ARG}" && address_missing_from_bootstrap_cert "${DOMAIN_ARG}"; then
+    # Set to an address by an earlier release: the certificate names it as DNS:.
+    warn "The bootstrap certificate does not name ${DOMAIN_ARG} as an IP address - issuing it again."
+    apply_domain "${DOMAIN_ARG}"
+    DOMAIN_CHANGED=1
   fi
 fi
 
 DOMAIN_VAL="$(domain)"
 log "Using DOMAIN=${DOMAIN_VAL}"
+
+# The Vault-issued broker certificate (8883/8884/8084) takes addresses from
+# EMQX_CERT_IP_SANS. Added on every run, so an install already set to an address
+# gains it too; entries an operator put there are kept.
+if is_ipv4 "${DOMAIN_VAL}"; then
+  ip_sans="$(env_get EMQX_CERT_IP_SANS 2>/dev/null || true)"
+  ip_sans="${ip_sans:-127.0.0.1}"
+  case ",${ip_sans}," in
+    *",${DOMAIN_VAL},"*) ;;
+    *) replace EMQX_CERT_IP_SANS "${ip_sans},${DOMAIN_VAL}" ;;
+  esac
+fi
 
 # ---------------------------------------------------------------------------
 step "2/4  MongoDB keyfile"
@@ -237,11 +297,16 @@ else
     -addext "subjectKeyIdentifier=hash" >/dev/null 2>&1
   # Server cert signed by that CA, SAN = DOMAIN (+localhost/127.0.0.1), with a
   # proper serverAuth EKU + keyUsage so strict clients accept the leaf too.
+  if is_ipv4 "${DOMAIN_VAL}"; then
+    san="IP:${DOMAIN_VAL},DNS:localhost,DNS:mqtt.localhost,IP:127.0.0.1"
+  else
+    san="DNS:${DOMAIN_VAL},DNS:localhost,DNS:mqtt.${DOMAIN_VAL},IP:127.0.0.1"
+  fi
   openssl req -newkey rsa:2048 -nodes \
     -keyout "${SRV_KEY}" -out "${TMP}/server.csr" \
     -subj "/O=TESAIoT Community Edition/CN=${DOMAIN_VAL}" >/dev/null 2>&1
   cat > "${TMP}/ext.cnf" <<EOF
-subjectAltName = DNS:${DOMAIN_VAL},DNS:localhost,DNS:mqtt.${DOMAIN_VAL},IP:127.0.0.1
+subjectAltName = ${san}
 basicConstraints = critical, CA:FALSE
 keyUsage = critical, digitalSignature, keyEncipherment
 extendedKeyUsage = serverAuth
@@ -368,6 +433,11 @@ ok "rendered config/nginx/conf.d/30-iot-mtls.conf"
 APISIX_CFG="${ROOT_DIR}/config/apisix/config.yaml"
 render "${APISIX_CFG}.tpl"
 subst "${APISIX_CFG}" "CHANGEME_APISIX_ADMIN_KEY" "${APISIX_KEY}"
+if is_ipv4 "${DOMAIN_VAL}"; then
+  # No SNI arrives from a client that connects to an address.
+  sed "s|^\( *\)# FALLBACK_SNI.*|\1fallback_sni: \"${DOMAIN_VAL}\"|" "${APISIX_CFG}" > "${APISIX_CFG}.tmp" \
+    && mv "${APISIX_CFG}.tmp" "${APISIX_CFG}"
+fi
 chmod 600 "${APISIX_CFG}"
 
 APISIX_YAML="${ROOT_DIR}/config/apisix/apisix.yaml"
@@ -458,6 +528,13 @@ if [ "${TLS_CHANGED}" -eq 1 ]; then
   else
     log "nginx not reloaded (not running yet?) - it reads the certificate when it starts; on a running install: docker compose restart nginx"
   fi
+fi
+
+# A running APISIX still holds the files it mounted before they were rendered
+# again (they are replaced, and config.yaml is read at start only), and
+# `make set-domain` (compose up -d) leaves it running: restart it.
+if docker restart tesa-apisix >/dev/null 2>&1; then
+  ok "APISIX restarted with the rendered config"
 fi
 
 step "Done"

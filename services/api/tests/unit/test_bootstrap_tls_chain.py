@@ -237,3 +237,143 @@ class TestSetDomain:
         _, ca = _assert_leaf_then_its_ca(ce, 'iot.example.com')
         assert ca != old_ca
         assert _NGINX_RELOAD in calls
+
+
+class TestAddressAsDomain:
+    """`make set-domain DOMAIN=<IPv4>`: clients verify an address against IP: entries only."""
+
+    def _verify(self, ce, *how):
+        leaf, _ = ce.certs(ce.cert)
+        leaf_file = os.path.join(ce.root, 'leaf.pem')
+        with open(leaf_file, 'w') as f:
+            f.write(leaf)
+        return subprocess.run(['openssl', 'verify', '-CAfile', ce.bundle, *how, leaf_file],
+                              capture_output=True, text=True)
+
+    def _env(self, ce, key):
+        return re.search(rf'^{key}=(.*)$', ce.read(os.path.join(ce.root, '.env')), re.M).group(1)
+
+    def test_leaf_verifies_for_the_address(self, ce):
+        ce.run()
+        ce.run('--domain=192.168.77.5')
+        r = self._verify(ce, '-verify_ip', '192.168.77.5')
+        assert r.returncode == 0, r.stderr
+        assert self._verify(ce, '-verify_ip', '127.0.0.1').returncode == 0
+        assert self._verify(ce, '-verify_hostname', 'localhost').returncode == 0
+        assert self._verify(ce, '-verify_ip', '192.168.77.6').returncode != 0
+
+    def test_broker_certificate_gets_the_address_once(self, ce):
+        ce.run()
+        ce.run('--domain=192.168.77.5')
+        ce.run()
+        assert self._env(ce, 'EMQX_CERT_IP_SANS') == '127.0.0.1,192.168.77.5'
+
+    def test_a_name_is_still_a_name(self, ce):
+        ce.run()
+        ce.run('--domain=iot.example.com')
+        assert self._verify(ce, '-verify_hostname', 'iot.example.com').returncode == 0
+        assert self._env(ce, 'EMQX_CERT_IP_SANS') == '127.0.0.1'
+
+    def test_an_address_is_not_listed_among_the_broker_names(self, ce):
+        ce.run()
+        ce.run('--domain=192.168.77.5')
+        assert self._env(ce, 'EMQX_CERT_ALT_NAMES') == 'localhost,mqtt.localhost,tesa-emqx'
+
+    def test_a_replaced_address_leaves_the_broker_certificate(self, ce):
+        ce.run()
+        ce.run('--domain=192.168.77.5')
+        ce.run('--domain=192.168.77.6')
+        assert self._env(ce, 'EMQX_CERT_IP_SANS') == '127.0.0.1,192.168.77.6'
+        ce.run('--domain=iot.example.com')
+        assert self._env(ce, 'EMQX_CERT_IP_SANS') == '127.0.0.1'
+
+    def test_the_same_address_again_repairs_an_older_certificate(self, ce):
+        """Releases up to v1.3.9 wrote DNS:<address>; set-domain with it again must fix that."""
+        ce.run()
+        ce.run('--domain=192.168.77.5')
+        # What v1.3.9 left behind: a bootstrap certificate naming the address as DNS:.
+        key, ca = ce.make_ca('old-bootstrap', _BOOTSTRAP_SUBJECT)
+        csr, ext = os.path.join(ce.root, 'old.csr'), os.path.join(ce.root, 'old.cnf')
+        _openssl('req', '-new', '-key', ce.key, '-subj', '/CN=192.168.77.5', '-out', csr)
+        with open(ext, 'w') as f:
+            f.write('subjectAltName = DNS:192.168.77.5,DNS:localhost\n')
+        _openssl('x509', '-req', '-in', csr, '-CA', ca, '-CAkey', key, '-CAcreateserial',
+                 '-days', '30', '-extfile', ext, '-out', ce.cert)
+        with open(ce.cert, 'a') as f:
+            f.write(ce.read(ca))
+        shutil.copy2(ca, ce.bundle)
+        assert self._verify(ce, '-verify_ip', '192.168.77.5').returncode != 0
+        env_file = os.path.join(ce.root, '.env')
+        text = re.sub(r'^EMQX_CERT_ALT_NAMES=.*$',
+                      'EMQX_CERT_ALT_NAMES=192.168.77.5,mqtt.192.168.77.5,localhost,tesa-emqx',
+                      ce.read(env_file), flags=re.M)
+        with open(env_file, 'w') as f:
+            f.write(text)
+        ce.run('--domain=192.168.77.5')
+        r = self._verify(ce, '-verify_ip', '192.168.77.5')
+        assert r.returncode == 0, r.stderr
+        assert self._env(ce, 'EMQX_CERT_ALT_NAMES') == 'localhost,mqtt.localhost,tesa-emqx'
+        _, calls = ce.run('--domain=192.168.77.5')
+        assert _NGINX_RELOAD not in calls
+
+    @pytest.mark.parametrize('value', ['010.0.0.1', '1.2.3', '999.1.1.1', '0.0.0.0'])
+    def test_an_unusable_address_is_refused(self, ce, value):
+        ce.run()
+        r = subprocess.run(['bash', os.path.join(ce.root, 'scripts', 'generate-secrets.sh'), f'--domain={value}'],
+                           env=ce.env, capture_output=True, text=True)
+        assert r.returncode != 0
+        assert self._env(ce, 'DOMAIN') == 'localhost'
+
+    def test_apisix_answers_an_address_without_sni(self, ce):
+        cfg = os.path.join(ce.root, 'config', 'apisix', 'config.yaml')
+        ce.run()
+        assert 'fallback_sni:' not in ce.read(cfg)
+        _, calls = ce.run('--domain=192.168.77.5')
+        assert re.search(r'^    fallback_sni: "192\.168\.77\.5"$', ce.read(cfg), re.M)
+        assert 'restart tesa-apisix' in calls
+        ce.run('--domain=iot.example.com')
+        assert 'fallback_sni:' not in ce.read(cfg)
+
+    def test_an_operators_certificate_is_left_alone(self, ce):
+        ce.run()
+        ce.run('--domain=192.168.77.5')
+        _, own = ce.make_ca('own', '/CN=Operator CA')
+        shutil.copy2(own, ce.cert)
+        ce.run('--domain=192.168.77.5')
+        assert ce.read(ce.cert) == ce.read(own)
+
+
+class TestBrokerCertificateNames:
+    """vault-agent keeps an unexpired certificate, so changed names must drop the old bundles."""
+
+    _SCRIPT = os.path.join(_REPO, 'config', 'vault-agent', 'scripts', 'reissue-on-name-change.sh')
+
+    def _start(self, cert_dir, ip_sans):
+        env = dict(os.environ, CERT_DIR=str(cert_dir), EMQX_CERT_CN='localhost',
+                   EMQX_CERT_ALT_NAMES='localhost,tesa-emqx', EMQX_CERT_IP_SANS=ip_sans)
+        subprocess.run(['sh', self._SCRIPT], env=env, check=True, capture_output=True)
+
+    def _issued(self, cert_dir):
+        for name in ('emqx-bundle.pem', 'emqx-ecdsa-bundle.pem', 'cert-with-chain.pem'):
+            (cert_dir / name).write_text('x')
+
+    def test_bundles_go_only_when_the_names_change(self, tmp_path):
+        self._start(tmp_path, '127.0.0.1')
+        self._issued(tmp_path)
+        self._start(tmp_path, '127.0.0.1')
+        assert (tmp_path / 'emqx-bundle.pem').exists()
+        self._start(tmp_path, '127.0.0.1,192.168.77.5')
+        assert not (tmp_path / 'emqx-bundle.pem').exists()
+        assert not (tmp_path / 'emqx-ecdsa-bundle.pem').exists()
+        # What EMQX is serving stays until the new certificate is written over it.
+        assert (tmp_path / 'cert-with-chain.pem').exists()
+
+    def test_an_upgraded_install_issues_once(self, tmp_path):
+        self._issued(tmp_path)
+        self._start(tmp_path, '127.0.0.1')
+        assert not (tmp_path / 'emqx-bundle.pem').exists()
+
+    def test_emqx_looks_at_its_certificate_files_often(self):
+        """Its PEM cache would otherwise keep sending the old certificate for two minutes."""
+        with open(os.path.join(_REPO, 'docker-compose.yml')) as f:
+            assert 'ERL_ZFLAGS: "-ssl ssl_pem_cache_clean 10000"' in f.read()
