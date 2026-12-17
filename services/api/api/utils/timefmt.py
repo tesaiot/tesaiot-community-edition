@@ -42,6 +42,18 @@ def now_utc() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def start_of_local_day(now: Optional[datetime] = None) -> datetime:
+    """Midnight that opens the current local day, as an aware datetime.
+
+    For "today" filters on MongoDB: BSON dates are UTC, so a naive local midnight
+    is compared as UTC and the day starts TZ hours late.
+    """
+    if now is not None and now.tzinfo is None:
+        raise NaiveDatetimeError('start_of_local_day() needs an aware datetime')
+    local = (now or now_utc()).astimezone()
+    return datetime(local.year, local.month, local.day).astimezone()
+
+
 def iso_utc(value: Union[datetime, str, None]) -> Optional[str]:
     """Serialise an *aware* datetime (or ISO string) as UTC ISO 8601.
 

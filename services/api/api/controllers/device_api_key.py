@@ -29,6 +29,7 @@ from ..services.api_key_service import (
 )
 from ..core.database import get_db
 from ..services.telemetry_cache_service import invalidate_telemetry_cache_on_ingest
+from ..utils.timefmt import now_utc
 from ..core.rbac import require_permission
 from ..core.auth import require_api_key_or_mtls, require_auth
 
@@ -323,7 +324,7 @@ def submit_telemetry():
         # Add device context
         telemetry_data['device_id'] = g.device_id
         telemetry_data['organization_id'] = g.organization_id
-        telemetry_data['received_at'] = datetime.now()
+        telemetry_data['received_at'] = now_utc()
         telemetry_data['source'] = 'https_api'
         
         # Store in database
@@ -336,8 +337,8 @@ def submit_telemetry():
             {'device_id': g.device_id},
             {
                 '$set': {
-                    'last_telemetry': datetime.now(),
-                    'last_activity': datetime.now()
+                    'last_telemetry': now_utc(),
+                    'last_activity': now_utc()
                 }
             }
         )
@@ -403,8 +404,8 @@ def update_status():
         # Update device status in database
         db = get_db()
         update_fields = {
-            'last_activity': datetime.now(),
-            'status_updated_at': datetime.now()
+            'last_activity': now_utc(),
+            'status_updated_at': now_utc()
         }
         
         # Add status fields if provided
@@ -494,6 +495,3 @@ def get_api_key_statistics():
             'error': 'Failed to retrieve API key statistics',
             'message': str(e)
         }), 500
-
-# Import datetime for telemetry endpoint
-from datetime import datetime

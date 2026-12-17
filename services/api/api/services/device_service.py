@@ -1636,7 +1636,7 @@ def ingest_device_telemetry(device_id, data, user):
             telemetry = {
                 'device_id': device_id,
                 'organization_id': device.get('organization_id', ''),  # Critical for GDPR compliance
-                'timestamp': datetime.now(),
+                'timestamp': datetime.now(timezone.utc),  # BSON holds UTC; a naive local time is read back hours off
                 'data': telemetry_data,
                 'metadata': data.get('metadata', {})
             }

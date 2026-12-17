@@ -23,6 +23,7 @@ import math
 import random
 from datetime import datetime, timedelta
 from typing import Dict, List, Any, Optional
+from ...utils.timefmt import start_of_local_day
 
 logger = logging.getLogger(__name__)
 
@@ -253,9 +254,7 @@ class DashboardStatsService:
 
         # Get recent data points count (ACL: Apply organization filtering)
         if db is not None:
-            from datetime import datetime
-            today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
-            telemetry_filter = {'timestamp': {'$gte': today}}
+            telemetry_filter = {'timestamp': {'$gte': start_of_local_day()}}
             if device_filter:  # Apply organization filter to telemetry as well
                 telemetry_filter.update(device_filter)
             stats['data_points_today'] = db.telemetry.count_documents(telemetry_filter)
@@ -1552,10 +1551,13 @@ class DashboardStatsService:
                 # Telemetry volume (aggregated)
                 today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
                 yesterday = today - timedelta(days=1)
+                # Telemetry is stored in UTC; created_at below is still written as local time.
+                today_utc = start_of_local_day()
+                yesterday_utc = today_utc - timedelta(days=1)
 
-                telemetry_today = db.telemetry.count_documents({'timestamp': {'$gte': today}})
+                telemetry_today = db.telemetry.count_documents({'timestamp': {'$gte': today_utc}})
                 telemetry_yesterday = db.telemetry.count_documents({
-                    'timestamp': {'$gte': yesterday, '$lt': today}
+                    'timestamp': {'$gte': yesterday_utc, '$lt': today_utc}
                 })
 
                 platform_analytics['infrastructure_metrics']['total_data_ingested_gb'] = round(
