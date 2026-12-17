@@ -531,9 +531,12 @@ services:
     healthcheck:
       test: ["CMD", "emqx", "ctl", "status"]
       interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 30s
+      timeout: 15s
+      retries: 12
+      # EMQX can need a minute or more to answer on a small or busy host, and each
+      # `emqx ctl` probe starts an Erlang node of its own. Failures inside the start
+      # period do not count, so allow two minutes before the retries begin.
+      start_period: 120s
 
   # ---------------------------------------------------------------------------
   # MQTT telemetry bridge - EMQX -> API -> TimescaleDB/MongoDB
