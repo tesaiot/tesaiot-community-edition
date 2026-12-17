@@ -179,6 +179,8 @@ class MQTTTelemetryBridge:
         # API Authentication
         self.api_token = None
         self.api_token_expiry = None
+        # Set from a 429's Retry-After: no login is attempted before this time.
+        self.login_blocked_until = 0.0
         # Re-authenticate this many seconds before the token's exp claim.
         self.token_refresh_margin = int(os.environ.get('TOKEN_REFRESH_MARGIN_SECONDS', '300'))
         # Fallback assumed token lifetime when the JWT has no readable exp.
@@ -280,6 +282,9 @@ class MQTTTelemetryBridge:
         
     def authenticate_api(self):
         """Authenticate with API and get JWT token with retry logic"""
+        if time.time() < self.login_blocked_until:
+            return False
+
         max_retries = 3
         retry_delay = 2
         
@@ -319,6 +324,14 @@ class MQTTTelemetryBridge:
                     logger.info("✅ Successfully authenticated with API")
                     logger.debug(f"   Token refresh scheduled at: {datetime.fromtimestamp(self.api_token_expiry).isoformat()}")
                     return True
+                elif response.status_code == 429:
+                    try:
+                        retry_after = int(response.headers.get('Retry-After', 60))
+                    except ValueError:
+                        retry_after = 60
+                    self.login_blocked_until = time.time() + retry_after
+                    logger.error(f"❌ API login is rate limited for {retry_after} seconds")
+                    return False
                 else:
                     logger.error(f"❌ API authentication failed: {response.status_code} - {response.text}")
                     if response.status_code == 401:
@@ -750,6 +763,20 @@ class MQTTTelemetryBridge:
                 except Exception:
                     pass
     
+    def wait_for(self, what, attempt):
+        """Call attempt() until it succeeds, pausing 1 s, doubling to 30 s.
+
+        The bridge waits here instead of exiting. After a host reboot Docker
+        starts containers without compose's depends_on order, and every new
+        process logs in again, which uses up the API's per-IP login limit.
+        """
+        delay = 1
+        while not attempt():
+            pause = max(delay, self.login_blocked_until - time.time())
+            logger.info(f"⏳ {what} not ready, retrying in {pause:.0f} seconds")
+            time.sleep(pause)
+            delay = min(delay * 2, 30)
+
     def start_bridge(self):
         """Start the MQTT to API bridge"""
         logger.info("🚀 Starting MQTT Telemetry Bridge with TLS Support")
@@ -763,13 +790,8 @@ class MQTTTelemetryBridge:
         
         # Authenticate with API first
         logger.info("🔐 Authenticating with API...")
-        if not self.authenticate_api():
-            logger.error("❌ Failed to authenticate with API. Exiting.")
-            return False
-        
-        if not self.connect_mqtt():
-            logger.error("❌ Failed to connect to MQTT broker")
-            return False
+        self.wait_for("API login", self.authenticate_api)
+        self.wait_for("MQTT broker", self.connect_mqtt)
             
         self.running = True
         
