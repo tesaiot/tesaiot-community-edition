@@ -32,7 +32,7 @@ from ..core.auth import (
     extract_api_key_from_request,
 )
 from ..services.telemetry_cache_service import telemetry_cache_service
-from ..utils.device_time import resolve_time
+from ..utils.device_time import resolve_time, unreadable
 from ..utils.validation import (
     validate_device_id, sanitize_string, validate_request_size,
     ValidationError
@@ -367,14 +367,17 @@ def submit_telemetry():
         # A time that cannot be read is refused; one that cannot be trusted is replaced
         received_at = datetime.now(timezone.utc)
         timestamp_str = data.get('timestamp')
-        if timestamp_str:
-            try:
-                datetime.fromisoformat(timestamp_str.replace('Z', '+00:00'))
-            except ValueError:
-                return format_response({
-                    'error': 'Invalid timestamp format. Use ISO format.',
-                    'code': 'INVALID_TIMESTAMP'
-                }, 400)
+        if unreadable(timestamp_str):
+            return format_response({
+                'error': 'Invalid timestamp format. Use ISO format.',
+                'code': 'INVALID_TIMESTAMP'
+            }, 400)
+        metadata = data.get('metadata')
+        if metadata is not None and not isinstance(metadata, dict):
+            return format_response({
+                'error': 'metadata must be an object if provided',
+                'code': 'INVALID_METADATA'
+            }, 400)
         timestamp, source = resolve_time(timestamp_str, received_at)
         
         # Prepare telemetry record
@@ -382,7 +385,7 @@ def submit_telemetry():
             'device_id': device['device_id'],
             'timestamp': timestamp,
             'data': telemetry_data,
-            'metadata': dict(data.get('metadata') or {}, received_at=received_at.isoformat(), timestamp_source=source),
+            'metadata': dict(metadata or {}, received_at=received_at.isoformat(), timestamp_source=source),
             'organization_id': device.get('organization_id'),
             'source': 'device_api',
             'auth_type': request.headers.get('X-Auth-Type', 'api_key')
@@ -522,15 +525,19 @@ def submit_telemetry_batch():
                 
                 received_at = datetime.now(timezone.utc)
                 timestamp_str = item.get('timestamp')
-                if timestamp_str:
-                    try:
-                        datetime.fromisoformat(timestamp_str.replace('Z', '+00:00'))
-                    except ValueError:
-                        errors.append({
-                            'index': idx,
-                            'error': 'Invalid timestamp format'
-                        })
-                        continue
+                if unreadable(timestamp_str):
+                    errors.append({
+                        'index': idx,
+                        'error': 'Invalid timestamp format'
+                    })
+                    continue
+                metadata = item.get('metadata')
+                if metadata is not None and not isinstance(metadata, dict):
+                    errors.append({
+                        'index': idx,
+                        'error': 'metadata must be an object'
+                    })
+                    continue
                 timestamp, source = resolve_time(timestamp_str, received_at)
                 
                 # Prepare record
@@ -538,7 +545,7 @@ def submit_telemetry_batch():
                     'device_id': device['device_id'],
                     'timestamp': timestamp,
                     'data': telemetry_data,
-                    'metadata': dict(item.get('metadata') or {}, received_at=received_at.isoformat(), timestamp_source=source),
+                    'metadata': dict(metadata or {}, received_at=received_at.isoformat(), timestamp_source=source),
                     'organization_id': device.get('organization_id'),
                     'source': 'device_api_batch',
                     'auth_type': request.headers.get('X-Auth-Type', 'api_key'),

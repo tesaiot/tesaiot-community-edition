@@ -12,6 +12,19 @@ MAX_AGE = timedelta(days=7)
 MAX_AHEAD = timedelta(minutes=5)
 
 
+def unreadable(reported):
+    """True when a client sent a time that is not ISO 8601 text; sending none is fine."""
+    if reported is None or reported == '':
+        return False
+    if not isinstance(reported, str):
+        return True
+    try:
+        datetime.fromisoformat(reported.replace('Z', '+00:00'))
+    except ValueError:
+        return True
+    return False
+
+
 def resolve_time(reported, received_at):
     """Return (timestamp, 'device' | 'server') for a reading that arrived at received_at."""
     if isinstance(reported, str):

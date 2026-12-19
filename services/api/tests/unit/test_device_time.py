@@ -32,6 +32,7 @@ def _validator():
     wanted = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'validate_telemetry_data']
     namespace = {
         'datetime': datetime, 'timezone': timezone, 'resolve_time': _device_time().resolve_time,
+        'unreadable': getattr(_device_time(), 'unreadable', None),
         'sanitize_string': lambda value, size: value[:size],
         'validate_device_id': lambda value: True,
         'logger': types.SimpleNamespace(error=lambda *a, **k: None),
@@ -133,3 +134,81 @@ def test_bridge_forwards_the_device_time_and_does_not_invent_one(monkeypatch, pa
     assert instance.forward_telemetry_to_api('d1', payload)
     assert 'timestamp' not in sent[0]
     assert {k: v for k, v in sent[0].items() if k == 'device_timestamp'} == expected
+
+
+@pytest.mark.parametrize('sent', [1760000000, 0, 1.5, True, ['2026-12-20T00:00:00Z'], {'at': 1}, 'soon'])
+def test_https_answers_a_time_that_is_not_iso_text_by_saying_so(sent):
+    ok, error, _ = _validator()({'device_id': 'd1', 'data': {'t': 1}, 'timestamp': sent})
+    assert not ok and error == 'Invalid timestamp format - use ISO 8601'
+
+
+@pytest.fixture
+def device_route(monkeypatch):
+    """POST /telemetry of the device API, with the device signed in and nothing stored."""
+    flask = pytest.importorskip('flask')
+    pytest.importorskip('bson')
+    pytest.importorskip('msgpack')
+    root = 'ce_device_api'
+    for name, path in ((root, _API), (f'{root}.core', _API / 'core'), (f'{root}.services', _API / 'services'),
+                       (f'{root}.utils', _API / 'utils'), (f'{root}.controllers', _API / 'controllers')):
+        package = types.ModuleType(name)
+        package.__path__ = [str(path)]
+        monkeypatch.setitem(sys.modules, name, package)
+    stored = []
+    collection = types.SimpleNamespace(
+        insert_one=lambda record: stored.append(record) or record.setdefault('_id', '1') and types.SimpleNamespace(inserted_id='1'),
+        insert_many=lambda records: stored.extend(records) or types.SimpleNamespace(inserted_ids=list(records)),
+        update_one=lambda *a, **k: None)
+    database = types.SimpleNamespace(telemetry=collection, devices=collection)
+    for name, members in (('core.database', {'get_db': lambda: database, 'get_redis': lambda: None}),
+                          ('core.auth', dict.fromkeys(['require_auth', 'authenticate_mtls_request',
+                                                       'validate_device_api_key', 'extract_api_key_from_request'],
+                                                      lambda f=None, *a: f)),
+                          ('services.telemetry_cache_service',
+                           {'invalidate_telemetry_cache_on_ingest': lambda *a, **k: None,
+                            'telemetry_cache_service': types.SimpleNamespace()})):
+        module = types.ModuleType(f'{root}.{name}')
+        module.__dict__.update(members)
+        monkeypatch.setitem(sys.modules, module.__name__, module)
+    for name in ('utils.validation', 'utils.device_time', 'controllers.device_api'):
+        spec = importlib.util.spec_from_file_location(f'{root}.{name}', _API.joinpath(*name.split('.')).with_suffix('.py'))
+        module = importlib.util.module_from_spec(spec)
+        monkeypatch.setitem(sys.modules, spec.name, module)
+        spec.loader.exec_module(module)
+    monkeypatch.setattr(module, 'verify_device_auth', lambda: ({'device_id': 'd1', '_id': '1'}, None))
+    app = flask.Flask('device')
+    app.register_blueprint(module.device_api_bp)
+    client = app.test_client()
+    return types.SimpleNamespace(post=lambda body, path='/telemetry': client.post(path, json=body), stored=stored)
+
+
+@pytest.mark.parametrize('field,value,code', [
+    ('timestamp', 1760000000, 'INVALID_TIMESTAMP'),
+    ('timestamp', {'at': 1}, 'INVALID_TIMESTAMP'),
+    ('metadata', 'sensor-1', 'INVALID_METADATA'),
+    ('metadata', [1], 'INVALID_METADATA'),
+])
+def test_device_api_answers_400_for_a_field_of_the_wrong_kind(device_route, field, value, code):
+    answer = device_route.post({'data': {'t': 1}, field: value})
+
+    assert answer.status_code == 400, answer.get_data(as_text=True)
+    assert answer.get_json()['code'] == code
+    assert device_route.stored == []
+
+
+@pytest.mark.parametrize('body', [{'data': {'t': 1}, 'metadata': None}, {'data': {'t': 1}, 'timestamp': None}])
+def test_device_api_takes_a_null_field_as_not_sent(device_route, body):
+    answer = device_route.post(body)
+
+    assert answer.status_code == 200, answer.get_data(as_text=True)
+    assert device_route.stored[0]['metadata']['timestamp_source'] == 'server'
+
+
+def test_device_api_batch_names_the_wrong_entry_and_keeps_the_rest(device_route):
+    answer = device_route.post({'telemetry': [{'data': {'t': 1}, 'timestamp': 5},
+                                              {'data': {'t': 2}, 'metadata': 'x'},
+                                              {'data': {'t': 3}, 'metadata': None}]}, '/telemetry/batch')
+
+    assert answer.status_code < 300, answer.get_data(as_text=True)
+    assert [r['data'] for r in device_route.stored] == [{'t': 3}]
+    assert [e['error'] for e in answer.get_json()['errors']] == ['Invalid timestamp format', 'metadata must be an object']

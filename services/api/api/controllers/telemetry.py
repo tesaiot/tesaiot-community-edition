@@ -22,7 +22,7 @@ from ..core.auth import require_api_key, require_api_key_or_mtls, require_auth, 
 from ..utils.validation import (
     validate_device_id, sanitize_string, validate_request_size
 )
-from ..utils.device_time import resolve_time
+from ..utils.device_time import resolve_time, unreadable
 from ..utils.timefmt import iso_from_utc_naive
 from ..services.telemetry_cache_service import invalidate_telemetry_cache_on_ingest
 
@@ -123,11 +123,8 @@ def validate_telemetry_data(data):
         reported = data.get('device_timestamp')
         if reported is None:
             reported = data.get('timestamp')
-            if reported:
-                try:
-                    datetime.fromisoformat(reported.replace('Z', '+00:00'))
-                except ValueError:
-                    return False, "Invalid timestamp format - use ISO 8601", None
+            if unreadable(reported):
+                return False, "Invalid timestamp format - use ISO 8601", None
         timestamp, source = resolve_time(reported, received_at)
 
         metadata = data.get('metadata', {})
