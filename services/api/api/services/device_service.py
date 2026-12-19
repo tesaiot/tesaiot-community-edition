@@ -25,6 +25,7 @@ from pymongo.errors import (
     WriteError
 )
 
+from .public_key import parse_public_key
 from ..core.database import get_db, get_redis
 from ..core.rbac import RBAC
 from .audit_service import audit_log, audit_data_access, AuditAction
@@ -2101,26 +2102,11 @@ def validate_public_key(public_key_pem):
         if not public_key_pem.strip().endswith('-----'):
             return False, "Invalid PEM format: missing END footer", None
         
-        # Detect key type and algorithm
-        key_type = None
-        algorithm = None
-        
-        if 'RSA PUBLIC KEY' in public_key_pem:
-            key_type = 'RSA'
-            algorithm = 'RSA'
-        elif 'EC PUBLIC KEY' in public_key_pem or 'PUBLIC KEY' in public_key_pem:
-            # Could be EC or generic public key format
-            if 'prime256v1' in public_key_pem or 'P-256' in public_key_pem:
-                key_type = 'EC'
-                algorithm = 'ECDSA-P256'
-            elif 'secp384r1' in public_key_pem or 'P-384' in public_key_pem:
-                key_type = 'EC'
-                algorithm = 'ECDSA-P384'
-            else:
-                # Try to detect from key content
-                key_type = 'RSA' if 'RSA' in public_key_pem else 'EC'
-                algorithm = 'RSA' if key_type == 'RSA' else 'ECDSA'
-        
+        try:
+            key_type, algorithm = parse_public_key(public_key_pem.strip() + '\n')
+        except ValueError as e:
+            return False, str(e), None
+
         # Calculate fingerprint
         # Remove PEM headers/footers and whitespace
         key_data = public_key_pem.strip()
@@ -2156,7 +2142,7 @@ def validate_public_key(public_key_pem):
     category=ErrorCategory.DATABASE,
     user_message="Failed to register device public key. Please try again."
 )
-def register_device_public_key(device_id, public_key_pem, user, enable_encryption=False):
+def register_device_public_key(device_id, public_key_pem, user, enable_encryption=False, expires_at=None):
     """
     Register a public key for a device.
     
@@ -2230,7 +2216,9 @@ def register_device_public_key(device_id, public_key_pem, user, enable_encryptio
             'algorithm': key_info['algorithm'],
             'fingerprint': key_info['fingerprint'],
             'registered_at': datetime.now(),
-            'registered_by': user.get('email')
+            'registered_by': user.get('email'),
+            # naive UTC, as MongoDB hands it back
+            'expires_at': expires_at.replace(tzinfo=None) if expires_at else None
         }
         
         # Update device with public key

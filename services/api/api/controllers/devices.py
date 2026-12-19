@@ -2721,10 +2721,7 @@ def register_device_public_key(device_id):
             }), 400
         
         public_key_pem = data.get('public_key', '').strip()
-        algorithm = data.get('algorithm')
-        key_usage = data.get('key_usage', ['digital_signature'])
         expires_at = data.get('expires_at')
-        metadata = data.get('metadata', {})
         
         # Validate public key format
         if not public_key_pem:
@@ -2742,26 +2739,18 @@ def register_device_public_key(device_id):
                 'message': 'Public key must be in PEM format'
             }), 400
         
-        # Validate expiration date if provided
-        if expires_at:
-            try:
-                expires_dt = datetime.fromisoformat(expires_at.replace('Z', '+00:00'))
-                if expires_dt <= datetime.now():
-                    return jsonify({
-                        'error': 'INVALID_EXPIRY',
-                        'message': 'Expiration date must be in the future'
-                    }), 400
-            except ValueError:
-                return jsonify({
-                    'error': 'INVALID_DATE_FORMAT',
-                    'message': 'Expiration date must be in ISO format'
-                }), 400
-        
+        from ..services.public_key import parse_expiry, parse_flag
+        try:
+            expires_at = parse_expiry(expires_at)
+            # downloads are encrypted to a registered key unless the caller opts out
+            enable_encryption = parse_flag(data.get('enable_encryption'), True)
+        except ValueError as e:
+            return jsonify({'error': 'INVALID_REQUEST', 'message': str(e)}), 400
+
         from ..services.device_service import register_device_public_key as register_key_service
 
-        # downloads are encrypted to a registered key unless the caller opts out
         result = register_key_service(device_id, public_key_pem, g.current_user,
-                                      enable_encryption=bool(data.get('enable_encryption', True)))
+                                      enable_encryption=enable_encryption, expires_at=expires_at)
         if not result.get('success'):
             return jsonify({
                 'error': 'REGISTRATION_REJECTED',

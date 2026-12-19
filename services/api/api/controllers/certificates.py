@@ -571,8 +571,8 @@ def download_certificate(device_id, file_type):
                 }), 404
             
             # Check if device has public key for encryption
-            device_public_key = device.get('device_public_key', {})
-            has_public_key = device_public_key and device_public_key.get('key')
+            from ..services.public_key import usable_public_key
+            has_public_key = usable_public_key(device)
             
             if not has_public_key and one_time_encrypted and file_type == 'device-key':
                 # Policy requires one-time encrypted delivery but no public key available; block plain download
