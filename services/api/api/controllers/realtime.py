@@ -19,7 +19,7 @@ import json
 import logging
 import time
 import threading
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Dict, Any
 
 from flask import Blueprint, Response, g, request, jsonify
@@ -232,14 +232,14 @@ def stream_system_health():
                                 'performance': calculate_performance_score(system_health),
                                 'security': 95,  # Can be enhanced with security metrics
                                 'reliability': calculate_reliability_score(system_health),
-                                'efficiency': calculate_efficiency_score(system_health)
+                                'efficiency': None
                             },
-                            'trend': 'stable',  # Can be calculated from historical data
-                            'trendPercentage': 2.1,
+                            'trend': 'not_measured',  # Can be calculated from historical data
+                            'trendPercentage': None,
                             'lastUpdated': datetime.now().isoformat(),
                             'prediction': {
-                                'next24h': health_score + 1,
-                                'confidence': 85
+                                'next24h': None,
+                                'confidence': None
                             },
                             'containers': system_health.get('containers', []),
                             'databases': system_health.get('databases', {})
@@ -260,14 +260,14 @@ def stream_system_health():
                                 'performance': 85,
                                 'security': 95,
                                 'reliability': 90,
-                                'efficiency': 80
+                                'efficiency': None
                             },
-                            'trend': 'stable',
-                            'trendPercentage': 0,
+                            'trend': 'not_measured',
+                            'trendPercentage': None,
                             'lastUpdated': datetime.now().isoformat(),
                             'prediction': {
-                                'next24h': health_score,
-                                'confidence': 50
+                                'next24h': None,
+                                'confidence': None
                             },
                             'containers': fallback_health.get('containers', []),
                             'databases': fallback_health.get('databases', {}),
@@ -649,7 +649,7 @@ def calculate_system_health_score(system_health: Dict[str, Any]) -> int:
         databases = system_health.get('databases', {})
         
         if not containers and not databases:
-            return 50  # Unknown state
+            return None
         
         # Calculate container health score
         container_score = 100
@@ -677,51 +677,25 @@ def calculate_system_health_score(system_health: Dict[str, Any]) -> int:
         
     except Exception as e:
         logger.error(f"Error calculating health score: {str(e)}")
-        return 75  # Default safe value
+        return None
 
 def calculate_performance_score(system_health: Dict[str, Any]) -> int:
     """Calculate performance subscore"""
-    try:
-        containers = system_health.get('containers', [])
-        if not containers:
-            return 85
-        
-        cpu_scores = []
-        memory_scores = []
-        
-        for container in containers:
-            cpu_percent = container.get('cpu_percent', 0)
-            memory_percent = container.get('memory_percent', 0)
-            
-            # Score based on resource usage (lower usage = higher score)
-            cpu_score = max(0, 100 - cpu_percent)
-            memory_score = max(0, 100 - memory_percent)
-            
-            cpu_scores.append(cpu_score)
-            memory_scores.append(memory_score)
-        
-        avg_cpu_score = sum(cpu_scores) / len(cpu_scores) if cpu_scores else 85
-        avg_memory_score = sum(memory_scores) / len(memory_scores) if memory_scores else 85
-        
-        return int((avg_cpu_score + avg_memory_score) / 2)
-        
-    except Exception as e:
-        logger.error(f"Error calculating performance score: {str(e)}")
-        return 85
+    return None  # nothing here measures CPU or memory use
 
 def calculate_reliability_score(system_health: Dict[str, Any]) -> int:
     """Calculate reliability subscore"""
     try:
         containers = system_health.get('containers', [])
         if not containers:
-            return 90
+            return None
         
         # Base reliability on container status and restart counts
         running_containers = sum(1 for c in containers if c.get('status') == 'running')
         total_containers = len(containers)
         
         if total_containers == 0:
-            return 90
+            return None
         
         uptime_score = (running_containers / total_containers) * 100
         
@@ -739,417 +713,42 @@ def calculate_reliability_score(system_health: Dict[str, Any]) -> int:
         
     except Exception as e:
         logger.error(f"Error calculating reliability score: {str(e)}")
-        return 90
+        return None
 
 def calculate_efficiency_score(system_health: Dict[str, Any]) -> int:
     """Calculate efficiency subscore"""
-    try:
-        databases = system_health.get('databases', {})
-        containers = system_health.get('containers', [])
-        
-        # Base efficiency on resource utilization balance
-        efficiency_factors = []
-        
-        # Database efficiency
-        for db_name, db_data in databases.items():
-            if db_data.get('status') == 'healthy':
-                efficiency_factors.append(85)  # Healthy DB contributes to efficiency
-            else:
-                efficiency_factors.append(40)  # Unhealthy DB reduces efficiency
-        
-        # Container efficiency based on balanced resource usage
-        for container in containers:
-            cpu_percent = container.get('cpu_percent', 0)
-            memory_percent = container.get('memory_percent', 0)
-            
-            # Ideal range is 20-70% utilization
-            cpu_efficiency = 100 - abs(45 - cpu_percent) if 10 <= cpu_percent <= 80 else 60
-            memory_efficiency = 100 - abs(45 - memory_percent) if 10 <= memory_percent <= 80 else 60
-            
-            container_efficiency = (cpu_efficiency + memory_efficiency) / 2
-            efficiency_factors.append(container_efficiency)
-        
-        if efficiency_factors:
-            return int(sum(efficiency_factors) / len(efficiency_factors))
-        else:
-            return 80  # Default
-            
-    except Exception as e:
-        logger.error(f"Error calculating efficiency score: {str(e)}")
-        return 80
+    return None  # nothing here measures CPU or memory use
 
 def generate_predictive_alerts_data(iot_metrics: Dict[str, Any]) -> Dict[str, Any]:
     """Generate predictive alerts based on IoT metrics"""
-    try:
-        alerts = []
-        current_time = datetime.now()
-        
-        # Generate alerts based on real metrics
-        anomaly_count = iot_metrics.get('anomaly_count', 0)
-        active_devices = iot_metrics.get('active_devices', 0)
-        throughput_avg = iot_metrics.get('throughput_avg', 0)
-        
-        # High anomaly alert
-        if anomaly_count > 5:
-            alerts.append({
-                'id': f'anomaly_{int(current_time.timestamp())}',
-                'severity': 'critical' if anomaly_count > 10 else 'warning',
-                'title': 'High Anomaly Activity Detected',
-                'description': f'{anomaly_count} anomalies detected across IoT devices',
-                'timeToEvent': 15,  # minutes
-                'confidence': 92,
-                'affectedSystems': ['IoT Network', 'Device Analytics'],
-                'preventiveActions': ['Review device configurations', 'Check network connectivity'],
-                'acknowledged': False,
-                'createdAt': current_time.isoformat()
-            })
-        
-        # Low throughput alert
-        if throughput_avg < 10 and active_devices > 0:
-            alerts.append({
-                'id': f'throughput_{int(current_time.timestamp())}',
-                'severity': 'warning',
-                'title': 'Low Device Throughput Predicted',
-                'description': f'Throughput below expected levels with {active_devices} active devices',
-                'timeToEvent': 30,
-                'confidence': 78,
-                'affectedSystems': ['MQTT Broker', 'Telemetry Processing'],
-                'preventiveActions': ['Check broker performance', 'Review message queues'],
-                'acknowledged': False,
-                'createdAt': current_time.isoformat()
-            })
-        
-        # Device connectivity alert
-        if active_devices < 5:
-            alerts.append({
-                'id': f'connectivity_{int(current_time.timestamp())}',
-                'severity': 'info',
-                'title': 'Device Connectivity Optimization',
-                'description': 'Opportunity to improve device connection patterns',
-                'timeToEvent': 45,
-                'confidence': 65,
-                'affectedSystems': ['Device Management'],
-                'preventiveActions': ['Review device schedules', 'Optimize connection intervals'],
-                'acknowledged': False,
-                'createdAt': current_time.isoformat()
-            })
-        
-        return {
-            'alerts': alerts,
-            'total_alerts': len(alerts),
-            'critical_count': sum(1 for a in alerts if a['severity'] == 'critical'),
-            'warning_count': sum(1 for a in alerts if a['severity'] == 'warning'),
-            'info_count': sum(1 for a in alerts if a['severity'] == 'info'),
-            'avg_confidence': sum(a['confidence'] for a in alerts) / len(alerts) if alerts else 0,
-            'last_updated': current_time.isoformat()
-        }
-        
-    except Exception as e:
-        logger.error(f"Error generating predictive alerts: {str(e)}")
-        return {
-            'alerts': [],
-            'total_alerts': 0,
-            'critical_count': 0,
-            'warning_count': 0,
-            'info_count': 0,
-            'avg_confidence': 0,
-            'last_updated': datetime.now().isoformat()
-        }
+    # nothing here forecasts alerts
+    return {'alerts': [], 'total_alerts': None, 'critical_count': None, 'warning_count': None,
+            'info_count': None, 'avg_confidence': None, 'measured': False,
+            'last_updated': datetime.now().isoformat()}
 
 def generate_anomaly_heatmap(iot_metrics: Dict[str, Any]) -> Dict[str, Any]:
     """Generate anomaly detection heatmap data"""
-    try:
-        # Get device data and create anomaly heatmap
-        top_devices = iot_metrics.get('top_devices', [])
-        anomaly_count = iot_metrics.get('anomaly_count', 0)
-        anomaly_score = iot_metrics.get('anomaly_score', 0)
-        
-        # Create heatmap data structure
-        heatmap_data = []
-        current_time = datetime.now()
-        
-        # Generate time slots for the last 24 hours
-        for i in range(24):
-            hour_start = current_time - timedelta(hours=i)
-            hour_data = {
-                'time': hour_start.strftime('%H:00'),
-                'devices': []
-            }
-            
-            # Add device anomaly data for this hour
-            for device in top_devices[:10]:  # Limit to top 10 devices
-                device_id = device.get('device_id', '')
-                # Simulate anomaly scores based on device activity
-                base_score = 0.1 + (hash(device_id + str(i)) % 100) / 1000
-                if i < 2:  # Recent hours have real anomaly data influence
-                    base_score += anomaly_score / 100 if anomaly_score > 0 else 0
-                
-                hour_data['devices'].append({
-                    'device_id': device_id,
-                    'anomaly_score': min(1.0, base_score),
-                    'message_count': device.get('message_count', 0),
-                    'last_seen': device.get('last_seen')
-                })
-            
-            heatmap_data.append(hour_data)
-        
-        return {
-            'heatmap_data': heatmap_data[:12],  # Last 12 hours
-            'total_anomalies': anomaly_count,
-            'avg_anomaly_score': anomaly_score,
-            'active_devices': len(top_devices),
-            'last_updated': current_time.isoformat(),
-            'severity_distribution': {
-                'low': max(0, anomaly_count - 5),
-                'medium': min(5, max(0, anomaly_count - 2)),
-                'high': min(2, anomaly_count),
-                'critical': min(1, max(0, anomaly_count - 8))
-            }
-        }
-        
-    except Exception as e:
-        logger.error(f"Error generating anomaly heatmap: {str(e)}")
-        return {
-            'heatmap_data': [],
-            'total_anomalies': 0,
-            'avg_anomaly_score': 0,
-            'active_devices': 0,
-            'last_updated': datetime.now().isoformat(),
-            'severity_distribution': {'low': 0, 'medium': 0, 'high': 0, 'critical': 0}
-        }
+    # nothing here detects anomalies
+    return {'heatmap_data': [], 'total_anomalies': None, 'avg_anomaly_score': None,
+            'active_devices': iot_metrics.get('active_devices'), 'measured': False,
+            'severity_distribution': {'low': None, 'medium': None, 'high': None, 'critical': None},
+            'last_updated': datetime.now().isoformat()}
 
 def generate_resource_optimization_data(system_health: Dict[str, Any]) -> Dict[str, Any]:
     """Generate resource optimization data"""
-    try:
-        containers = system_health.get('containers', [])
-        databases = system_health.get('databases', {})
-        
-        # Calculate current resource usage
-        total_cpu = sum(c.get('cpu_percent', 0) for c in containers)
-        total_memory = sum(c.get('memory_percent', 0) for c in containers)
-        avg_cpu = total_cpu / len(containers) if containers else 0
-        avg_memory = total_memory / len(containers) if containers else 0
-        
-        # Generate optimization recommendations
-        recommendations = []
-        savings_potential = 0
-        
-        if avg_cpu < 20:
-            recommendations.append({
-                'type': 'cpu_optimization',
-                'title': 'CPU Under-utilization Detected',
-                'description': 'Consider consolidating workloads or scaling down resources',
-                'potential_savings': 15,
-                'priority': 'medium'
-            })
-            savings_potential += 15
-        elif avg_cpu > 80:
-            recommendations.append({
-                'type': 'cpu_scaling',
-                'title': 'CPU High Utilization',
-                'description': 'Consider scaling up or optimizing CPU-intensive processes',
-                'potential_savings': 0,
-                'priority': 'high'
-            })
-        
-        if avg_memory > 85:
-            recommendations.append({
-                'type': 'memory_optimization',
-                'title': 'Memory Pressure Detected',
-                'description': 'Review memory-intensive applications and consider optimization',
-                'potential_savings': 10,
-                'priority': 'high'
-            })
-        elif avg_memory < 30:
-            recommendations.append({
-                'type': 'memory_rightsizing',
-                'title': 'Memory Over-provisioning',
-                'description': 'Memory resources appear over-allocated',
-                'potential_savings': 20,
-                'priority': 'low'
-            })
-            savings_potential += 20
-        
-        # Database optimization checks
-        for db_name, db_data in databases.items():
-            if db_data.get('status') == 'healthy':
-                if db_name == 'mongodb' and db_data.get('database_size_gb', 0) > 10:
-                    recommendations.append({
-                        'type': 'database_optimization',
-                        'title': f'{db_name.title()} Storage Optimization',
-                        'description': 'Large database detected, consider archiving old data',
-                        'potential_savings': 25,
-                        'priority': 'medium'
-                    })
-                    savings_potential += 25
-        
-        # Forecast data (simplified prediction)
-        current_time = datetime.now()
-        forecast_data = []
-        for i in range(24):  # Next 24 hours
-            hour_time = current_time + timedelta(hours=i)
-            # Simple forecast based on current trends with some variance
-            cpu_forecast = avg_cpu + (i * 0.5) + ((hash(str(i)) % 20) - 10)
-            memory_forecast = avg_memory + (i * 0.3) + ((hash(str(i+1)) % 15) - 7)
-            
-            forecast_data.append({
-                'time': hour_time.strftime('%H:00'),
-                'cpu_usage': max(0, min(100, cpu_forecast)),
-                'memory_usage': max(0, min(100, memory_forecast)),
-                'predicted_cost': 100 + (cpu_forecast + memory_forecast) / 2
-            })
-        
-        return {
-            'current_usage': {
-                'cpu_percent': round(avg_cpu, 1),
-                'memory_percent': round(avg_memory, 1),
-                'active_containers': len(containers),
-                'database_count': len(databases)
-            },
-            'optimization_score': max(0, 100 - savings_potential),
-            'cost_efficiency': max(60, 100 - (abs(50 - avg_cpu) + abs(50 - avg_memory)) / 2),
-            'recommendations': recommendations,
-            'potential_savings_percent': min(50, savings_potential),
-            'forecast_data': forecast_data[:12],  # Next 12 hours
-            'last_updated': current_time.isoformat(),
-            'optimization_opportunities': len(recommendations)
-        }
-        
-    except Exception as e:
-        logger.error(f"Error generating resource optimization data: {str(e)}")
-        return {
-            'current_usage': {'cpu_percent': 0, 'memory_percent': 0, 'active_containers': 0, 'database_count': 0},
-            'optimization_score': 75,
-            'cost_efficiency': 80,
-            'recommendations': [],
-            'potential_savings_percent': 0,
-            'forecast_data': [],
-            'last_updated': datetime.now().isoformat(),
-            'optimization_opportunities': 0
-        }
+    # nothing here measures resource use
+    return {'current_usage': {'cpu_percent': None, 'memory_percent': None, 'active_containers': None,
+                              'database_count': None},
+            'optimization_score': None, 'cost_efficiency': None, 'recommendations': [],
+            'potential_savings_percent': None, 'forecast_data': [], 'measured': False,
+            'last_updated': datetime.now().isoformat()}
 
 def generate_defense_in_depth_data(organization_id: str) -> Dict[str, Any]:
     """Generate defense-in-depth security layer data"""
-    try:
-        current_time = datetime.now()
-        
-        # Define security layers with their status
-        layers = [
-            {
-                'id': 'perimeter',
-                'name': 'Perimeter Security',
-                'status': 'active',
-                'health': 98,
-                'components': ['Firewall', 'IDS/IPS', 'DDoS Protection'],
-                'threats_blocked': 1247,
-                'last_incident': (current_time - timedelta(hours=2)).isoformat()
-            },
-            {
-                'id': 'network',
-                'name': 'Network Security',
-                'status': 'active',
-                'health': 95,
-                'components': ['Network Segmentation', 'VPN', 'Network Monitoring'],
-                'threats_blocked': 523,
-                'last_incident': (current_time - timedelta(hours=5)).isoformat()
-            },
-            {
-                'id': 'application',
-                'name': 'Application Security',
-                'status': 'active',
-                'health': 92,
-                'components': ['WAF', 'API Gateway', 'Rate Limiting'],
-                'threats_blocked': 892,
-                'last_incident': (current_time - timedelta(minutes=45)).isoformat()
-            },
-            {
-                'id': 'data',
-                'name': 'Data Security',
-                'status': 'active',
-                'health': 100,
-                'components': ['Encryption at Rest', 'Encryption in Transit', 'Access Control'],
-                'threats_blocked': 0,
-                'last_incident': None
-            },
-            {
-                'id': 'endpoint',
-                'name': 'Endpoint Security',
-                'status': 'active',
-                'health': 88,
-                'components': ['Device Authentication', 'Certificate Management', 'Anomaly Detection'],
-                'threats_blocked': 156,
-                'last_incident': (current_time - timedelta(hours=12)).isoformat()
-            },
-            {
-                'id': 'monitoring',
-                'name': 'Security Monitoring',
-                'status': 'active',
-                'health': 96,
-                'components': ['SIEM', 'Log Analysis', 'Threat Intelligence'],
-                'threats_blocked': 0,
-                'last_incident': None
-            }
-        ]
-        
-        # Calculate overall security score
-        total_health = sum(layer['health'] for layer in layers)
-        overall_score = total_health / len(layers)
-        
-        # Generate recent events
-        events = [
-            {
-                'timestamp': (current_time - timedelta(minutes=5)).isoformat(),
-                'layer': 'perimeter',
-                'type': 'threat_blocked',
-                'severity': 'medium',
-                'description': 'Blocked suspicious IP attempting port scan'
-            },
-            {
-                'timestamp': (current_time - timedelta(minutes=15)).isoformat(),
-                'layer': 'application',
-                'type': 'rate_limit',
-                'severity': 'low',
-                'description': 'Rate limiting activated for API endpoint'
-            },
-            {
-                'timestamp': (current_time - timedelta(minutes=30)).isoformat(),
-                'layer': 'endpoint',
-                'type': 'anomaly_detected',
-                'severity': 'high',
-                'description': 'Unusual device behavior detected and isolated'
-            }
-        ]
-        
-        # Calculate threat statistics
-        total_threats_blocked = sum(layer['threats_blocked'] for layer in layers)
-        
-        return {
-            'layers': layers,
-            'overall_score': round(overall_score, 1),
-            'status': 'secure' if overall_score > 90 else 'warning' if overall_score > 70 else 'critical',
-            'total_threats_blocked': total_threats_blocked,
-            'active_layers': len([l for l in layers if l['status'] == 'active']),
-            'recent_events': events,
-            'last_updated': current_time.isoformat(),
-            'compliance_status': {
-                'etsi_en_303_645': True,
-                'iso_27402': True,
-                'gdpr': True
-            }
-        }
-        
-    except Exception as e:
-        logger.error(f"Error generating defense-in-depth data: {str(e)}")
-        return {
-            'layers': [],
-            'overall_score': 0,
-            'status': 'unknown',
-            'total_threats_blocked': 0,
-            'active_layers': 0,
-            'recent_events': [],
-            'last_updated': datetime.now().isoformat(),
-            'compliance_status': {}
-        }
+    # nothing here inspects security layers
+    return {'layers': [], 'overall_score': None, 'status': 'not_measured', 'total_threats_blocked': None,
+            'active_layers': None, 'recent_events': [], 'compliance_status': {}, 'measured': False,
+            'last_updated': datetime.now().isoformat()}
 
 # Real-time container health endpoint (missing endpoint for AI/ML cards)
 @realtime_bp.route('/container-health')

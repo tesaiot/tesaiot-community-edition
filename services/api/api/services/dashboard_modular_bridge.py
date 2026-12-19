@@ -310,9 +310,9 @@ class DashboardModularBridge:
         return {
             'success': True,
             'metrics': {
-                'active_devices': 0,
-                'messages_per_minute': 0,
-                'avg_latency': 0
+                'active_devices': None,
+                'messages_per_minute': None,
+                'avg_latency': None
             },
             'timestamp': datetime.utcnow().isoformat(),
             'source': 'legacy'
@@ -460,17 +460,17 @@ class DashboardModularBridge:
         # Mock legacy implementation - would call dashboard.py endpoint
         return {
             'services': {
-                'api_server': {'status': 'healthy', 'uptime': '2h 45m'},
-                'database': {'status': 'healthy', 'connections': 15},
-                'vault': {'status': 'healthy', 'sealed': False},
-                'redis': {'status': 'healthy', 'memory_usage': '45MB'}
+                'api_server': {'status': 'not_measured', 'uptime': '2h 45m'},
+                'database': {'status': 'not_measured', 'connections': None},
+                'vault': {'status': 'not_measured', 'sealed': None},
+                'redis': {'status': 'not_measured', 'memory_usage': '45MB'}
             },
             'external_links': {
                 'grafana': 'http://localhost:3000',
                 'prometheus': 'http://localhost:9091'
             },
             'recent_alerts': [],
-            'system_metrics': {'total_requests_24h': 12450},
+            'system_metrics': {'total_requests_24h': None},
             'generated_at': datetime.now().isoformat(),
             'source': 'legacy'
         }
@@ -485,11 +485,11 @@ class DashboardModularBridge:
         """Call legacy realtime metrics implementation"""
         # Mock legacy implementation - would call dashboard.py endpoint
         return {
-            'status': 'success',
+            'status': 'not_measured',
             'data': {
-                'system': {'cpu_usage': 45.2, 'memory_usage': 67.8},
-                'network': {'bytes_sent': 1024000, 'bytes_recv': 2048000},
-                'requests': {'total_requests': 1245, 'successful_requests': 1215}
+                'system': {'cpu_usage': None, 'memory_usage': None},
+                'network': {'bytes_sent': None, 'bytes_recv': None},
+                'requests': {'total_requests': None, 'successful_requests': None}
             },
             'timestamp': datetime.now().isoformat(),
             'source': 'legacy'

@@ -261,7 +261,7 @@ class RealTimeAnalyticsService:
                 "anomaly_score": round(anomaly_stats[1], 2) if anomaly_stats and anomaly_stats[1] else 0,
                 "throughput_trend": throughput_trend,
                 "top_devices": top_devices,
-                "success_rate": 99.8,  # Can be calculated from error logs
+                "success_rate": None,  # Can be calculated from error logs
                 "last_updated": datetime.now().isoformat()
             }
 
@@ -411,7 +411,7 @@ class RealTimeAnalyticsService:
                 "anomaly_score": 0,
                 "throughput_trend": throughput_trend,
                 "top_devices": top_devices,
-                "success_rate": 100,
+                "success_rate": None,
                 "last_updated": last_timestamp or datetime.utcnow().isoformat(),
                 "protocol_mix": {
                     "mqtt": protocol_counts["mqtt"],
@@ -897,8 +897,8 @@ class RealTimeAnalyticsService:
                             'status': container.status,
                             'health': health_state or container.status,
                             'uptime': self._safe_calculate_uptime(created_ts),
-                            'cpu_percent': 25 + (hash(container.name) % 30),  # Simulated lightweight metric
-                            'memory_percent': 40 + (hash(container.name) % 25),
+                            'cpu_percent': None,  # Simulated lightweight metric
+                            'memory_percent': None,
                             'restart_count': container.attrs.get('RestartCount', 0) if getattr(container, 'attrs', None) else 0,
                         })
 
@@ -957,14 +957,14 @@ class RealTimeAnalyticsService:
                 'api_gateway': {
                     'status': _status_from_container(api_container, fallback_service_status['api']),
                     'uptime': _uptime_from_container(api_container),
-                    'requests_per_minute': 45,
+                    'requests_per_minute': None,
                     'display_name': 'API Gateway',
                 },
                 'mqtt_broker': {
                     'status': _status_from_container(mqtt_container, fallback_service_status['mqtt']),
                     'uptime': _uptime_from_container(mqtt_container),
                     'connected_clients': 12,
-                    'messages_per_second': 25,
+                    'messages_per_second': None,
                     'display_name': 'MQTTS Broker',
                 },
                 'monitoring': {
@@ -1242,18 +1242,7 @@ class RealTimeAnalyticsService:
     
     def _get_fallback_system_health(self) -> Dict[str, Any]:
         """Fallback system health data when Docker monitoring fails"""
-        fallback_services = [
-            {"name": "API Gateway", "status": "healthy", "uptime": "2h 45m", "lastCheck": "30s ago", 
-             "metrics": {"cpu": 25, "memory": 45, "requests": 1234, "errors": 0}},
-            {"name": "MongoDB", "status": "healthy", "uptime": "2h 45m", "lastCheck": "15s ago",
-             "metrics": {"cpu": 32, "memory": 56, "requests": 456, "errors": 1}},
-            {"name": "Redis Cache", "status": "degraded", "uptime": "2h 30m", "lastCheck": "45s ago",
-             "metrics": {"cpu": 56, "memory": 82, "requests": 234, "errors": 12}},
-            {"name": "Vault PKI", "status": "healthy", "uptime": "2h 45m", "lastCheck": "20s ago",
-             "metrics": {"cpu": 12, "memory": 34, "requests": 123, "errors": 0}},
-            {"name": "MQTT Broker", "status": "healthy", "uptime": "2h 40m", "lastCheck": "10s ago",
-             "metrics": {"cpu": 18, "memory": 38, "requests": 567, "errors": 0}}
-        ]
+        fallback_services = []
         
         # Generate timeline
         timeline = []
@@ -1270,10 +1259,10 @@ class RealTimeAnalyticsService:
         
         return {
             "services": fallback_services,
-            "system_metrics": {"cpu_usage": 42, "memory_usage": 65, "disk_usage": 75, "network_io": 85},
+            "system_metrics": {"cpu_usage": None, "memory_usage": None, "disk_usage": None, "network_io": None},
             "resource_timeline": timeline,
             "last_updated": datetime.now().isoformat(),
-            "status": "fallback_data"
+            "status": 'not_measured'
         }
     
     async def get_api_gateway_metrics(self, time_range: str = "1h") -> Dict[str, Any]:

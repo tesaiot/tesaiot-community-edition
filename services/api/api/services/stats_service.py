@@ -17,7 +17,6 @@ from typing import Dict, Any, Optional, List
 from datetime import datetime, timedelta
 from bson import ObjectId
 import asyncio
-import random
 
 from .base_service import BaseService
 
@@ -395,20 +394,20 @@ class StatsService(BaseService):
             # In production, these would come from monitoring systems
             return {
                 'api_health': {
-                    'status': 'healthy',
-                    'uptime_percentage': 99.95,
-                    'response_time_ms': self.sanitize_numeric_value(random.uniform(20, 50), 35),
-                    'error_rate': self.sanitize_numeric_value(random.uniform(0.01, 0.1), 0.05)
+                    'status': 'not_measured',
+                    'uptime_percentage': None,
+                    'response_time_ms': None,
+                    'error_rate': None
                 },
                 'database_health': {
-                    'status': 'healthy',
-                    'connection_pool_usage': self.sanitize_numeric_value(random.uniform(10, 30), 20),
-                    'query_performance_ms': self.sanitize_numeric_value(random.uniform(5, 15), 10)
+                    'status': 'not_measured',
+                    'connection_pool_usage': None,
+                    'query_performance_ms': None
                 },
                 'cache_health': {
-                    'status': 'healthy',
-                    'hit_rate': self.sanitize_numeric_value(random.uniform(85, 95), 90),
-                    'memory_usage_mb': self.sanitize_numeric_value(random.uniform(100, 500), 300)
+                    'status': 'not_measured',
+                    'hit_rate': None,
+                    'memory_usage_mb': None
                 },
                 'last_updated': datetime.utcnow().isoformat()
             }

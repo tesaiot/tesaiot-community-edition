@@ -366,20 +366,7 @@ class DashboardStatsRepository(IDashboardRepository):
     
     async def _get_device_status_counts(self, org_filter: Dict[str, Any]) -> Dict[str, int]:
         """Get device counts by status"""
-        try:
-            if not self.db:
-                return {}
-            
-            # This would ideally use aggregation pipeline
-            # For now, return placeholder values
-            return {
-                'inactive': 5,
-                'offline': 2
-            }
-            
-        except Exception as e:
-            self.logger.error(f"Error getting device status counts: {e}")
-            return {}
+        return {}  # not counted here
     
     async def _get_devices_by_type(self, org_filter: Dict[str, Any]) -> Dict[str, int]:
         """Get device counts by type"""

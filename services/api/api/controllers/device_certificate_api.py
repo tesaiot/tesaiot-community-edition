@@ -910,13 +910,5 @@ def _get_certificate_download_info(device_id: str, request_id: str) -> Optional[
 
 def _get_device_certificate_data(device: Dict, format_type: str, include_chain: bool) -> Optional[str]:
     """Get certificate data for device download"""
-    # This would integrate with your certificate storage system
-    # Return mock data for now
-    if format_type == 'json':
-        return {
-            'certificate': 'PEM_CERTIFICATE_DATA',
-            'private_key': 'PEM_PRIVATE_KEY_DATA',
-            'ca_chain': ['INTERMEDIATE_CA', 'ROOT_CA'] if include_chain else []
-        }
-    else:
-        return "-----BEGIN CERTIFICATE-----\nMOCK_CERTIFICATE_DATA\n-----END CERTIFICATE-----"
+    # not implemented: the caller answers CERTIFICATE_UNAVAILABLE rather than a stand-in
+    return None

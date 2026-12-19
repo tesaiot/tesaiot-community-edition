@@ -1078,7 +1078,7 @@ class SecurityAnalyticsService(BaseService):
             'healthy_certificates': 0,
             'expiring_soon': [],
             'expired': [],
-            'certificate_health_score': 100.0,
+            'certificate_health_score': None,
             'next_expiry': None,
             'recommendations': []
         }
