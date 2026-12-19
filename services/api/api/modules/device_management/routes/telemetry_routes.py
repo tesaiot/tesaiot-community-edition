@@ -14,10 +14,20 @@ from ..services.telemetry_service import telemetry_service
 from ..models.telemetry_models import TelemetryPriority, AggregationType
 from ....auth.dependencies import get_current_user
 from ....auth.models import User
+from ....core import access_guard
+from ....core.database import db_manager
+from ....core.rbac import RBAC, Permission
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/telemetry", tags=["telemetry"])
+
+
+def get_sender(current_user: User = Depends(get_current_user)) -> User:
+    """A logged-in account that may send readings."""
+    if not RBAC.has_permission(current_user.role, Permission.TELEMETRY_INGEST):
+        raise HTTPException(status_code=403, detail="Insufficient permissions for telemetry ingest")
+    return current_user
 
 
 @router.post("/ingest/{device_id}")
@@ -26,7 +36,7 @@ async def ingest_telemetry(
     data: Dict[str, Any] = Body(...),
     priority: str = Query(default="normal", description="Telemetry priority: critical, high, normal, low"),
     background_tasks: BackgroundTasks = BackgroundTasks(),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_sender)
 ) -> Dict[str, Any]:
     """
     Ingest telemetry data from a device
@@ -75,7 +85,7 @@ async def ingest_telemetry(
 async def batch_ingest_telemetry(
     data: List[Dict[str, Any]] = Body(...),
     background_tasks: BackgroundTasks = BackgroundTasks(),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_sender)
 ) -> Dict[str, Any]:
     """
     Batch ingest telemetry data from multiple devices
@@ -273,6 +283,13 @@ async def get_devices_availability_summary(
         all_identifiers = list(dict.fromkeys(all_identifiers))
 
         results = {}
+
+        account = {'role': current_user.role, 'email': current_user.email,
+                   'organization_id': current_user.org_id}
+        if not access_guard.crosses_organizations(account):
+            all_identifiers = access_guard.own_identifiers(db_manager.mongo_db, account, all_identifiers)
+            if not all_identifiers:
+                return {"devices": {}, "total_devices": 0, "has_data_devices": 0, "source": "timescaledb"}
 
         with conn.cursor() as cursor:
             # Query BOTH telemetry_generic AND device_telemetry tables

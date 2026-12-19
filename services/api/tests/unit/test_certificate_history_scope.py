@@ -68,6 +68,10 @@ def certificates(app, modules, monkeypatch):  # noqa: F811  (the imported fixtur
     database = _Database()
     core = sys.modules[f'{ROOT}.core.database']
     monkeypatch.setattr(core, 'get_db', lambda: database)
+    # the login check looks the device up too: the same devices, its own accounts
+    accounts = modules.auth.get_db().users
+    monkeypatch.setattr(modules.auth, 'get_db',
+                        lambda: types.SimpleNamespace(users=accounts, devices=database.devices))
     monkeypatch.setattr(core, 'get_vault', lambda: None, raising=False)
     flask_app = flask.Flask('certificates')
     flask_app.register_blueprint(_load('controllers.certificates', 'controllers', 'certificates.py').certificates_bp,
@@ -87,12 +91,13 @@ def certificates(app, modules, monkeypatch):  # noqa: F811  (the imported fixtur
 
 @pytest.mark.parametrize('path', EVERY_ROUTE)
 def test_no_organisation_reads_no_history(certificates, path):
-    assert certificates.read('organization_admin', path, organization_id=None).status_code == 403
+    refused = 404 if path.startswith('devices/') else 403
+    assert certificates.read('organization_admin', path, organization_id=None).status_code == refused
     assert [name for name, _ in certificates.database.asked if name not in ('devices', 'users')] == []
 
 
 def test_another_organisations_device_is_refused_and_ones_own_is_read(certificates):
-    assert certificates.read('organization_admin', HISTORY.format('theirs')).status_code == 403
+    assert certificates.read('organization_admin', HISTORY.format('theirs')).status_code == 404
     assert certificates.read('organization_admin', HISTORY.format('ours')).status_code == 200
 
 

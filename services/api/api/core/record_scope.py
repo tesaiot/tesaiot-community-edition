@@ -49,7 +49,10 @@ def reads_device(db, device_id, scope):
 
 def reaches_device(db, ref, user):
     """Whether the user may act on the device that ``ref`` (a device id, or its
-    database id) names. It looks the device up in the order issuance does."""
+    database id) names. It looks the device up in the order issuance does.
+    A super administrator reaches every organization's, as for revocation."""
+    if user.get('role') == 'super_admin':
+        return True
     scope = organisation_filter(user)
     if scope is None:
         return False

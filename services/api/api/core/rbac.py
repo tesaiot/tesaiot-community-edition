@@ -219,6 +219,7 @@ ROLE_PERMISSIONS: Dict[Role, List[Permission]] = {
         Permission.DEVICE_VIEW,
         Permission.DEVICE_CONTROL,
         Permission.CERTIFICATE_CREATE,
+        Permission.CERTIFICATE_REVOKE,
         Permission.CERTIFICATE_ISSUE,
         Permission.CERTIFICATE_DOWNLOAD,
         Permission.CERTIFICATE_VIEW,
@@ -598,6 +599,15 @@ class RBAC:
         return user_org == device_org
 
 # Convenience functions for common permission checks
+# the scope an organization API key needs for what it may read
+KEY_SCOPES = {
+    Permission.DEVICE_VIEW: 'devices:read',
+    Permission.TELEMETRY_VIEW: 'telemetry:read',
+    Permission.CERTIFICATE_VIEW: 'certificates:read',
+    Permission.ORGANIZATION_VIEW: 'organizations:read',
+}
+
+
 def require_permission(permission: Permission):
     """
     Decorator to require a specific permission for an endpoint.
@@ -624,6 +634,16 @@ def require_permission(permission: Permission):
             if not RBAC.has_permission(user_role, permission):
                 logger.warning(f"Access denied: {user_email} (role: {user_role}) lacks {permission.value}")
                 return jsonify({'error': 'Insufficient permissions'}), 403
+            
+            # keys recorded without scopes keep working as before
+            scopes = g.current_user.get('api_key_scopes')
+            if scopes and KEY_SCOPES.get(permission) not in scopes:
+                logger.warning(f"API key {user_email} lacks the scope for {permission.value}")
+                return jsonify({
+                    'error': 'This API key does not have the required scope',
+                    'required_scope': KEY_SCOPES.get(permission),
+                    'code': 'API_KEY_SCOPE'
+                }), 403
             
             return f(*args, **kwargs)
         return decorated_function

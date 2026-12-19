@@ -7,10 +7,12 @@
 
 import logging
 import os
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
+from starlette.concurrency import run_in_threadpool
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 import jwt
 
+from ..core import access_guard
 from ..core.database import db_manager, get_redis
 from ..core.rbac import RBAC
 from .models import User
@@ -20,14 +22,12 @@ logger = logging.getLogger(__name__)
 security = HTTPBearer()
 
 
-def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(security)
-) -> User:
+def _user_from_token(credentials: HTTPAuthorizationCredentials) -> User:
     """
-    FastAPI dependency to extract and validate JWT token
+    Extract and validate the JWT token
 
     Compatible with Flask-JWT-Extended tokens.
-    This is a SYNC function - FastAPI will run it in a thread pool automatically.
+    This is a SYNC function; run it in a thread pool.
 
     Args:
         credentials: HTTP Bearer token from Authorization header
@@ -148,3 +148,33 @@ def get_current_user(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Authentication error"
         )
+
+
+async def get_current_user(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials = Depends(security)
+) -> User:
+    """
+    FastAPI dependency: the logged-in user, held to the same floor as the Flask
+    routes (see core/access_guard.py).
+    """
+    user = await run_in_threadpool(_user_from_token, credentials)
+    body = None
+    if request.method not in access_guard.READS:
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+    account = {'email': user.email, 'role': user.role, 'organization_id': user.org_id}
+    handler = request.scope.get('endpoint')
+    try:
+        answer = await run_in_threadpool(
+            access_guard.refusal, db_manager.mongo_db, account, request.method,
+            f"device_management.{getattr(handler, '__name__', '')}",
+            dict(request.path_params), dict(request.query_params), body)
+    except Exception as e:  # cannot tell what the caller may reach: do not guess
+        logger.error(f"Access check failed for {request.url.path}: {e}")
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Authorization unavailable")
+    if answer:
+        raise HTTPException(status_code=answer[0], detail=answer[1])
+    return user

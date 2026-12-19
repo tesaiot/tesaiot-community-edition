@@ -20,6 +20,7 @@ from flask import Blueprint, request, jsonify, g, has_request_context
 from ..core.rbac import Permission
 from ..core.rbac import RBAC
 from ..core.database import get_db, get_postgres, get_redis
+from ..core import access_guard
 from ..core.auth import require_api_key, require_api_key_or_mtls, require_auth, require_telemetry_ingest
 from ..utils.validation import (
     validate_device_id, sanitize_string, validate_request_size
@@ -940,7 +941,7 @@ def submit_telemetry_bridge():
         db = get_db()
         device = db.devices.find_one({'device_id': device_id})
         organization_id = device.get('organization_id') if device else None
-        if role != 'service' and (not organization_id or organization_id != g.current_user.get('organization_id')):
+        if not access_guard.crosses_organizations(g.current_user) and (not organization_id or organization_id != g.current_user.get('organization_id')):
             return jsonify({'error': 'Device not found', 'code': 'DEVICE_NOT_FOUND'}), 404
         
         # Store in MongoDB (primary storage)
@@ -1185,6 +1186,11 @@ def get_devices_availability_summary():
         device_id_list = [d.strip() for d in device_ids_param.split(',') if d.strip()] if device_ids_param else None
 
         results = {}
+
+        if not access_guard.crosses_organizations(g.current_user):
+            device_id_list = access_guard.own_identifiers(get_db(), g.current_user, device_id_list)
+            if not device_id_list:
+                return jsonify({'devices': {}, 'total_devices': 0, 'has_data_devices': 0, 'source': source}), 200
 
         # Query MongoDB
         mongodb_data = {}
