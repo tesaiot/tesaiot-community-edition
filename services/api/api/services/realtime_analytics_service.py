@@ -42,6 +42,7 @@ from typing import Dict, List, Optional, Any
 
 # Import database connections
 from ..core.database import get_db, get_redis, db_manager
+from .telemetry_transport import transport_of
 from ..core.database import get_vault
 from ..core.connection_pool import pool_manager
 
@@ -138,7 +139,7 @@ class RealTimeAnalyticsService:
                 # Query 1: Get total message count and throughput (using actual table structure)
                 cur.execute("""
                     SELECT 
-                        COUNT(*) as total_messages,
+                        COUNT(DISTINCT (dt.device_id, dt.time, dt.metadata)) as total_messages,
                         COUNT(DISTINCT device_id) as active_devices
                     FROM device_telemetry dt
                     WHERE dt.time >= NOW() - INTERVAL %s
@@ -150,7 +151,7 @@ class RealTimeAnalyticsService:
                 cur.execute("""
                     SELECT 
                         time_bucket('1 minute', time) as minute,
-                        COUNT(*) as messages_per_minute
+                        COUNT(DISTINCT (dt.device_id, dt.time, dt.metadata)) as messages_per_minute
                     FROM device_telemetry dt
                     WHERE dt.time >= NOW() - INTERVAL %s
                     AND dt.organization_id = %s
@@ -180,7 +181,7 @@ class RealTimeAnalyticsService:
                 cur.execute("""
                     SELECT 
                         device_id,
-                        COUNT(*) as message_count,
+                        COUNT(DISTINCT (dt.device_id, dt.time, dt.metadata)) as message_count,
                         MAX(time) as last_seen,
                         AVG(CASE WHEN metric_name = 'temperature' 
                              THEN metric_value END) as avg_temperature
@@ -359,23 +360,17 @@ class RealTimeAnalyticsService:
                 {"$match": match},
                 {
                     "$project": {
-                        "transport_source": {
-                            "$toLower": {
-                                "$ifNull": ["$metadata.forwarded_by", "$source"]
-                            }
-                        }
+                        "forwarded_by": "$metadata.forwarded_by",
+                        "metadata_source": "$metadata.source",
+                        "source": "$source"
                     }
                 },
-                {"$group": {"_id": "$transport_source", "count": {"$sum": 1}}}
+                {"$group": {"_id": {"forwarded_by": "$forwarded_by", "metadata_source": "$metadata_source",
+                                    "source": "$source"}, "count": {"$sum": 1}}}
             ]):
-                source = (entry.get("_id") or "").lower()
-                count = entry.get("count", 0)
-                if source in {"mqtt_bridge", "live_mqtt_stream", "mqtt_ingest"}:
-                    protocol_counts["mqtt"] += count
-                elif source in {"api_v1_telemetry", "https_ingest", "http_ingest"}:
-                    protocol_counts["https"] += count
-                else:
-                    protocol_counts["ws"] += count
+                labels = entry.get("_id") or {}
+                transport = transport_of(labels.get("forwarded_by"), labels.get("metadata_source"), labels.get("source"))
+                protocol_counts[transport or "other"] += entry.get("count", 0)
 
             top_devices: List[Dict[str, Any]] = []
             for row in db.telemetry.aggregate([
@@ -422,6 +417,7 @@ class RealTimeAnalyticsService:
                     "mqtt": protocol_counts["mqtt"],
                     "https": protocol_counts["https"],
                     "ws": protocol_counts["ws"],
+                    "other": protocol_counts["other"],
                 }
             }
 
@@ -479,7 +475,7 @@ class RealTimeAnalyticsService:
                 # Query 1: Get 24-hour totals
                 cur.execute("""
                     SELECT
-                        COUNT(*) as total_messages,
+                        COUNT(DISTINCT (dt.device_id, dt.time, dt.metadata)) as total_messages,
                         array_agg(DISTINCT device_id) as device_ids
                     FROM device_telemetry dt
                     WHERE dt.time >= NOW() - INTERVAL '24 hours'
@@ -491,7 +487,7 @@ class RealTimeAnalyticsService:
                 cur.execute("""
                     SELECT
                         time_bucket('1 hour', time) as hour,
-                        COUNT(*) as messages
+                        COUNT(DISTINCT (dt.device_id, dt.time, dt.metadata)) as messages
                     FROM device_telemetry dt
                     WHERE dt.time >= NOW() - INTERVAL '24 hours'
                     AND dt.organization_id = %s
@@ -503,7 +499,7 @@ class RealTimeAnalyticsService:
                 # Query 3: Get rolling 15-minute stats (live indicator)
                 cur.execute("""
                     SELECT
-                        COUNT(*) as messages,
+                        COUNT(DISTINCT (dt.device_id, dt.time, dt.metadata)) as messages,
                         array_agg(DISTINCT device_id) as device_ids
                     FROM device_telemetry dt
                     WHERE dt.time >= NOW() - INTERVAL '15 minutes'
@@ -514,12 +510,13 @@ class RealTimeAnalyticsService:
                 # Query 4: Get protocol mix for 24h
                 cur.execute("""
                     SELECT
-                        COALESCE(metadata->>'forwarded_by', metadata->>'source', 'unknown') as protocol,
-                        COUNT(*) as count
+                        metadata->>'forwarded_by' as forwarded_by,
+                        metadata->>'source' as source,
+                        COUNT(DISTINCT (dt.device_id, dt.time, dt.metadata)) as count
                     FROM device_telemetry dt
                     WHERE dt.time >= NOW() - INTERVAL '24 hours'
                     AND dt.organization_id = %s
-                    GROUP BY protocol
+                    GROUP BY 1, 2
                 """, (organization_id,))
                 protocol_data = cur.fetchall()
 
@@ -527,7 +524,7 @@ class RealTimeAnalyticsService:
                 cur.execute("""
                     SELECT
                         time_bucket('1 hour', time) as hour,
-                        COUNT(*) as messages
+                        COUNT(DISTINCT (dt.device_id, dt.time, dt.metadata)) as messages
                     FROM device_telemetry dt
                     WHERE dt.time >= NOW() - INTERVAL '24 hours'
                     AND dt.organization_id = %s
@@ -587,15 +584,18 @@ class RealTimeAnalyticsService:
             mqtt_count = 0
             https_count = 0
             ws_count = 0
+            other_count = 0
             for row in protocol_data:
-                protocol = (row[0] or "").lower()
-                count = row[1] if row[1] else 0
-                if protocol in {"mqtt_bridge", "live_mqtt_stream", "mqtt_ingest", "mqtt", "mqtts"}:
+                transport = transport_of(row[0], row[1])
+                count = row[2] or 0
+                if transport == "mqtt":
                     mqtt_count += count
-                elif protocol in {"api_v1_telemetry", "https_ingest", "http_ingest", "https", "http", "api"}:
+                elif transport == "https":
                     https_count += count
-                else:
+                elif transport == "ws":
                     ws_count += count
+                else:
+                    other_count += count
 
             # Peak hour stats
             peak_hour_messages = peak_hour[1] if peak_hour and peak_hour[1] else 0
@@ -626,7 +626,8 @@ class RealTimeAnalyticsService:
                     "mqtt_per_day": mqtt_count,
                     "https": https_count,
                     "https_per_day": https_count,
-                    "ws": ws_count
+                    "ws": ws_count,
+                    "other": other_count
                 },
                 "last_updated": datetime.now().isoformat()
             }
@@ -702,27 +703,31 @@ class RealTimeAnalyticsService:
                 {"$match": match_24h},
                 {
                     "$project": {
-                        "protocol": {
-                            "$toLower": {"$ifNull": ["$metadata.forwarded_by", "$source"]}
-                        }
+                        "forwarded_by": "$metadata.forwarded_by",
+                        "metadata_source": "$metadata.source",
+                        "source": "$source"
                     }
                 },
-                {"$group": {"_id": "$protocol", "count": {"$sum": 1}}}
+                {"$group": {"_id": {"forwarded_by": "$forwarded_by", "metadata_source": "$metadata_source",
+                                    "source": "$source"}, "count": {"$sum": 1}}}
             ]
             protocol_data = list(db.telemetry.aggregate(protocol_pipeline))
 
             mqtt_count = 0
             https_count = 0
             ws_count = 0
+            other_count = 0
             for entry in protocol_data:
-                protocol = (entry.get("_id") or "").lower()
-                count = entry.get("count", 0)
-                if protocol in {"mqtt_bridge", "live_mqtt_stream", "mqtt_ingest", "mqtt", "mqtts"}:
-                    mqtt_count += count
-                elif protocol in {"api_v1_telemetry", "https_ingest", "http_ingest", "https", "http", "api"}:
-                    https_count += count
+                labels = entry.get("_id") or {}
+                transport = transport_of(labels.get("forwarded_by"), labels.get("metadata_source"), labels.get("source"))
+                if transport == "mqtt":
+                    mqtt_count += entry.get("count", 0)
+                elif transport == "https":
+                    https_count += entry.get("count", 0)
+                elif transport == "ws":
+                    ws_count += entry.get("count", 0)
                 else:
-                    ws_count += count
+                    other_count += entry.get("count", 0)
 
             msg_per_min_live = round(messages_15min / 15, 1) if messages_15min else 0
             avg_per_hour = round(total_messages_24h / 24, 1) if total_messages_24h else 0
@@ -749,7 +754,8 @@ class RealTimeAnalyticsService:
                     "mqtt_per_day": mqtt_count,
                     "https": https_count,
                     "https_per_day": https_count,
-                    "ws": ws_count
+                    "ws": ws_count,
+                    "other": other_count
                 },
                 "last_updated": datetime.utcnow().isoformat()
             }

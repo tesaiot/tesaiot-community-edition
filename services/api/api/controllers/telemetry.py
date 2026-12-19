@@ -25,6 +25,7 @@ from ..utils.validation import (
 from ..utils.device_time import resolve_time, unreadable
 from ..utils.timefmt import iso_from_utc_naive
 from ..services.telemetry_cache_service import invalidate_telemetry_cache_on_ingest
+from ..services.telemetry_transport import transport_of
 
 # Protected Update (OTA) is out of scope for the Community Edition.
 logger = logging.getLogger(__name__)
@@ -279,6 +280,11 @@ def store_telemetry_timeseries(device_id, timestamp, data, metadata, organizatio
     returned bool so callers can surface it to the client instead of falsely
     claiming the time-series write succeeded.
     """
+    # every caller is an HTTPS ingest route; the MQTT bridge names itself in metadata
+    metadata = dict(metadata or {})
+    if not transport_of(metadata.get('forwarded_by'), metadata.get('source')):
+        metadata['forwarded_by'] = 'https'
+
     try:
         from ..services.telemetry_timescale_integration import get_telemetry_timescale_integration
         integration = get_telemetry_timescale_integration()
