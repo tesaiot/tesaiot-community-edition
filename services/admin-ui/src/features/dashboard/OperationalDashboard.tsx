@@ -83,6 +83,7 @@ interface SuccessRates {
 
 interface ThroughputStats {
   totalDevices: number;
+  registeredDevices: number | null;
   throughputAvg: number;
   throughputMax: number;
   totalMessages: number;
@@ -97,12 +98,11 @@ interface TelemetryDailyStats {
     total_devices: number;
     avg_per_hour: number;
     peak_hour: {
-      hour: string | null;
+      timestamp: string | null;
       messages: number;
     };
   };
   hourly_breakdown: Array<{
-    hour: string;
     timestamp: string | null;
     messages: number;
   }>;
@@ -524,6 +524,7 @@ const OperationalDashboard: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [throughputStats, setThroughputStats] = useState<ThroughputStats>({
     totalDevices: 0,
+    registeredDevices: null,
     throughputAvg: 0,
     throughputMax: 0,
     totalMessages: 0,
@@ -627,7 +628,8 @@ const OperationalDashboard: React.FC = () => {
         },
         { healthy: 0, degraded: 0, down: 0, unknown: 0 } as Record<ServiceStatus, number>,
       );
-      const totalServices = detailedCards.length;
+      // 'unknown' services could not be checked: they are not part of the score
+      const totalServices = detailedCards.length - (statusCounts.unknown ?? 0);
       const healthyCount = statusCounts.healthy ?? 0;
       const degradedCount = statusCounts.degraded ?? 0;
       const downCount = statusCounts.down ?? 0;
@@ -840,6 +842,10 @@ const OperationalDashboard: React.FC = () => {
 
       setThroughputStats({
         totalDevices,
+        registeredDevices:
+          ((statsRes as any)?.totalDevicesAllOrgs ?? (statsRes as any)?.totalDevices) !== undefined
+            ? totalDevicesReported
+            : null,
         throughputAvg,
         throughputMax,
         totalMessages,
@@ -1043,38 +1049,9 @@ const OperationalDashboard: React.FC = () => {
         return acc;
       }, { healthy: 0, degraded: 0, down: 0, unknown: 0 });
 
-      const telemetryService =
-        systemMetrics?.services?.telemetry ??
-        analyticsRes?.services?.telemetry ??
-        analyticsRes?.services?.ingest;
-
-      const overallHealthSource =
-        systemMetrics?.system_metrics?.overall_health ??
-        telemetryService?.status ??
-        telemetryService?.state ??
-        telemetryService?.health ??
-        (statusCounts.down
-          ? 'down'
-          : statusCounts.degraded
-            ? 'degraded'
-            : statusCounts.healthy
-              ? 'healthy'
-              : 'unknown');
-
-      const normalizedHealth = normalizeStatus(overallHealthSource);
-      const platformScoreRaw = safeNumber(
-        systemMetrics?.services?.telemetry?.health_score ??
-          analyticsRes?.platform_health?.score ??
-          analyticsRes?.infrastructure_metrics?.platformHealthScore ??
-          analyticsRes?.infrastructure_metrics?.overall_health_score ??
-          iotMetrics?.success_rate,
-        NaN,
-      );
-      const platformScore = Number.isFinite(platformScoreRaw) && platformScoreRaw > 0
-        ? Math.round(platformScoreRaw)
-        : null;
-      const healthTertiary = services.length
-        ? `${statusCounts.healthy ?? 0}/${services.length} services healthy`
+      const checkedServices = services.length - (statusCounts.unknown ?? 0);
+      const healthTertiary = checkedServices
+        ? `${statusCounts.healthy ?? 0}/${checkedServices} services healthy`
         : 'Awaiting data';
 
       const avgCpu = safeNumber(
@@ -1119,7 +1096,7 @@ const OperationalDashboard: React.FC = () => {
       setCertificateSummary(counts);
       const secureDevicesPrimary = counts ? String(counts.active) : '--';
       const secureDevicesTertiary = counts
-        ? 'Devices with a certificate that has not expired or been revoked'
+        ? 'Devices whose certificate is in date and not revoked'
         : 'Certificate data not available';
       const secureDevicesHelper = counts ? `${counts.expiring_soon} expiring within 30 days` : '';
 
@@ -1136,22 +1113,10 @@ const OperationalDashboard: React.FC = () => {
           secureDevices: { primary: secureDevicesPrimary, tertiary: secureDevicesTertiary, helper: secureDevicesHelper },
         };
 
-        if (!hasDetailedServiceData && (meaningfulFastStatus || platformScore !== null || Number.isFinite(avgCpu) || Number.isFinite(avgMemory))) {
+        if (!hasDetailedServiceData && (meaningfulFastStatus || Number.isFinite(avgCpu) || Number.isFinite(avgMemory))) {
           next.platformHealth = {
             primary:
-              platformScore !== null
-                ? `${platformScore}%`
-                : serviceHealthPercent !== null
-                  ? `${serviceHealthPercent}%`
-                  : meaningfulFastStatus
-                    ? normalizedHealth === 'healthy'
-                      ? 'Healthy'
-                      : normalizedHealth === 'degraded'
-                        ? 'Degraded'
-                        : normalizedHealth === 'down'
-                          ? 'Down'
-                          : prev.platformHealth.primary
-                    : prev.platformHealth.primary,
+              serviceHealthPercent !== null ? `${serviceHealthPercent}%` : prev.platformHealth.primary,
             tertiary: meaningfulFastStatus ? healthTertiary : prev.platformHealth.tertiary,
             helper: healthHelper,
           };
@@ -1307,9 +1272,9 @@ const OperationalDashboard: React.FC = () => {
     const total = mqtt + https + ws + other;
 
     return [
-      { label: 'MQTTS', value: mqtt, color: 'bg-emerald-500 dark:bg-emerald-400' },
+      { label: 'MQTT', value: mqtt, color: 'bg-emerald-500 dark:bg-emerald-400' },
       { label: 'HTTPS', value: https, color: 'bg-sky-500 dark:bg-sky-400' },
-      { label: 'MQTT WebSocket', value: ws, color: 'bg-purple-500 dark:bg-purple-400' },
+      ...(ws > 0 ? [{ label: 'WebSocket', value: ws, color: 'bg-purple-500 dark:bg-purple-400' }] : []),
       { label: 'Other', value: other, color: 'bg-slate-400 dark:bg-slate-500' },
     ]
       .filter((entry) => entry.value > 0)
@@ -1394,7 +1359,7 @@ const OperationalDashboard: React.FC = () => {
             <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="space-y-1">
                 <CardTitle>Telemetry Throughput</CardTitle>
-                <CardDescription>Secure ingest across MQTTS, MQTT over WebSocket, and HTTPS (24h)</CardDescription>
+                <CardDescription>Ingest over MQTT (TLS or WebSocket) and HTTPS (24h)</CardDescription>
               </div>
               <Badge variant="secondary" className="w-fit text-xs font-medium">
                 {telemetryDailyStats
@@ -1423,8 +1388,10 @@ const OperationalDashboard: React.FC = () => {
                   Peak Hour <span className="font-semibold text-foreground">
                     {formatNumber(telemetryDailyStats?.daily.peak_hour?.messages ?? throughputSummary.max ?? 0)}
                   </span> msg/hr
-                  {telemetryDailyStats?.daily.peak_hour?.hour && (
-                    <span className="text-xs ml-1">({telemetryDailyStats.daily.peak_hour.hour})</span>
+                  {telemetryDailyStats?.daily.peak_hour?.timestamp && (
+                    <span className="text-xs ml-1">
+                      ({new Date(telemetryDailyStats.daily.peak_hour.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})
+                    </span>
                   )}
                 </div>
                 <div>
@@ -1441,17 +1408,17 @@ const OperationalDashboard: React.FC = () => {
                     <Wifi className="h-4 w-4 text-emerald-500" />
                   </div>
                   <p className="mt-2 text-2xl font-semibold text-foreground">
-                    {formatNumber(telemetryDailyStats?.daily.total_devices ?? throughputStats.totalDevices)}
+                    {throughputStats.registeredDevices === null ? '-' : formatNumber(throughputStats.registeredDevices)}
                   </p>
-                  {telemetryDailyStats?.live.active_devices !== undefined && telemetryDailyStats.live.active_devices > 0 && (
+                  {telemetryDailyStats?.daily.total_devices !== undefined && (
                     <p className="text-xs text-muted-foreground mt-1">
-                      {telemetryDailyStats.live.active_devices} active now
+                      {telemetryDailyStats.daily.total_devices} sent data in the last 24 h
                     </p>
                   )}
                 </div>
                 <div className="rounded-lg border border-border/70 p-4">
                   <div className="flex items-center justify-between text-sm text-muted-foreground">
-                    <span>MQTTS throughput</span>
+                    <span>MQTT throughput</span>
                     <Radio className="h-4 w-4 text-sky-500" />
                   </div>
                   <p className="mt-2 text-2xl font-semibold text-foreground">
@@ -1517,7 +1484,7 @@ const OperationalDashboard: React.FC = () => {
               <CardContent className="space-y-4">
                 {[
                   { label: 'API Gateway Success', value: successRates.apiSuccess },
-                  { label: 'MQTTS Delivery Success', value: successRates.mqttSuccess },
+                  { label: 'MQTT Delivery Success', value: successRates.mqttSuccess },
                 ].map((item) => (
                   <div key={item.label} className="space-y-2">
                     <div className="flex items-center justify-between text-xs text-muted-foreground">

@@ -27,6 +27,8 @@ from ..core.auth import require_auth, verify_token
 from ..core.database import get_db
 from ..services.realtime_analytics_service import realtime_analytics_service
 
+from ..services.service_probe import health_counts
+
 logger = logging.getLogger(__name__)
 
 # Create blueprint
@@ -230,7 +232,7 @@ def stream_system_health():
                             'score': health_score,
                             'subscores': {
                                 'performance': calculate_performance_score(system_health),
-                                'security': 95,  # Can be enhanced with security metrics
+                                'security': None,  # not measured here
                                 'reliability': calculate_reliability_score(system_health),
                                 'efficiency': None
                             },
@@ -257,9 +259,9 @@ def stream_system_health():
                         health_data = {
                             'score': health_score,
                             'subscores': {
-                                'performance': 85,
-                                'security': 95,
-                                'reliability': 90,
+                                'performance': None,
+                                'security': None,
+                                'reliability': None,
                                 'efficiency': None
                             },
                             'trend': 'not_measured',
@@ -643,41 +645,11 @@ def stream_defense_in_depth():
 # Helper functions for data processing
 
 def calculate_system_health_score(system_health: Dict[str, Any]) -> int:
-    """Calculate overall system health score from metrics"""
-    try:
-        containers = system_health.get('containers', [])
-        databases = system_health.get('databases', {})
-        
-        if not containers and not databases:
-            return None
-        
-        # Calculate container health score
-        container_score = 100
-        if containers:
-            healthy_containers = sum(1 for c in containers if c.get('health') == 'healthy')
-            warning_containers = sum(1 for c in containers if c.get('health') == 'warning')
-            critical_containers = sum(1 for c in containers if c.get('health') == 'critical')
-            
-            total_containers = len(containers)
-            container_score = (
-                (healthy_containers * 100 + warning_containers * 70 + critical_containers * 30) 
-                / total_containers
-            )
-        
-        # Calculate database health score
-        db_score = 100
-        if databases:
-            healthy_dbs = sum(1 for db in databases.values() if db.get('status') == 'healthy')
-            total_dbs = len(databases)
-            db_score = (healthy_dbs / total_dbs) * 100 if total_dbs > 0 else 100
-        
-        # Weighted average
-        overall_score = int((container_score * 0.6 + db_score * 0.4))
-        return max(0, min(100, overall_score))
-        
-    except Exception as e:
-        logger.error(f"Error calculating health score: {str(e)}")
+    """Share of the services that could be checked and answered; None if none could"""
+    services = system_health.get('services') or {}
+    if not isinstance(services, dict):
         return None
+    return health_counts(s.get('status', 'unknown') for s in services.values())['score']
 
 def calculate_performance_score(system_health: Dict[str, Any]) -> int:
     """Calculate performance subscore"""
