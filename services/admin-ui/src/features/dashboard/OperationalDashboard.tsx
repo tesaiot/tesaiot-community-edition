@@ -402,7 +402,7 @@ const TelemetrySparkline: React.FC<{ values: number[]; loading: boolean }> = ({ 
     .join(' ');
 
   return (
-    <svg viewBox="0 0 100 100" className="h-32 w-full overflow-visible text-primary">
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="h-32 w-full overflow-visible text-primary">
       <defs>
         <linearGradient id="spark-fill" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity="0.4" />
@@ -412,6 +412,7 @@ const TelemetrySparkline: React.FC<{ values: number[]; loading: boolean }> = ({ 
       <path d={`${path} L 100,100 L 0,100 Z`} fill="url(#spark-fill)" stroke="none" opacity={0.6} />
       <path
         d={path}
+        vectorEffect="non-scaling-stroke"
         fill="none"
         stroke="hsl(var(--primary))"
         strokeWidth={2.5}
@@ -774,6 +775,7 @@ const OperationalDashboard: React.FC = () => {
       const totalDevicesReported = safeNumber(
         (statsRes as any)?.totalDevicesAllOrgs ??
           (statsRes as any)?.totalDevices ??
+          (statsRes as any)?.total_devices ??
           (statsRes as any)?.total ??
           0,
       );
@@ -843,7 +845,7 @@ const OperationalDashboard: React.FC = () => {
       setThroughputStats({
         totalDevices,
         registeredDevices:
-          ((statsRes as any)?.totalDevicesAllOrgs ?? (statsRes as any)?.totalDevices) !== undefined
+          ((statsRes as any)?.totalDevicesAllOrgs ?? (statsRes as any)?.totalDevices ?? (statsRes as any)?.total_devices) !== undefined
             ? totalDevicesReported
             : null,
         throughputAvg,
