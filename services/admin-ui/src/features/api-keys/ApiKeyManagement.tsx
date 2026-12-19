@@ -184,7 +184,7 @@ interface ApiKey {
 }
 
 interface UsageSummaryState {
-  totalRequests: number;
+  totalRequests: number | null; // null: not collected
   maxRequestsPerMinute: number;
 }
 
@@ -240,18 +240,20 @@ export function ApiKeyManagement() {
               );
               if (!response.ok) {
                 console.warn(`Failed to fetch metrics for API key ${key.id}:`, response.statusText);
-                return 0;
+                return null;
               }
               const data = await response.json();
-              return Number(data?.total_requests ?? 0);
+              return typeof data?.total_requests === 'number' ? data.total_requests : null;
             } catch (error) {
               console.error(`Error fetching metrics for API key ${key.id}:`, error);
-              return 0;
+              return null;
             }
           }),
         );
 
-        const totalRequests = metricsResponses.reduce((sum, value) => sum + (Number.isFinite(value) ? value : 0), 0);
+        const totalRequests = metricsResponses.some((value) => value === null)
+          ? null
+          : metricsResponses.reduce<number>((sum, value) => sum + (value as number), 0);
         const maxRequestsPerMinute = keysToProcess.reduce(
           (max, key) => Math.max(max, key?.usage_limits?.requests_per_minute ?? 0),
           0,
@@ -264,7 +266,7 @@ export function ApiKeyManagement() {
           (max, key) => Math.max(max, key?.usage_limits?.requests_per_minute ?? 0),
           0,
         );
-        setUsageSummary({ totalRequests: 0, maxRequestsPerMinute: fallbackRate });
+        setUsageSummary({ totalRequests: null, maxRequestsPerMinute: fallbackRate });
       } finally {
         setUsageSummaryLoading(false);
       }
@@ -281,7 +283,7 @@ export function ApiKeyManagement() {
         toast.error('No organization found for current user');
       }
       setLoading(false);
-      setUsageSummary({ totalRequests: 0, maxRequestsPerMinute: 0 });
+      setUsageSummary({ totalRequests: null, maxRequestsPerMinute: 0 });
       return;
     }
 
@@ -297,7 +299,7 @@ export function ApiKeyManagement() {
     } catch (error) {
       console.error('Error fetching API keys:', error);
       toast.error('Failed to load API keys');
-      setUsageSummary({ totalRequests: 0, maxRequestsPerMinute: 0 });
+      setUsageSummary({ totalRequests: null, maxRequestsPerMinute: 0 });
     } finally {
       setLoading(false);
     }
@@ -525,9 +527,11 @@ export function ApiKeyManagement() {
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold">
-                    {usageSummaryLoading ? '…' : formatCompactNumber(usageSummary.totalRequests)}
+                    {usageSummaryLoading ? '…' : usageSummary.totalRequests === null ? '-' : formatCompactNumber(usageSummary.totalRequests)}
                   </div>
-                  <p className="text-xs text-muted-foreground">API calls in the last 24 hours</p>
+                  <p className="text-xs text-muted-foreground">
+                    {usageSummary.totalRequests === null ? 'Daily API calls are not collected' : 'API calls in the last 24 hours'}
+                  </p>
                 </CardContent>
               </Card>
 

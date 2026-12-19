@@ -213,7 +213,7 @@ export function ApiKeyTable({
               </TableCell>
               <TableCell>
                 <div className="text-sm">
-                  {apiKey.usage_limits.requests_per_minute} req/min
+                  {apiKey.usage_limits?.requests_per_minute ? `${apiKey.usage_limits.requests_per_minute} req/min` : '-'}
                 </div>
               </TableCell>
               <TableCell>
