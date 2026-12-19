@@ -59,6 +59,7 @@ class CertificateMonitoringService:
                 'expiring_critical': 0, # 1 day
                 'expired': 0,
                 'revoked': 0,
+                'active': 0,  # expiry known, not passed, not revoked
                 'expiring_soon': 0,  # not yet expired, within the warning window
                 'by_algorithm': {},
                 'by_organization': {},
@@ -88,19 +89,15 @@ class CertificateMonitoringService:
                     elif cert_info['status'] == 'revoked':
                         stats['revoked'] += 1
                     
-                    if str(cert_info['status']).startswith('expiring_'):
+                    # A certificate with no known expiry is not counted as valid,
+                    # and an expired or revoked one is not "expiring"
+                    status = str(cert_info['status'])
+                    if status == 'valid' or status.startswith('expiring_'):
+                        stats['active'] += 1
+                    if status.startswith('expiring_'):
                         stats['expiring_soon'] += 1
+                        stats[status] += 1  # expiring_critical / _urgent / _warning
 
-                    # Count by expiry urgency
-                    days_until_expiry = cert_info.get('days_until_expiry')
-                    if days_until_expiry is not None:
-                        if days_until_expiry <= self.EXPIRY_CRITICAL:
-                            stats['expiring_critical'] += 1
-                        elif days_until_expiry <= self.EXPIRY_URGENT:
-                            stats['expiring_urgent'] += 1
-                        elif days_until_expiry <= self.EXPIRY_WARNING:
-                            stats['expiring_warning'] += 1
-                    
                     # Count by algorithm
                     algorithm = cert_info.get('algorithm', 'unknown')
                     stats['by_algorithm'][algorithm] = stats['by_algorithm'].get(algorithm, 0) + 1
@@ -234,7 +231,7 @@ class CertificateMonitoringService:
             logger.error(f"Error getting certificate status for device {device.get('device_id')}: {e}")
             return None
     
-    def check_expiring_certificates(self) -> List[Dict]:
+    def check_expiring_certificates(self, scope: Optional[Dict] = None) -> List[Dict]:
         """
         Check for certificates that are expiring soon
         
@@ -246,6 +243,7 @@ class CertificateMonitoringService:
             
             # Get all devices with certificates
             devices = self.db.devices.find({
+                **(scope or {}),
                 'certificate_serial': {'$exists': True, '$ne': None}
             })
             
@@ -263,7 +261,7 @@ class CertificateMonitoringService:
             logger.error(f"Error checking expiring certificates: {e}")
             return []
     
-    def generate_certificate_alerts(self) -> List[Dict]:
+    def generate_certificate_alerts(self, scope: Optional[Dict] = None) -> List[Dict]:
         """
         Generate alerts for certificates that need attention
         
@@ -272,7 +270,7 @@ class CertificateMonitoringService:
         """
         try:
             alerts = []
-            expiring_certs = self.check_expiring_certificates()
+            expiring_certs = self.check_expiring_certificates(scope)
             
             for cert in expiring_certs:
                 alert = {
@@ -344,7 +342,7 @@ class CertificateMonitoringService:
         except Exception as e:
             logger.error(f"Error sending critical alert: {e}")
     
-    def get_certificate_renewal_candidates(self) -> List[Dict]:
+    def get_certificate_renewal_candidates(self, scope: Optional[Dict] = None) -> List[Dict]:
         """
         Get list of certificates that should be renewed
         
@@ -355,7 +353,7 @@ class CertificateMonitoringService:
             candidates = []
             
             # Get certificates expiring within renewal window (30 days)
-            expiring_certs = self.check_expiring_certificates()
+            expiring_certs = self.check_expiring_certificates(scope)
             
             for cert in expiring_certs:
                 if cert.get('days_until_expiry', 0) <= self.EXPIRY_WARNING:
