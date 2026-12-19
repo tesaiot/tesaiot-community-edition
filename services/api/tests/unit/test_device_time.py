@@ -153,13 +153,14 @@ def device_route(monkeypatch):
         package = types.ModuleType(name)
         package.__path__ = [str(path)]
         monkeypatch.setitem(sys.modules, name, package)
-    stored = []
+    stored, series = [], []
     collection = types.SimpleNamespace(
         insert_one=lambda record: stored.append(record) or record.setdefault('_id', '1') and types.SimpleNamespace(inserted_id='1'),
         insert_many=lambda records: stored.extend(records) or types.SimpleNamespace(inserted_ids=list(records)),
         update_one=lambda *a, **k: None)
     database = types.SimpleNamespace(telemetry=collection, devices=collection)
-    for name, members in (('core.database', {'get_db': lambda: database, 'get_redis': lambda: None}),
+    for name, members in (('controllers.telemetry', {'store_telemetry_timeseries': lambda *a: series.append(a) or True}),
+                          ('core.database', {'get_db': lambda: database, 'get_redis': lambda: None}),
                           ('core.auth', dict.fromkeys(['require_auth', 'authenticate_mtls_request',
                                                        'validate_device_api_key', 'extract_api_key_from_request'],
                                                       lambda f=None, *a: f)),
@@ -178,7 +179,7 @@ def device_route(monkeypatch):
     app = flask.Flask('device')
     app.register_blueprint(module.device_api_bp)
     client = app.test_client()
-    return types.SimpleNamespace(post=lambda body, path='/telemetry': client.post(path, json=body), stored=stored)
+    return types.SimpleNamespace(post=lambda body, path='/telemetry': client.post(path, json=body), stored=stored, series=series)
 
 
 @pytest.mark.parametrize('field,value,code', [
@@ -211,3 +212,16 @@ def test_device_api_batch_names_the_wrong_entry_and_keeps_the_rest(device_route)
     assert answer.status_code < 300, answer.get_data(as_text=True)
     assert [r['data'] for r in device_route.stored] == [{'t': 3}]
     assert [e['error'] for e in answer.get_json()['errors']] == ['Invalid timestamp format', 'metadata must be an object']
+
+
+@pytest.mark.parametrize('path,body', [
+    ('/telemetry', {'data': {'t': 1}}),
+    ('/telemetry/batch', {'telemetry': [{'data': {'t': 1}}, {'data': {'t': 2}}, {'data': {}}]}),
+])
+def test_a_reading_sent_to_the_device_api_is_counted_like_any_other(device_route, path, body):
+    assert device_route.post(body, path).status_code == 200
+
+    # once each, with the values and time that were stored
+    assert [(d, at, data) for d, at, data, *_ in device_route.series] == \
+        [('d1', r['timestamp'], r['data']) for r in device_route.stored]
+    assert device_route.series

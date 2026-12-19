@@ -33,6 +33,7 @@ from ..core.auth import (
 )
 from ..services.telemetry_cache_service import telemetry_cache_service
 from ..utils.device_time import resolve_time, unreadable
+from .telemetry import store_telemetry_timeseries
 from ..utils.validation import (
     validate_device_id, sanitize_string, validate_request_size,
     ValidationError
@@ -394,6 +395,9 @@ def submit_telemetry():
         # Store telemetry
         db = get_db()
         result = db.telemetry.insert_one(telemetry_record)
+        # the dashboard counts the time-series store: write it as the other ingest paths do
+        store_telemetry_timeseries(device['device_id'], timestamp, telemetry_data,
+                                   telemetry_record['metadata'], device.get('organization_id'))
         invalidate_telemetry_cache_on_ingest(device['device_id'])  # reads must not hide this row
         
         # Log telemetry event
@@ -564,6 +568,9 @@ def submit_telemetry_batch():
         if records:
             result = db.telemetry.insert_many(records)
             inserted_count = len(result.inserted_ids)
+            for record in records:
+                store_telemetry_timeseries(record['device_id'], record['timestamp'], record['data'],
+                                           record['metadata'], record['organization_id'])
             invalidate_telemetry_cache_on_ingest(device['device_id'])  # reads must not hide these rows
             
             # Update device stats
