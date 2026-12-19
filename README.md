@@ -249,8 +249,8 @@ admin is created by the setup wizard (or seeded from `ADMIN_EMAIL` /
 
 ### Dashboard — Operational Overview
 Real-time snapshot of telemetry throughput, platform reliability and security
-posture: platform health score, active alerts, secure-device certificate sync,
-MQTTS / MQTT-over-WS / HTTPS ingest rates, and an aggregated security score.
+posture: platform health score, active alerts, devices holding a valid certificate,
+MQTTS / MQTT-over-WS / HTTPS ingest rates, and certificate counts.
 
 ![Dashboard](docs/images/screenshots/screen-dashboard.png)
 
