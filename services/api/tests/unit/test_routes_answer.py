@@ -209,8 +209,8 @@ def test_the_bridge_without_a_modular_service_says_there_is_no_analytics(app, mo
     assert answer == {'success': True, 'available': False, 'data': {}}
 
 
-@pytest.mark.parametrize('path', ['auto-registration/history', 'provisioning/history'])
-def test_history_of_a_feature_this_edition_does_not_ship_is_empty(app, modules, monkeypatch, path):  # noqa: F811
+@pytest.fixture
+def devices_api(app, modules, monkeypatch):  # noqa: F811
     stubs = {'device_service': ('get_devices_for_user create_device update_device delete_device update_device_status '
                                 'get_device_telemetry ingest_device_telemetry renew_device_certificate '
                                 'revoke_device_certificate CertificateRevocationError'),
@@ -228,12 +228,32 @@ def test_history_of_a_feature_this_edition_does_not_ship_is_empty(app, modules, 
     flask_app.register_blueprint(_load('controllers.devices', 'controllers', 'devices.py').devices_bp,
                                  url_prefix='/api/v1/devices')
 
-    answer = flask_app.test_client().get(f'/api/v1/devices/{path}',
-                                         headers={'Authorization': 'Bearer operator@one.test'})
+    client = flask_app.test_client()
+    headers = {'Authorization': 'Bearer operator@one.test'}
+    return lambda path, **kw: client.open(f'/api/v1/devices/{path}', headers=headers, **kw)
+
+
+@pytest.mark.parametrize('path', ['auto-registration/history', 'provisioning/history'])
+def test_history_of_a_feature_this_edition_does_not_ship_is_empty(devices_api, path):
+    answer = devices_api(path)
 
     assert answer.status_code == 200, answer.get_data(as_text=True)
     body = answer.get_json()
     assert (body['history'], body['total'], body['available']) == ([], 0, False)
+
+
+def test_settings_of_a_feature_this_edition_does_not_ship_say_it_is_off(devices_api):
+    answer = devices_api('auto-registration/settings')
+
+    assert answer.status_code == 200, answer.get_data(as_text=True)
+    assert (answer.get_json()['available'], answer.get_json()['auto_registration_enabled']) == (False, False)
+
+
+def test_settings_of_a_feature_this_edition_does_not_ship_cannot_be_changed(devices_api):
+    answer = devices_api('auto-registration/settings', method='PUT', json={'auto_registration_enabled': True})
+
+    assert answer.status_code == 404, answer.get_data(as_text=True)
+    assert answer.get_json()['available'] is False
 
 
 def test_an_unhandled_error_is_not_hidden_by_the_audit_teardown(app, modules, monkeypatch):  # noqa: F811

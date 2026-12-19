@@ -2054,6 +2054,11 @@ def manage_auto_registration_settings():
         403: Insufficient permissions
         500: Server error
     """
+    if auto_device_registration_service is None:  # not part of this edition
+        if request.method == 'GET':
+            return jsonify({'available': False, 'auto_registration_enabled': False}), 200
+        return jsonify({'error': 'Auto-registration is not part of this edition', 'available': False}), 404
+    
     if request.method == 'GET':
         try:
             db = get_db()

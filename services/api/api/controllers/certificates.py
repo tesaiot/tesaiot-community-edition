@@ -1470,7 +1470,9 @@ def list_early_renewals():
         start = request.args.get('start')
         end = request.args.get('end')
         q = {'action': 'certificate.issue', 'details.early_renewal': True}
-        if org_id and role != 'super_admin':
+        if role != 'super_admin':
+            if not org_id:
+                return jsonify({'error': 'Access denied'}), 403
             q['organization_id'] = org_id
         if start:
             try:
@@ -2864,7 +2866,9 @@ def get_certificate_rotation_history():
 
         # Organization filter
         org_id = g.current_user.get('organization_id')
-        if org_id and g.current_user.get('role') not in ['super_admin', 'platform_admin']:
+        if g.current_user.get('role') not in ['super_admin', 'platform_admin']:
+            if not org_id:
+                return jsonify({'error': 'Access denied'}), 403
             # Get all device_ids for this organization
             org_devices = list(db.devices.find({'organization_id': org_id}, {'device_id': 1}))
             org_device_ids = [d['device_id'] for d in org_devices]
@@ -3017,8 +3021,8 @@ def get_device_certificate_history(device_id):
 
         # Check organization access
         org_id = g.current_user.get('organization_id')
-        if org_id and g.current_user.get('role') not in ['super_admin', 'platform_admin']:
-            if device.get('organization_id') != org_id:
+        if g.current_user.get('role') not in ['super_admin', 'platform_admin']:
+            if not org_id or device.get('organization_id') != org_id:
                 return jsonify({
                     'success': False,
                     'error': 'Access denied'
