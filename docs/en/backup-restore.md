@@ -58,45 +58,64 @@ Copy the resulting archive to secure off-host storage and prune old ones.
 
 ## 3. Restoring
 
-For the database dumps to load, `mongodb` + `timescaledb` must be **up**
-(everything else in the archive restores fine with the stack down — the script
-simply skips the DB load and tells you to re-run it):
+### On the machine that made the backup
+
+The stack must be up:
 
 ```bash
-make up                                            # ensure stack is running
+make up
 make restore FILE=backups/tesaiot-community-edition-YYYYMMDD-HHMMSS.tar.gz
 make restart
+make unseal        # Vault starts sealed
+make health
 ```
 
 `restore.sh` will:
 
 1. Extract the archive to a temp dir.
-2. Restore `.env` (backing up any existing one as `.env.bak.<epoch>`), the mongo
+2. Restore `.env` (keeping the previous one as `.env.bak.<epoch>`), the mongo
    keyfile, `config/tls/`, the vault-agent AppRole, the API token, and the
    rendered runtime configs.
 3. Restore the `vault-data` / `emqx-data` volume snapshots (stopping and
    restarting the owning container around the copy).
-4. `mongorestore --drop` the MongoDB archive.
-5. `pg_restore --clean --if-exists --no-owner` the TimescaleDB dump.
+4. `mongorestore --drop` the MongoDB archive: the data first, the accounts last.
+5. Restore the TimescaleDB dump into a new database, then put it in place of the
+   current one. If it fails, the current telemetry is left as it was. This needs
+   disk space for a second copy of the telemetry for the duration.
 
-Then restart the stack so services pick up the restored secrets/certs.
+The exit status says whether the data came back:
 
-### Restoring onto a fresh host
+| Status | Meaning |
+|--------|---------|
+| `0` | Everything in the archive was restored. |
+| `2` | Config and secrets are in place, but something is not loaded yet because its container does not exist or is not running. |
+| `1` | Something failed or is missing from the archive; the message names it. |
 
-**Restore FIRST, then build/up.** Running `make up` on a bare clone fails:
-compose has no `.env` (empty required variables), the keyfile bind-mount gets
-auto-created as a *directory*, and vault-agent has no AppRole credentials. The
-first restore pass lays all of that down; the second pass (with the stack up)
-loads the database dumps and volume snapshots:
+(`make restore` reports `Error 1` or `Error 2` for the last two.) If MongoDB
+fails part way it can be left partly loaded: fix the cause and run the restore
+again.
+
+### Onto a new machine
+
+Use the same release the backup was made with, and follow this order:
 
 ```bash
 git clone <repo> && cd tesaiot-community-edition
-./scripts/restore.sh <archive>   # 1) .env, keyfile, TLS, approle, rendered configs
-make build && make up            # 2) now compose has everything it needs
-./scripts/restore.sh <archive>   # 3) DB dumps + vault-data/emqx-data volumes
-make unseal                      # 4) unseal the restored Vault (or rely on self-unseal)
-make restart && make health
+./scripts/restore.sh <archive>     # 1) .env, keyfile, TLS, AppRole, rendered configs (status 2)
+make build
+docker compose up -d vault mongodb timescaledb
+docker compose create emqx         # creates the broker's data volume, not started
+make init-db                       # MongoDB replica set
+./scripts/restore.sh <archive>     # 2) vault-data, emqx-data and both databases (status 0)
+make install                       # unseals the restored Vault, issues certificates from it, starts the rest
+make health
 ```
+
+**Do not run `make up` or `make install` before the second restore.** Vault would
+create a new CA and the broker would keep certificates from it: your devices
+refuse them, although `make health` shows every service `UP`. The same applies to
+a machine that already ran an install. In both cases run `make clean` (it deletes
+that machine's data) and start again.
 
 Because `.env` (with the Vault unseal keys + root token) and the `vault-data`
 snapshot come from the same archive, the restored Vault unseals with the

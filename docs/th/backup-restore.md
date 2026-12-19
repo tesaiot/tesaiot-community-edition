@@ -35,49 +35,66 @@ make backup
 
 ## การกู้คืน
 
-stack ต้องทำงานอยู่ (อย่างน้อย mongodb + timescaledb) ก่อนกู้คืน:
+### บนเครื่องเดิมที่ทำ backup
+
+stack ต้องทำงานอยู่:
 
 ```bash
+make up
 make restore FILE=backups/tesaiot-community-edition-20260608-143000.tar.gz
-```
-
-หรือเรียกสคริปต์ตรง:
-
-```bash
-./scripts/restore.sh backups/tesaiot-community-edition-20260608-143000.tar.gz
+make restart
+make unseal        # Vault เริ่มขึ้นมาในสถานะ sealed
+make health
 ```
 
 `restore.sh` จะทำตามลำดับ:
 
 1. แตกไฟล์ archive ไปยังไดเรกทอรีชั่วคราว
-2. กู้คืน config + secret (`.env`, keyfile, TLS, approle)
-3. โหลด dump ของ MongoDB กลับเข้าฐานข้อมูล
-4. โหลด dump ของ TimescaleDB กลับเข้าฐานข้อมูล
+2. กู้คืน config + secret (`.env` โดยเก็บของเดิมเป็น `.env.bak.<epoch>`, keyfile, TLS, approle, API token, rendered configs)
+3. กู้คืน volume `vault-data` / `emqx-data` (หยุดและเปิด container เจ้าของให้เอง)
+4. โหลด MongoDB ด้วย `mongorestore --drop` ข้อมูลก่อน บัญชีผู้ใช้ฐานข้อมูลทีหลังสุด
+5. โหลด TimescaleDB ลงฐานข้อมูลใหม่ แล้วจึงสลับเข้าแทนของเดิม ถ้าล้มเหลว ข้อมูล telemetry เดิมยังอยู่ครบ
+   ระหว่างกู้ต้องมีพื้นที่ดิสก์พอสำหรับ telemetry อีกหนึ่งชุด
+
+รหัสจบบอกว่าข้อมูลกลับมาหรือไม่:
+
+| รหัส | ความหมาย |
+|------|----------|
+| `0` | กู้คืนครบทุกอย่างใน archive |
+| `2` | วาง config และ secret แล้ว แต่บางส่วนยังไม่ได้โหลด เพราะ container ยังไม่มีหรือไม่ได้ทำงาน |
+| `1` | มีบางส่วนล้มเหลวหรือไม่มีใน archive ข้อความจะบอกชื่อ |
+
+(`make restore` จะแสดง `Error 1` หรือ `Error 2` สำหรับสองกรณีหลัง) ถ้า MongoDB ล้มกลางทาง
+ข้อมูลอาจเข้าไปเพียงบางส่วน ให้แก้สาเหตุแล้วกู้คืนซ้ำ
 
 ## ขั้นตอนกู้คืนบนเครื่องใหม่ (disaster recovery)
 
-**ต้อง restore ก่อน แล้วค่อย build/up** — การรัน `make up` บน clone เปล่า ๆ จะล้มเหลว
-(ไม่มี `.env`, keyfile ถูกสร้างเป็นไดเรกทอรีโดย bind-mount, vault-agent ไม่มี AppRole):
+ใช้ release เดียวกับตอนทำ backup และทำตามลำดับนี้:
 
 ```bash
 # 1. clone โปรเจกต์และคัดลอกไฟล์ backup มาที่ ./backups
 git clone <repo> && cd tesaiot-community-edition
 
-# 2. กู้คืนรอบแรก: วาง .env / keyfile / TLS / approle / rendered configs
+# 2. กู้คืนรอบแรก: .env / keyfile / TLS / approle / rendered configs (จบด้วยรหัส 2)
 ./scripts/restore.sh backups/tesaiot-community-edition-<timestamp>.tar.gz
 
-# 3. build แล้วยก stack ขึ้น (ตอนนี้ compose มีทุกอย่างที่ต้องใช้แล้ว)
-make build && make up
+# 3. build และยกเฉพาะ Vault กับฐานข้อมูล
+make build
+docker compose up -d vault mongodb timescaledb
+docker compose create emqx     # สร้าง volume ข้อมูลของ broker โดยยังไม่เปิด
+make init-db                   # ตั้ง MongoDB replica set
 
-# 4. กู้คืนรอบสอง: โหลด dump ของฐานข้อมูล + volume vault-data/emqx-data
+# 4. กู้คืนรอบสอง: vault-data, emqx-data และฐานข้อมูลทั้งสอง (จบด้วยรหัส 0)
 ./scripts/restore.sh backups/tesaiot-community-edition-<timestamp>.tar.gz
 
-# 5. unseal Vault (หรือปล่อยให้ vault-agent self-unseal จาก key ใน .env)
-make unseal
-
-# 6. ตรวจสุขภาพ
-make restart && make health
+# 5. unseal Vault ที่กู้มา ออกใบรับรองจาก Vault นั้น แล้วเปิดบริการที่เหลือ
+make install
+make health
 ```
+
+**ห้ามรัน `make up` หรือ `make install` ก่อนกู้คืนรอบสอง** Vault จะสร้าง CA ใหม่ และ broker จะถือ
+ใบรับรองจาก CA นั้นต่อไป อุปกรณ์เดิมจะปฏิเสธ ทั้งที่ `make health` แสดง `UP` ครบ เครื่องที่เคย
+ติดตั้งมาแล้วก็เช่นกัน ทั้งสองกรณีให้รัน `make clean` (ลบข้อมูลของเครื่องนั้น) แล้วเริ่มใหม่
 
 ## ข้อควรระวัง
 

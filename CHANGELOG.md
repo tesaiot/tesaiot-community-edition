@@ -27,6 +27,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Backup and restore work again.** `make backup` failed on the TimescaleDB
+  step because no password was given, and a restore onto an empty stack did not
+  bring the data back. The backup now stops with no archive when any part fails.
+  The restore exits with a non-zero status when data did not come back, leaves
+  the current telemetry in place when the TimescaleDB load fails, and keeps the
+  permissions of the config files. The steps for a new machine have changed: see
+  `docs/{en,th}/backup-restore.md` before you restore one.
+
 - **The admin UI's pop-up messages appear again.** Downloading the CSV template,
   downloading a device's QR code and errors in the notification panel were sent to
   a component the app does not mount, so success and failure alike showed nothing.

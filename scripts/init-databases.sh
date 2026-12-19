@@ -42,19 +42,22 @@ if [ "${RS_OK}" = "1" ]; then
   ok "Replica set rs0 already initiated"
 else
   log "Initiating replica set rs0"
-  docker exec "${MONGO_C}" mongosh --quiet \
-    -u "${MROOT_USER}" -p "${MROOT_PASS}" --authenticationDatabase admin \
-    --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"tesa-mongodb:27017"}]})' >/dev/null 2>&1 \
-    || docker exec "${MONGO_C}" mongosh --quiet \
-         --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"tesa-mongodb:27017"}]})' >/dev/null 2>&1 || true
-  # Wait until PRIMARY.
-  for _ in $(seq 1 30); do
+  # On a new volume the image first runs a temporary mongod that cannot be
+  # initiated, so try again until the real one is PRIMARY.
+  STATE=""
+  for _ in $(seq 1 60); do
+    docker exec "${MONGO_C}" mongosh --quiet \
+      -u "${MROOT_USER}" -p "${MROOT_PASS}" --authenticationDatabase admin \
+      --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"tesa-mongodb:27017"}]})' >/dev/null 2>&1 \
+      || docker exec "${MONGO_C}" mongosh --quiet \
+           --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"tesa-mongodb:27017"}]})' >/dev/null 2>&1 || true
     STATE="$(docker exec "${MONGO_C}" mongosh --quiet \
       -u "${MROOT_USER}" -p "${MROOT_PASS}" --authenticationDatabase admin \
-      --eval 'try{rs.status().myState}catch(e){0}' 2>/dev/null | tr -d '[:space:]')"
+      --eval 'try{rs.status().myState}catch(e){0}' 2>/dev/null | tr -d '[:space:]' || true)"
     [ "${STATE}" = "1" ] && break
     sleep 2
   done
+  [ "${STATE}" = "1" ] || die "MongoDB did not become PRIMARY - check: make logs s=mongodb"
   ok "Replica set rs0 initiated (node is PRIMARY)"
 fi
 
@@ -67,14 +70,16 @@ for _ in $(seq 1 60); do
   sleep 2
 done
 
-HT="$(docker exec "${PG_C}" psql -U "${PG_USER}" -d "${PG_DB}" -tAc \
-  "SELECT count(*) FROM timescaledb_information.hypertables WHERE hypertable_name='device_telemetry';" 2>/dev/null | tr -d '[:space:]' || echo 0)"
+# psql inside the container still needs the password (--auth-local=scram-sha-256); it comes from the container's environment
+pg_psql() { docker exec -i "${PG_C}" sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" exec psql "$@"' psql -U "${PG_USER}" -d "${PG_DB}" "$@"; }
+
+HT="$(pg_psql -tAc \
+  "SELECT count(*) FROM timescaledb_information.hypertables WHERE hypertable_name='device_telemetry';" </dev/null 2>/dev/null | tr -d '[:space:]' || echo 0)"
 if [ "${HT}" = "1" ]; then
   ok "device_telemetry hypertable present"
 else
   warn "device_telemetry hypertable not found - re-applying init-timescale.sql"
-  docker exec -i "${PG_C}" psql -U "${PG_USER}" -d "${PG_DB}" \
-    < "${ROOT_DIR}/config/timescaledb/init-timescale.sql" >/dev/null 2>&1 || \
+  pg_psql < "${ROOT_DIR}/config/timescaledb/init-timescale.sql" >/dev/null 2>&1 || \
     warn "manual apply failed (may already be partially applied) - check 'make logs'"
 fi
 
