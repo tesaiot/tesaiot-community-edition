@@ -420,6 +420,11 @@ class DeviceAuthService:
             for device_data in devices_data:
                 device_uuid = device_data.get('device_uuid')
                 telemetry = device_data.get('telemetry', {})
+                if device_uuid != gateway_id and not (
+                        isinstance(device_uuid, str) and self.db.devices.find_one(
+                            {"device_id": device_uuid, "parent_gateway_id": gateway_id})):
+                    errors.append({"device": device_uuid, "error": "Device is not attached to this gateway"})
+                    continue
                 
                 # Store telemetry
                 telemetry_record = {

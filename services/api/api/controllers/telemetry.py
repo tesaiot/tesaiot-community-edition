@@ -17,6 +17,8 @@ import json
 from datetime import datetime, timezone
 from flask import Blueprint, request, jsonify, g, has_request_context
 
+from ..core.rbac import Permission
+from ..core.rbac import RBAC
 from ..core.database import get_db, get_postgres, get_redis
 from ..core.auth import require_api_key, require_api_key_or_mtls, require_auth, require_telemetry_ingest
 from ..utils.validation import (
@@ -902,6 +904,12 @@ def submit_telemetry_bridge():
         500: Server error
     """
     try:
+        role = RBAC.canonicalize_role(g.current_user.get('role'))
+        if not RBAC.has_permission(role, Permission.TELEMETRY_INGEST):
+            return jsonify({'error': 'Insufficient permissions for telemetry ingest', 'code': 'AUTH_FORBIDDEN'}), 403
+        if role == 'service':
+            g.auth_method = 'service_relay'  # only a relay may say a sample came over MQTT
+
         # Parse and validate request data
         request_data = request.get_json()
         if not request_data:
@@ -932,6 +940,8 @@ def submit_telemetry_bridge():
         db = get_db()
         device = db.devices.find_one({'device_id': device_id})
         organization_id = device.get('organization_id') if device else None
+        if role != 'service' and (not organization_id or organization_id != g.current_user.get('organization_id')):
+            return jsonify({'error': 'Device not found', 'code': 'DEVICE_NOT_FOUND'}), 404
         
         # Store in MongoDB (primary storage)
         telemetry_id = store_mongodb_telemetry(
