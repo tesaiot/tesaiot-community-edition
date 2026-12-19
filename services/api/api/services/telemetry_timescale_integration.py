@@ -25,6 +25,7 @@ class TelemetryTimescaleIntegration:
     def __init__(self):
         self.enabled = False  # Start disabled for safety
         self.auto_schema = None
+        self._schema_ready = False  # tables are created once, not per sample
         self._initialize()
     
     def _initialize(self):
@@ -186,31 +187,32 @@ class TelemetryTimescaleIntegration:
             with conn.cursor() as cursor:
                 # For generic table, we store everything in JSONB
                 if table_name == 'telemetry_generic':
-                    # Ensure table exists (should already exist from initialization)
-                    cursor.execute("""
-                        CREATE TABLE IF NOT EXISTS telemetry_generic (
-                            time TIMESTAMPTZ NOT NULL,
-                            device_id TEXT NOT NULL,
-                            device_type VARCHAR(255),
-                            organization_id VARCHAR(255),
-                            data JSONB,
-                            metadata JSONB
-                        );
+                    if not self._schema_ready:
+                        # Ensure table exists (should already exist from initialization)
+                        cursor.execute("""
+                            CREATE TABLE IF NOT EXISTS telemetry_generic (
+                                time TIMESTAMPTZ NOT NULL,
+                                device_id TEXT NOT NULL,
+                                device_type VARCHAR(255),
+                                organization_id VARCHAR(255),
+                                data JSONB,
+                                metadata JSONB
+                            );
 
-                        SELECT create_hypertable('telemetry_generic', 'time', if_not_exists => TRUE);
-                    """)
+                            SELECT create_hypertable('telemetry_generic', 'time', if_not_exists => TRUE);
+                        """)
                     
-                    # Create indexes if not exist
-                    cursor.execute("""
-                        CREATE INDEX IF NOT EXISTS idx_telemetry_generic_device_id 
-                        ON telemetry_generic(device_id, time DESC);
+                        # Create indexes if not exist
+                        cursor.execute("""
+                            CREATE INDEX IF NOT EXISTS idx_telemetry_generic_device_id 
+                            ON telemetry_generic(device_id, time DESC);
                         
-                        CREATE INDEX IF NOT EXISTS idx_telemetry_generic_device_type 
-                        ON telemetry_generic(device_type, time DESC);
+                            CREATE INDEX IF NOT EXISTS idx_telemetry_generic_device_type 
+                            ON telemetry_generic(device_type, time DESC);
                         
-                        CREATE INDEX IF NOT EXISTS idx_telemetry_generic_org 
-                        ON telemetry_generic(organization_id, time DESC);
-                    """)
+                            CREATE INDEX IF NOT EXISTS idx_telemetry_generic_org 
+                            ON telemetry_generic(organization_id, time DESC);
+                        """)
                     
                     # Device IDs are arbitrary strings (e.g. "test-sensor-001"),
                     # not UUIDs, so device_id is stored as TEXT (see CREATE above)
@@ -232,17 +234,18 @@ class TelemetryTimescaleIntegration:
                     # ✅ DUAL STORAGE: Also write to device_telemetry (metric_name/metric_value format) for BDH AI
                     self._store_metrics_format(cursor, device_id, timestamp, data, metadata, organization_id)
 
-                    # Also update device metadata table (created on demand; a
-                    # missing table here must not roll back the telemetry write).
-                    cursor.execute("""
-                        CREATE TABLE IF NOT EXISTS device_telemetry_metadata (
-                            device_type VARCHAR(255) PRIMARY KEY,
-                            table_name VARCHAR(255),
-                            schema_definition JSONB,
-                            created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-                            updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
-                        );
-                    """)
+                    if not self._schema_ready:
+                        # Also update device metadata table (created on demand; a
+                        # missing table here must not roll back the telemetry write).
+                        cursor.execute("""
+                            CREATE TABLE IF NOT EXISTS device_telemetry_metadata (
+                                device_type VARCHAR(255) PRIMARY KEY,
+                                table_name VARCHAR(255),
+                                schema_definition JSONB,
+                                created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+                                updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+                            );
+                        """)
                     cursor.execute("""
                         INSERT INTO device_telemetry_metadata (device_type, table_name, schema_definition)
                         VALUES (%s, %s, %s)
@@ -308,6 +311,8 @@ class TelemetryTimescaleIntegration:
                     cursor.execute(insert_sql, insert_vals)
                 
                 conn.commit()
+                if table_name == 'telemetry_generic':
+                    self._schema_ready = True
                 logger.info(f"✅ Stored telemetry in TimescaleDB table {table_name} for device {device_id}")
                 return True
                 
@@ -374,30 +379,31 @@ class TelemetryTimescaleIntegration:
         }
 
         try:
-            # Ensure device_telemetry table exists
-            cursor.execute("""
-                CREATE TABLE IF NOT EXISTS device_telemetry (
-                    time TIMESTAMPTZ NOT NULL,
-                    device_id VARCHAR(255) NOT NULL,
-                    organization_id VARCHAR(255),
-                    metric_name VARCHAR(100) NOT NULL,
-                    metric_value DOUBLE PRECISION NOT NULL,
-                    unit VARCHAR(50),
-                    location JSONB,
-                    metadata JSONB
-                );
+            if not self._schema_ready:
+                # Ensure device_telemetry table exists
+                cursor.execute("""
+                    CREATE TABLE IF NOT EXISTS device_telemetry (
+                        time TIMESTAMPTZ NOT NULL,
+                        device_id VARCHAR(255) NOT NULL,
+                        organization_id VARCHAR(255),
+                        metric_name VARCHAR(100) NOT NULL,
+                        metric_value DOUBLE PRECISION NOT NULL,
+                        unit VARCHAR(50),
+                        location JSONB,
+                        metadata JSONB
+                    );
 
-                SELECT create_hypertable('device_telemetry', 'time', if_not_exists => TRUE);
+                    SELECT create_hypertable('device_telemetry', 'time', if_not_exists => TRUE);
 
-                CREATE INDEX IF NOT EXISTS idx_telemetry_device_time
-                ON device_telemetry(device_id, time DESC);
+                    CREATE INDEX IF NOT EXISTS idx_telemetry_device_time
+                    ON device_telemetry(device_id, time DESC);
 
-                CREATE INDEX IF NOT EXISTS idx_telemetry_metric
-                ON device_telemetry(metric_name, time DESC);
+                    CREATE INDEX IF NOT EXISTS idx_telemetry_metric
+                    ON device_telemetry(metric_name, time DESC);
 
-                CREATE INDEX IF NOT EXISTS idx_telemetry_org_time
-                ON device_telemetry(organization_id, time DESC);
-            """)
+                    CREATE INDEX IF NOT EXISTS idx_telemetry_org_time
+                    ON device_telemetry(organization_id, time DESC);
+                """)
 
             # Extract metrics from data
             metrics_to_insert = []

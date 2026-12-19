@@ -15,7 +15,7 @@ Telemetry data ingestion with dual storage and WebSocket broadcasting.
 import logging
 import json
 from datetime import datetime, timezone
-from flask import Blueprint, request, jsonify, g
+from flask import Blueprint, request, jsonify, g, has_request_context
 
 from ..core.database import get_db, get_postgres, get_redis
 from ..core.auth import require_api_key, require_api_key_or_mtls, require_auth, require_telemetry_ingest
@@ -175,17 +175,17 @@ def store_mongodb_telemetry(device_id, timestamp, data, metadata, organization_i
         logger.error(f"Error storing telemetry in MongoDB: {e}")
         raise
 
-def flatten_telemetry_data(data):
+def flatten_telemetry_data(data, parent=''):
+    """{"accel": {"x": 1}} -> {"accel_x": 1}, at any depth, as the MQTT bridge does."""
     flattened = {}
-    
+
     for key, value in data.items():
+        name = f"{parent}_{key}" if parent else key
         if isinstance(value, dict):
-            for sub_key, sub_value in value.items():
-                flat_key = f"{key}_{sub_key}"
-                flattened[flat_key] = sub_value
+            flattened.update(flatten_telemetry_data(value, name))
         else:
-            flattened[key] = value
-    
+            flattened[name] = value
+
     return flattened
 
 
@@ -267,6 +267,45 @@ def _handle_protected_update_feedback(device_id: str, payload: dict, metadata: d
     return
 
 
+def _server_transport(metadata):
+    """Name the transport from how the request was authenticated, not from the body.
+
+    Only a service relay (the MQTT bridge's account) may say a sample came over
+    MQTT. Everything else reached an HTTPS route, whatever its metadata claims.
+    """
+    metadata = dict(metadata or {})
+    relay = has_request_context() and getattr(g, 'auth_method', None) == 'service_relay'
+    if relay and transport_of(metadata.get('forwarded_by'), metadata.get('source')):
+        return metadata
+    metadata.pop('forwarded_by', None)
+    if transport_of(metadata.get('source')):
+        metadata['device_source'] = metadata.pop('source')
+    metadata['forwarded_by'] = 'https'
+    return metadata
+
+
+def record_https_sample(device_id, payload, organization_id=None):
+    """Time-series copy of a sample that an HTTPS route stored in MongoDB.
+
+    The dashboard counts the time-series store, so a route that skips this is
+    not counted at all.
+    """
+    data = payload
+    if isinstance(data, dict) and isinstance(data.get('data'), dict):
+        data = data['data']
+    if not isinstance(data, dict) or not device_id:
+        return False
+    if organization_id is None:
+        try:
+            device = get_db().devices.find_one({'device_id': device_id}) or {}
+            organization_id = device.get('organization_id')
+        except Exception as error:
+            logger.warning(f"No organization for {device_id}: {error}")
+    return store_telemetry_timeseries(
+        device_id, datetime.now(timezone.utc), data, {}, organization_id
+    )
+
+
 def store_telemetry_timeseries(device_id, timestamp, data, metadata, organization_id=None):
     """Write a telemetry sample to TimescaleDB (secondary time-series store).
 
@@ -280,10 +319,9 @@ def store_telemetry_timeseries(device_id, timestamp, data, metadata, organizatio
     returned bool so callers can surface it to the client instead of falsely
     claiming the time-series write succeeded.
     """
-    # every caller is an HTTPS ingest route; the MQTT bridge names itself in metadata
-    metadata = dict(metadata or {})
-    if not transport_of(metadata.get('forwarded_by'), metadata.get('source')):
-        metadata['forwarded_by'] = 'https'
+    metadata = _server_transport(metadata)
+    if isinstance(data, dict):
+        data = flatten_telemetry_data(data)
 
     try:
         from ..services.telemetry_timescale_integration import get_telemetry_timescale_integration

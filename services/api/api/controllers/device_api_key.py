@@ -331,6 +331,8 @@ def submit_telemetry():
         db = get_db()
         result = db.telemetry.insert_one(telemetry_data)
         invalidate_telemetry_cache_on_ingest(g.device_id)  # reads must not hide this row
+        from .telemetry import record_https_sample
+        record_https_sample(g.device_id, telemetry_data, g.organization_id)
         
         # Update device last activity
         db.devices.update_one(

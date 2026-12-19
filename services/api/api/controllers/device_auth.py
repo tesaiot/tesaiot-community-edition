@@ -114,6 +114,8 @@ def authenticated_telemetry(device_id):
         
         db.telemetry.insert_one(telemetry_record)
         invalidate_telemetry_cache_on_ingest(device_id)  # reads must not hide this row
+        from .telemetry import record_https_sample
+        record_https_sample(device_id, telemetry_data)
         
         # Update device last seen and auth usage
         db.devices.update_one(
@@ -312,6 +314,8 @@ def uuid_authenticated_telemetry(device_uuid):
         
         db.telemetry.insert_one(telemetry_record)
         invalidate_telemetry_cache_on_ingest(device_uuid)  # reads must not hide this row
+        from .telemetry import record_https_sample
+        record_https_sample(device_uuid, telemetry_data)
         
         # Update last seen
         db.devices.update_one(
@@ -380,6 +384,8 @@ def mobile_proxy_telemetry():
         
         db.telemetry.insert_one(telemetry_record)
         invalidate_telemetry_cache_on_ingest(device_data.get('device_id'))  # reads must not hide this row
+        from .telemetry import record_https_sample
+        record_https_sample(device_data.get('device_id'), device_data.get('telemetry', {}))
         
         logger.info(f"Mobile proxy telemetry received for device {device_data.get('device_id')}")
         
