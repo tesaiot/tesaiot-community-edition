@@ -84,6 +84,8 @@ class AuditAction(Enum):
     CERTIFICATE_CSR_VALIDATED = "certificate.csr_validated"
     CERTIFICATE_CSR_SIGNED = "certificate.csr_signed"
     DEVICE_CERTIFICATE_STATUS_CHECK = "certificate.device_status_check"
+    DEVICE_CERTIFICATE_RENEWAL_REQUEST = "certificate.device_renewal_request"
+    DEVICE_CERTIFICATE_DOWNLOAD = "certificate.device_download"
 
     # Key provisioning actions
     KEY_GENERATE = "key.generate"

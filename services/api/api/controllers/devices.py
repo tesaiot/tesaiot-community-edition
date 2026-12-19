@@ -20,6 +20,7 @@ from datetime import datetime
 from flask import Blueprint, request, jsonify, g
 from bson import ObjectId
 
+from ..core.record_scope import reaches_device
 from ..core.auth import require_auth, require_role, require_auth_or_api_key
 from ..core.database import get_db, get_redis
 from ..core.rbac import RBAC, Permission, require_permission
@@ -1193,6 +1194,7 @@ def stream_device_logs(device_id):
 # Priority: HIGH
 @devices_bp.route('/<device_id>/certificate/renew', methods=['POST'])
 @require_auth
+@require_permission(Permission.CERTIFICATE_CREATE)
 @validate_request_size(max_size=1024*512)  # 512KB limit
 def renew_device_certificate(device_id):
     """
@@ -1234,6 +1236,10 @@ def renew_device_certificate(device_id):
             }), 400
 
         device_id = sanitize_string(device_id, 64)
+
+        from ..core.database import get_db
+        if not reaches_device(get_db(), device_id, g.current_user):
+            return jsonify({'error': 'Device not found or access denied'}), 404
 
         # Optional policy inputs
         data = request.get_json(silent=True) or {}
@@ -1517,6 +1523,7 @@ def renew_device_certificate(device_id):
 
 @devices_bp.route('/<device_id>/certificate/revoke', methods=['POST'])
 @require_auth
+@require_permission(Permission.CERTIFICATE_CREATE)
 @validate_request_size(max_size=1024*512)  # 512KB limit
 def revoke_certificate(device_id):
     """

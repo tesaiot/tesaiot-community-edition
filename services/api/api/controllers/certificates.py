@@ -25,6 +25,7 @@ from cryptography.hazmat.primitives import padding, hashes
 from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
+from ..core.record_scope import reaches_device
 from ..core.auth import require_auth, require_role
 from ..core.database import get_db, get_vault
 from ..core.rbac import Permission, require_permission
@@ -239,6 +240,9 @@ def issue_certificate(device_id):
         500: Certificate generation failed
     """
     try:
+        if not reaches_device(get_db(), device_id, g.current_user):
+            return jsonify({'error': 'Device not found or access denied'}), 404
+
         # Optional client-specified algorithm; persist before issuance so services can use it
         try:
             payload = request.get_json(silent=True) or {}

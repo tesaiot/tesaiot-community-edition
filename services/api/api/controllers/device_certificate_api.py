@@ -19,13 +19,14 @@ Build Date: 2025-07-19
 Compliance: ETSI EN 303 645, ISO/IEC 27402
 """
 
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, request, jsonify, g
 import logging
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional
 
 from ..core.auth import require_auth
 from ..core.database import get_db
+from ..core.record_scope import organisation_filter
 from ..services.certificate_monitoring_service import certificate_monitoring_service
 from ..services.audit_service import audit_log, AuditAction
 
@@ -60,7 +61,7 @@ def get_device_certificate_status(device_id):
         check_revocation = request.args.get('check_revocation', 'true').lower() == 'true'
         
         # Find device
-        device = db.devices.find_one({'device_id': device_id})
+        device = _own_device(db, device_id)
         if not device:
             return jsonify({
                 'status': 'error',
@@ -160,7 +161,7 @@ def get_device_certificate_health(device_id):
         db = get_db()
         
         # Find device
-        device = db.devices.find_one({'device_id': device_id})
+        device = _own_device(db, device_id)
         if not device:
             return jsonify({
                 'status': 'error',
@@ -244,7 +245,7 @@ def request_certificate_renewal(device_id):
         data = request.get_json(silent=True) or {}
         
         # Find device
-        device = db.devices.find_one({'device_id': device_id})
+        device = _own_device(db, device_id)
         if not device:
             return jsonify({
                 'status': 'error',
@@ -286,7 +287,7 @@ def request_certificate_renewal(device_id):
             'device_id': device_id,
             'reason': reason,
             'urgency': urgency,
-            'requested_by': 'device',
+            'requested_by': g.current_user.get('email'),
             'requested_at': datetime.now(),
             'status': 'pending',
             'csr_provided': csr is not None,
@@ -307,7 +308,7 @@ def request_certificate_renewal(device_id):
         # Log audit event
         audit_log(
             action=AuditAction.DEVICE_CERTIFICATE_RENEWAL_REQUEST,
-            user={'device_id': device_id, 'type': 'device'},
+            user=g.current_user,
             resource_type='certificate',
             resource_id=device_id,
             details={
@@ -358,6 +359,9 @@ def get_renewal_request_status(device_id, request_id):
     """
     try:
         db = get_db()
+        
+        if not _own_device(db, device_id):
+            return jsonify({'status': 'error', 'error': 'DEVICE_NOT_FOUND'}), 404
         
         # Find renewal request
         renewal_request = db.device_certificate_renewal_requests.find_one({
@@ -425,6 +429,9 @@ def get_device_certificate_alerts(device_id):
         severity_filter = request.args.get('severity')
         limit = int(request.args.get('limit', 10))
         
+        if not _own_device(get_db(), device_id):
+            return jsonify({'status': 'error', 'error': 'DEVICE_NOT_FOUND'}), 404
+        
         alerts = _get_device_alerts(device_id, severity_filter, limit)
         
         return jsonify({
@@ -472,7 +479,7 @@ def download_device_certificate(device_id):
             }), 400
         
         # Find device
-        device = db.devices.find_one({'device_id': device_id})
+        device = _own_device(db, device_id)
         if not device:
             return jsonify({
                 'status': 'error',
@@ -497,7 +504,7 @@ def download_device_certificate(device_id):
         # Log download
         audit_log(
             action=AuditAction.DEVICE_CERTIFICATE_DOWNLOAD,
-            user={'device_id': device_id, 'type': 'device'},
+            user=g.current_user,
             resource_type='certificate',
             resource_id=device_id,
             details={
@@ -538,6 +545,13 @@ def download_device_certificate(device_id):
         }), 500
 
 # Helper functions
+
+def _own_device(db, device_id):
+    """The device, when it is inside the caller's organization."""
+    scope = organisation_filter(g.current_user)
+    if scope is None:
+        return None
+    return db.devices.find_one({'device_id': device_id, **scope})
 
 def _device_needs_renewal(cert_status: Dict) -> bool:
     """Check if device needs certificate renewal"""
