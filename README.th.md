@@ -44,19 +44,21 @@ stack ประกอบด้วย 11 services ที่จัดการผ�
 
 > APISIX ทำงานในโหมด standalone YAML จึง **ไม่ต้องใช้ etcd**
 
-## มีอะไรใหม่ใน v1.3.9
+## มีอะไรใหม่ใน v1.4.0
 
-รุ่นแก้ไข ไม่มีการย้ายข้อมูล อัปเกรดจาก v1.3.8 ด้วยการ checkout `v1.3.9` แล้วรัน `make secrets` ตามด้วย `make build` (หรือ `make pull` ถ้าใช้อิมเมจสำเร็จรูป) และ `make up` ([คู่มืออัปเกรด](docs/en/upgrade.md))
+ไม่มีการย้ายข้อมูล อัปเกรดจาก v1.3.9 ให้ checkout `v1.4.0` **ก่อน** แล้วจึงรัน `make backup` (การสำรองข้อมูลของ v1.3.9 ใช้ไม่ได้) `make secrets` `make build` (หรือ `make pull` ถ้าใช้อิมเมจสำเร็จรูป) `make up` และขั้น init ([คู่มืออัปเกรด](docs/th/upgrade.md))
 
-- **ไคลเอนต์ที่เชื่อ CA จาก chain ที่เซิร์ฟเวอร์ส่งมาต่อได้แล้ว** nginx (443, 9444) และ APISIX (9443) ส่ง CA ตามหลังใบรับรองของเซิร์ฟเวอร์ ส่วนเครื่องที่ติดตั้งไว้แล้ว `make secrets` จะเติม CA ลงใน `server-cert.pem` ให้
-- **ติดตั้งบน Linux แบบไม่ใช้ root ได้ครบ** APISIX อ่านไฟล์ config ได้ผ่าน `chown` หรือ POSIX ACL และ preflight จะหยุดพร้อมบอกคำสั่งติดตั้งถ้าไม่มี `setfacl` ติดตั้งแพ็กเกจ `acl` ก่อน (`sudo apt-get install -y acl` บน Debian และ Ubuntu)
-- **อีเมล OTP และรีเซ็ตรหัสผ่านส่งได้แล้ว**
-- **admin เริ่มต้นจัดการผู้ใช้ในองค์กรได้** จากเมนู Actions ในหน้า `/users`
-- **Let's Encrypt (TLS Option B) ใช้ได้** เพราะ mount webroot ของ certbot เข้า nginx แล้ว
-- **`init-vault-pki.sh` บอกคำสั่งที่ถูกต้อง** (`docker compose up -d --force-recreate …`) เพื่อให้บริการใช้ AppRole ใหม่
-- **ไม่มีช่องโหว่ค้างใน dependency** ตาม npm audit และ pip-audit
+- **สั่งอุปกรณ์ได้** จากแท็บ **Command** ใหม่ในหน้าอุปกรณ์ หรือ `POST /api/v1/devices/<id>/commands/config` พร้อมรายการคำสั่งล่าสุดว่าใครสั่ง
+- **สำรองและกู้คืนข้อมูลใช้ได้แล้ว** ถ้าล้มจะแจ้งว่าล้ม ขั้นตอนกู้บนเครื่องใหม่เปลี่ยน ([สำรองและกู้คืน](docs/th/backup-restore.md))
+- **ชุดดาวน์โหลด Server-TLS มี `ca-root.pem`** คือ Root CA ใบเดียว สำหรับบอร์ดที่รับใบรับรองได้ใบเดียว
+- **นำเข้าอุปกรณ์จาก CSV ได้อีกครั้ง** และบอกว่าแถวไหนไม่ถูกสร้าง เพราะอะไร
+- **ข้อความเด้งของหน้าเว็บกลับมาแสดง**
+- **telemetry ที่ส่งมาโดยไม่มีเวลา ถูกเก็บเป็น UTC**
+- **เปิดเครื่องใหม่แล้ว telemetry ไม่หายไปราว 15 นาทีอีก**
+- **`make set-domain` ด้วยที่อยู่ IP** ออกใบรับรองที่เครื่องลูกข่ายรับ
+- **สิทธิ์อ่านบันทึกเข้มขึ้น** ตามองค์กรและบทบาท
 
-รายละเอียดทั้งหมดอยู่ใน [`CHANGELOG.md`](CHANGELOG.md#139---2026-12-17) และ[หน้ารุ่น v1.3.9](https://github.com/tesaiot/tesaiot-community-edition/releases/tag/v1.3.9)
+รายละเอียดทั้งหมดอยู่ใน [`CHANGELOG.md`](CHANGELOG.md#140---2026-12-19) และ[หน้ารุ่น v1.4.0](https://github.com/tesaiot/tesaiot-community-edition/releases/tag/v1.4.0)
 
 ## เริ่มต้นอย่างรวดเร็ว
 

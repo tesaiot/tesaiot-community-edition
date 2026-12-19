@@ -23,17 +23,20 @@ MAJOR.MINOR.PATCH
 make backup
 ```
 
+**อัปจาก 1.3.9:** การสำรองข้อมูลของรุ่นนั้นใช้ไม่ได้ ให้ checkout รุ่นใหม่ก่อน แล้วสำรองด้วยสคริปต์ใหม่
+ตามขั้นตอนข้างล่าง
+
 เก็บไฟล์ backup ไว้นอกเครื่องก่อนดำเนินการต่อ (ดู [backup-restore.md](backup-restore.md))
 
 ## ขั้นตอนอัปเกรดมาตรฐาน
 
 ```bash
-# 1. สำรองข้อมูล
-make backup
-
-# 2. ดึงโค้ดเวอร์ชันใหม่
+# 1. ดึงโค้ดเวอร์ชันใหม่
 git fetch --tags
 git checkout v<เวอร์ชันใหม่>
+
+# 2. สำรองข้อมูลด้วยสคริปต์ใหม่ ก่อน build ใดๆ
+make backup        # ถ้าไม่จบด้วย "Backup written" ให้หยุดก่อน
 
 # 3. ตรวจ CHANGELOG หา breaking change และตัวแปร .env ใหม่
 #    เทียบ .env ของคุณกับ .env.example
@@ -41,6 +44,7 @@ diff <(grep -oE '^[A-Z_]+=' .env | sort -u) \
      <(grep -oE '^[A-Z_]+=' .env.example | sort -u)
 
 # 4. build อิมเมจใหม่
+make secrets       # รหัสลับเดิมไม่เปลี่ยน สร้างไฟล์ config ใหม่
 make build
 
 # 5. นำขึ้นใช้งาน (compose จะ recreate เฉพาะ container ที่เปลี่ยน)
@@ -54,6 +58,16 @@ make init-apisix
 
 # 7. ตรวจสุขภาพ
 make health
+```
+
+**ถ้าเครื่องนี้เคยสั่ง `make set-domain`** หลังอัปเกรดเสร็จให้ทำตามหัวข้อ "หลัง `make set-domain`" ใน
+[mqtt-emqx.md](mqtt-emqx.md):
+
+```bash
+docker compose up -d --force-recreate vault-agent   # ออกใบรับรองของ broker ใหม่
+# เฉพาะเมื่อ domain เป็นที่อยู่ IP:
+make set-domain DOMAIN=<ที่อยู่เดิม>
+make init-pki
 ```
 
 ## การจัดการตัวแปร .env ใหม่
@@ -98,7 +112,12 @@ make up
 
 # 3. ถ้าข้อมูลเสียหาย ให้กู้คืนจาก backup ก่อนอัปเกรด
 make restore FILE=backups/tesaiot-community-edition-<timestamp>.tar.gz
+make restart
+make unseal
 ```
+
+สคริปต์กู้คืนของ 1.3.9 ใช้ไม่ได้ เมื่อกลับไป 1.3.9 ให้ดึงสคริปต์จากรุ่นใหม่ก่อนกู้คืน:
+`git checkout v1.4.0 -- scripts/restore.sh`
 
 ## ตรวจสอบหลังอัปเกรด
 

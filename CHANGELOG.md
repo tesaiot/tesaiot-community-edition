@@ -7,12 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-19
+
+Commands to a device, and fixes. There are no data migrations. To upgrade from
+1.3.9, check out `v1.4.0` first and then run `make backup`: the backup in 1.3.9
+does not work. Then run `make secrets`, `make build` (or `make pull` for the
+pre-built images), `make up` and the init steps. If `make set-domain` was ever
+run on this host, see "After `make set-domain`" in
+[docs/en/mqtt-emqx.md](docs/en/mqtt-emqx.md). See
+[docs/en/upgrade.md](docs/en/upgrade.md).
+
 ### Added
 
 - **`ca-root.pem` in the Server-TLS bundles.** The Root CA alone, for a
   development board or a TLS library that takes a single CA certificate.
   `ca-chain.pem` is still there, and the device page says which is which.
-
 - **Commands to a device.** `POST /api/v1/devices/<id>/commands/config`
   publishes a JSON object (at most 255 bytes) to the device's
   `commands/config` topic. It needs a signed-in user with the device-update
@@ -28,6 +37,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `8883`, `8884` and `8084` send the broker certificate and the intermediate CA,
   not the root, unlike `443`, `9443` and `9444`. The page shows how a client that
   pins a CA by fingerprint reads the intermediate's SHA-256 fingerprint.
+
+### Changed
+
+- **Reading logs is stricter**, by organization and by role.
 
 ### Fixed
 
@@ -79,6 +92,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   limit (429, retry after about 15 minutes) and no telemetry reached the API
   until the window ended. It now retries within one process and honours
   `Retry-After`.
+- **`make install` no longer stops with "container tesa-emqx is unhealthy".** EMQX
+  can need a minute or more to answer on a small or busy host, and its health
+  check now waits for it.
 
 ## [1.3.9] - 2026-12-17
 

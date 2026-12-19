@@ -25,6 +25,8 @@ format). The current version is in [`VERSION.txt`](../../VERSION.txt).
    ```bash
    make backup
    ```
+   **From 1.3.9:** its backup does not work. Check out the new version first and
+   back up with the new script, as in §2.
    Keep the archive off-host. For major upgrades, also snapshot the data volumes
    (see [backup-restore.md](backup-restore.md) §4).
 3. **Note your customisations** — any edits to files under `config/`,
@@ -37,12 +39,12 @@ format). The current version is in [`VERSION.txt`](../../VERSION.txt).
 ```bash
 cd tesaiot-community-edition
 
-# 1. Back up first
-make backup
-
-# 2. Get the new version
+# 1. Get the new version
 git fetch
 git checkout v<new-version>        # or: git pull on your release branch
+
+# 2. Back up with the new script, before anything is rebuilt
+make backup                        # stop if it does not end with "Backup written"
 
 # 3. Reconcile config changes
 #    Compare the new template against your live .env and merge any NEW keys.
@@ -50,6 +52,7 @@ diff .env.example .env || true
 #    Review changes to config/ and docker-compose.yml from the diff/changelog.
 
 # 4. Rebuild images and apply
+make secrets                       # keeps your secrets; renders the config again
 make build
 make up                            # recreates only changed containers
 
@@ -66,6 +69,18 @@ make health
 > `docker compose up -d` recreates only containers whose image or config
 > changed; untouched services keep running. Named volumes (databases, Vault) are
 > **preserved** across `make build` / `make up` / `make down`.
+
+---
+
+**If `make set-domain` was ever run on this host**, also follow "After
+`make set-domain`" in [mqtt-emqx.md](mqtt-emqx.md) once the upgrade is done:
+
+```bash
+docker compose up -d --force-recreate vault-agent   # issues the broker certificate again
+# only if the domain is an IP address:
+make set-domain DOMAIN=<the same address>
+make init-pki
+```
 
 ---
 
@@ -118,8 +133,13 @@ make build && make up
 # 3. If data needs reverting, restore the pre-upgrade backup
 make restore FILE=backups/tesaiot-community-edition-<pre-upgrade-timestamp>.tar.gz
 make restart
+make unseal
 make health
 ```
+
+The restore script in 1.3.9 does not work. After going back to 1.3.9, take the
+script from the newer release before restoring:
+`git checkout v1.4.0 -- scripts/restore.sh`.
 
 Downgrades are only safe back to a version compatible with your current
 on-disk data; when in doubt, restore the matching backup taken before the

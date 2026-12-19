@@ -20,19 +20,21 @@ HTTPS, and watch it live — all running on one Docker host.
 <!-- ![OpenSSF Best Practices](https://www.bestpractices.dev/projects/<id>/badge) -->
 <!-- ![CI](https://github.com/<org>/<repo>/actions/workflows/ci.yml/badge.svg) -->
 
-## What's new in v1.3.9
+## What's new in v1.4.0
 
-A fix release; there are no data migrations. To upgrade from v1.3.8, check out `v1.3.9`, run `make secrets`, then `make build` (or `make pull` for the pre-built images) and `make up` ([upgrade guide](docs/en/upgrade.md)).
+There are no data migrations. To upgrade from v1.3.9, check out `v1.4.0`, **then** run `make backup` (the backup in v1.3.9 does not work), `make secrets`, `make build` (or `make pull` for the pre-built images), `make up` and the init steps ([upgrade guide](docs/en/upgrade.md)).
 
-- **Clients that build trust from the presented chain now connect.** nginx (443, 9444) and APISIX (9443) send the bootstrap CA after the server certificate. `make secrets` adds the CA to an existing install's `server-cert.pem`.
-- **Non-root Linux installs work end to end.** APISIX gets access to its config files through `chown` or a POSIX ACL, and preflight stops with the install command when `setfacl` is missing. Install the `acl` package first (`sudo apt-get install -y acl` on Debian and Ubuntu).
-- **OTP and password-reset emails are sent.**
-- **The bootstrap admin can manage organization users** from the Actions menu on `/users`.
-- **Let's Encrypt (TLS Option B) works:** the certbot webroot is mounted into nginx.
-- **`init-vault-pki.sh` prints the right command** (`docker compose up -d --force-recreate …`) so services pick up the new AppRole.
-- **No open dependency advisories** in npm audit or pip-audit.
+- **Send a command to a device** from the new **Command** tab in Device Details, or `POST /api/v1/devices/<id>/commands/config`. The last commands are listed with who sent them.
+- **Backup and restore work again**, and a run that fails says so. The steps for a new machine changed ([backup and restore](docs/en/backup-restore.md)).
+- **`ca-root.pem` in the Server-TLS bundles:** the Root CA alone, for a board that takes one certificate.
+- **CSV import works again**, and says which rows were not created and why.
+- **The admin UI's pop-up messages appear again.**
+- **Telemetry sent without a timestamp is stored as UTC.**
+- **A host reboot no longer stops telemetry** for about fifteen minutes.
+- **`make set-domain` with an IP address** writes certificates that clients accept.
+- **Reading logs is stricter**, by organization and by role.
 
-Full details are in [`CHANGELOG.md`](CHANGELOG.md#139---2026-12-17) and on the [v1.3.9 release page](https://github.com/tesaiot/tesaiot-community-edition/releases/tag/v1.3.9). The previous release notes are on the [v1.3.8 release page](https://github.com/tesaiot/tesaiot-community-edition/releases/tag/v1.3.8).
+Full details are in [`CHANGELOG.md`](CHANGELOG.md#140---2026-12-19) and on the [v1.4.0 release page](https://github.com/tesaiot/tesaiot-community-edition/releases/tag/v1.4.0). The previous release notes are on the [v1.3.9 release page](https://github.com/tesaiot/tesaiot-community-edition/releases/tag/v1.3.9).
 
 ## Security hardening
 
