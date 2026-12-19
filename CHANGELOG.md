@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Devices can be imported from a CSV file again.** The upload form read the
+  API answer one level too deep, so every file, valid or not, ended in
+  "Failed to validate CSV" and the import button never appeared.
+- **The downloadable CSV template imports.** Its example Trust M UIDs were 56 hex
+  characters where 54 are required, so every row was rejected.
 - **`make set-domain` with an IPv4 address writes it as `IP:` in the certificates.**
   It was written as `DNS:`, which clients never match against an address, so
   connecting by IP failed verification on 443, 9443 and 9444. On 9443 APISIX now
