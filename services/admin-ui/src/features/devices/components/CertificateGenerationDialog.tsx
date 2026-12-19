@@ -785,6 +785,8 @@ export const CertificateGenerationDialog: React.FC<CertificateGenerationDialogPr
       setShowPublicKeyDialog(true);
       return;
     }
+    // Encrypted delivery happens only when the request asks for it
+    const willEncrypt = type === 'device-key' && Boolean(hasPublicKey) && policy?.one_time_encrypted_key_delivery === true;
     
     // Set download progress
     setDownloadProgress(prev => ({ ...prev, [type]: 0 }));
@@ -793,7 +795,7 @@ export const CertificateGenerationDialog: React.FC<CertificateGenerationDialogPr
       // Build URL; apply auto-encryption only when policy enables one-time delivery
       let downloadUrl = `/api/v1/certificates/devices/${deviceId}/certificate/download/${type}`;
       // For private key downloads: if policy requires one-time encrypted delivery and device has public key, auto-encrypt
-      if (type === 'device-key' && hasPublicKey && (policy?.one_time_encrypted_key_delivery === true)) {
+      if (willEncrypt) {
         downloadUrl += '?auto_encrypt=true';
       }
       
@@ -851,7 +853,6 @@ export const CertificateGenerationDialog: React.FC<CertificateGenerationDialogPr
       const makeFallbackName = (): string => {
         // timestamp format: YYYY-MM-DDTHH-MM-SS (no milliseconds)
         const timestamp = new Date().toISOString().replace(/:/g, '-').split('.')[0];
-        const deviceHasPublicKey = device.key_encryption_enabled && device.device_public_key;
 
         // Map UI types to canonical bundle/file names
         let baseName = '';
@@ -871,8 +872,8 @@ export const CertificateGenerationDialog: React.FC<CertificateGenerationDialogPr
           baseName = `${deviceId}-device-cert-${timestamp}`;
           ext = 'pem';
         } else if (type === 'device-key') {
-          baseName = `${deviceId}-device-key${deviceHasPublicKey ? '-encrypted' : ''}-${timestamp}`;
-          ext = deviceHasPublicKey ? 'json' : 'pem';
+          baseName = `${deviceId}-device-key${willEncrypt ? '-encrypted' : ''}-${timestamp}`;
+          ext = willEncrypt ? 'json' : 'pem';
         } else if (type === 'ca-chain') {
           baseName = `${deviceId}-ca-chain-${timestamp}`;
           ext = 'pem';
@@ -904,7 +905,7 @@ export const CertificateGenerationDialog: React.FC<CertificateGenerationDialogPr
 
       // Show success with file size and key inclusion/omission info
       const fileSize = (blob.size / 1024).toFixed(2);
-      const isEncrypted = type === 'device-key' && deviceHasPublicKey;
+      const isEncrypted = willEncrypt;
       const keyIncluded = type === 'device-key' || (['bundle','https-mtls-bundle','mqtt-quic-bundle'].includes(type) && willIncludePrivateKey());
       const policyNote = ['bundle','https-mtls-bundle','mqtt-quic-bundle'].includes(type)
         ? (keyIncluded ? 'Private key included per policy.' : 'Private key omitted per policy/CSR.')
