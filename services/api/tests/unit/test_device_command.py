@@ -425,3 +425,56 @@ class TestWhoMayReadTheAuditLog:
         for role in ('manager', 'org_user', 'service'):
             assert 'ip_address' not in metadata(role), role
             assert 'user_agent' not in metadata(role), role
+
+
+@pytest.fixture
+def analytics(app, modules, monkeypatch):
+    """GET /api/v1/dashboard/realtime/security-analytics over two violation rows."""
+    rows = [{'action': 'security.permission_violation', 'status': 'violation', 'user': {'email': 'x@one.test'}},
+            {'action': 'security.access_denied', 'status': 'violation', 'user': {'email': 'y@one.test'}}]
+    service = sys.modules[f'{ROOT}.services.audit_service']
+    monkeypatch.setattr(service, 'audit_service', types.SimpleNamespace(
+        get_audit_logs=lambda user, filters, limit: list(rows), collection=None), raising=False)
+    for name, attribute in (('realtime_analytics_service', 'realtime_analytics_service'),
+                            ('dashboard_modular_bridge', 'dashboard_bridge'),
+                            ('dashboard', 'DashboardStatsService'),
+                            ('security_health_service', 'security_health_service'),
+                            ('certificate_monitoring_service', 'certificate_monitoring_service')):
+        module = types.ModuleType(f'{ROOT}.services.{name}')
+        setattr(module, attribute, types.SimpleNamespace(get_security_metrics=lambda: {}))
+        monkeypatch.setitem(sys.modules, module.__name__, module)
+    package = sys.modules[f'{ROOT}.services']
+    monkeypatch.setattr(package, 'StatsService', object, raising=False)
+    monkeypatch.setattr(package, 'SecurityAnalyticsService', object, raising=False)
+    database = sys.modules[f'{ROOT}.core.database']
+    for attribute in ('get_db', 'get_redis', 'get_vault', 'get_postgres_conn'):
+        monkeypatch.setattr(database, attribute, lambda: object(), raising=False)
+    flask_app = flask.Flask('dashboard')
+    flask_app.register_blueprint(_load('controllers.dashboard', 'controllers', 'dashboard.py').dashboard_bp,
+                                 url_prefix='/api/v1/dashboard')
+    client = flask_app.test_client()
+
+    def read(role):
+        email = f'{role}@one.test'
+        monkeypatch.setitem(USERS, email, {'email': email, 'role': role, 'organization_id': 'org-1'})
+        answer = client.get('/api/v1/dashboard/realtime/security-analytics', headers={'Authorization': f'Bearer {email}'})
+        assert answer.status_code == 200
+        return answer.get_json()['data'] if 'data' in answer.get_json() else answer.get_json()
+
+    return read
+
+
+class TestSecurityAnalyticsViolationRows:
+
+    @pytest.mark.parametrize('role', ['admin', 'organization_admin', 'super_admin'])
+    def test_an_administrator_sees_the_rows(self, analytics, role):
+        assert len(analytics(role)['rbac_analytics']['violations']) == 2
+        assert len(analytics(role)['rbac_violations']) == 2
+
+    @pytest.mark.parametrize('role', ['manager', 'org_user', 'user', 'guest'])
+    def test_others_see_the_counts_without_the_rows(self, analytics, role):
+        rbac = analytics(role)['rbac_analytics']
+        assert rbac['violations'] == []
+        assert analytics(role)['rbac_violations'] == []
+        assert rbac['privilege_escalation_attempts'] == 1
+        assert rbac['unauthorized_api_calls'] == 1

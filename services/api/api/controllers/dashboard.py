@@ -21,6 +21,7 @@ from typing import Dict, List, Any, Optional, Tuple
 from flask import Blueprint, request, jsonify, g, Response
 
 from ..core.auth import require_auth
+from ..core.rbac import RBAC
 from ..core.database import get_db, get_redis, get_vault
 import math
 from ..services.realtime_analytics_service import realtime_analytics_service
@@ -1316,7 +1317,8 @@ def get_realtime_security_analytics() -> Tuple[Response, int]:
                         cross_org_attempts += 1
                 
                 security_analytics['rbac_analytics'] = {
-                    'violations': violations[:10],  # Most recent 10
+                    # the rows name people and what they tried: administrators only
+                    'violations': violations[:10] if RBAC.reads_whole_audit_log(auth_user) else [],
                     'privilege_escalation_attempts': privilege_escalation,
                     'unauthorized_api_calls': unauthorized_api,
                     'cross_org_access_attempts': cross_org_attempts,
