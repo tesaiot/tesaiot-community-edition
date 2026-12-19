@@ -224,7 +224,7 @@ def _get_dashboard_stats_legacy() -> Tuple[Response, int]:
 # Priority: HIGH
 @dashboard_bp.route('/analytics', methods=['GET'])
 @require_auth
-async def get_analytics():
+def get_analytics():
     """
     Get analytics dashboard data using modular bridge pattern.
     Platform admins get redirected to platform-specific analytics.
@@ -258,11 +258,12 @@ async def get_analytics():
             dashboard_bridge.initialize()
         
         # Use bridge pattern for safe modular transition
-        analytics_data = await dashboard_bridge.get_dashboard_analytics_with_parallel(
+        # the server is synchronous: Flask runs an async view only with its async extra
+        analytics_data = asyncio.run(dashboard_bridge.get_dashboard_analytics_with_parallel(
             organization_id=organization_id,
             time_range=time_range,
             user_context=user_context
-        )
+        ))
         
         logger.info("Analytics data requested")
         return jsonify(analytics_data), 200

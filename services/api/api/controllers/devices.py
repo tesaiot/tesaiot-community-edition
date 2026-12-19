@@ -2157,6 +2157,9 @@ def get_auto_registration_history():
             limit = 100
         org_id = g.current_user.get('organization_id', '')
         
+        if auto_device_registration_service is None:  # not part of this edition
+            return jsonify({'organization_id': org_id, 'history': [], 'total': 0, 'available': False}), 200
+        
         history = auto_device_registration_service.get_auto_registration_history(org_id, limit)
         
         return jsonify({
@@ -2641,6 +2644,9 @@ def get_provisioning_history():
                 limit = 100
         except (ValueError, TypeError):
             limit = 100
+        
+        if provisioning_service is None:  # not part of this edition
+            return jsonify({'history': [], 'total': 0, 'available': False}), 200
         
         history = provisioning_service.get_provisioning_history(g.current_user, limit)
         

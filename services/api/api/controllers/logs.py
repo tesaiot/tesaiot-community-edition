@@ -1206,17 +1206,21 @@ def get_log_storage_stats():
         conn = logging_service._get_connection()
         try:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
-                # Get storage statistics
-                cur.execute("SELECT * FROM log_storage_stats")
-                storage_stats = cur.fetchall()
-                
-                # Get storage alerts
-                cur.execute("SELECT * FROM get_log_storage_alerts()")
-                storage_alerts = cur.fetchall()
-                
-                # Get growth estimates
-                cur.execute("SELECT * FROM estimate_log_storage_growth()")
-                growth_estimates = cur.fetchall()
+                # these views and functions are not part of every schema
+                cur.execute("SELECT to_regclass('log_storage_stats') AS view, "
+                            "to_regproc('get_log_storage_alerts') AS alerts, "
+                            "to_regproc('estimate_log_storage_growth') AS growth")
+                present = cur.fetchone()
+
+                def rows_if(name, source):
+                    if not present[name]:
+                        return []
+                    cur.execute(f"SELECT * FROM {source}")
+                    return cur.fetchall()
+
+                storage_stats = rows_if('view', 'log_storage_stats')
+                storage_alerts = rows_if('alerts', 'get_log_storage_alerts()')
+                growth_estimates = rows_if('growth', 'estimate_log_storage_growth()')
                 
                 # Get total database size
                 cur.execute("SELECT pg_database_size(current_database()) as db_size")
@@ -1224,23 +1228,27 @@ def get_log_storage_stats():
                 
                 # Get job status for lifecycle policies
                 cur.execute("""
-                    SELECT 
-                        job_id,
-                        application_name,
-                        schedule_interval,
-                        max_runtime,
-                        last_run_status,
-                        last_run_started_at,
-                        next_scheduled_run
-                    FROM timescaledb_information.job_stats
-                    WHERE application_name IN (
-                        'Compression Policy',
-                        'Retention Policy', 
-                        'Refresh Continuous Aggregate Policy',
+                    SELECT
+                        j.job_id,
+                        j.proc_name,
+                        j.hypertable_name,
+                        j.config->>'drop_after' AS drop_after,
+                        j.schedule_interval,
+                        j.max_runtime,
+                        s.last_run_status,
+                        s.last_run_started_at,
+                        j.next_start AS next_scheduled_run
+                    FROM timescaledb_information.jobs j
+                    LEFT JOIN timescaledb_information.job_stats s ON s.job_id = j.job_id
+                    WHERE j.proc_name IN (
+                        'policy_compression',
+                        'policy_retention',
+                        'policy_refresh_continuous_aggregate',
                         'check_log_storage_and_alert'
                     )
                 """)
-                job_stats = cur.fetchall()
+                job_stats = [{key: str(value) if isinstance(value, timedelta) else value
+                              for key, value in dict(row).items()} for row in cur.fetchall()]
                 
                 # Convert to response format
                 response = {
@@ -1252,14 +1260,9 @@ def get_log_storage_stats():
                     'table_stats': [dict(row) for row in storage_stats],
                     'alerts': [dict(row) for row in storage_alerts],
                     'growth_projections': [dict(row) for row in growth_estimates],
-                    'lifecycle_jobs': [dict(row) for row in job_stats],
-                    'retention_policies': {
-                        'api_metrics': '30 days raw, 1 year aggregated',
-                        'system_logs': '90 days',
-                        'activity_logs': '180 days (6 months)',
-                        'security_logs': '365 days (1 year)',
-                        'container_metrics': '7 days'
-                    }
+                    'lifecycle_jobs': job_stats,
+                    'retention_policies': {job['hypertable_name']: job['drop_after']
+                                           for job in job_stats if job['proc_name'] == 'policy_retention'}
                 }
                 
                 return jsonify(response), 200
@@ -1416,6 +1419,7 @@ def _get_suggested_actions(log: Dict) -> List[Dict[str, str]]:
 
 @logs_bp.route('/metrics/system', methods=['GET'])
 @require_auth
+@require_role(['admin', 'super_admin'])
 def get_system_metrics():
     """
     Get real-time system metrics from containers and services.
@@ -1425,7 +1429,6 @@ def get_system_metrics():
         500: Server error
     """
     try:
-        import docker
         import redis
         from pymongo import MongoClient
         
@@ -1442,6 +1445,7 @@ def get_system_metrics():
         
         # Get Docker container metrics
         try:
+            import docker
             client = docker.from_env()
             # Get all containers that start with "tesa-"
             all_containers = client.containers.list(all=True)
@@ -1504,6 +1508,8 @@ def get_system_metrics():
                 except Exception as e:
                     logger.warning(f"Error getting stats for container {container.name}: {e}")
                     
+        except ImportError:
+            pass  # the API is not given the Docker socket: no container list
         except Exception as e:
             logger.error(f"Error connecting to Docker: {e}")
         
@@ -2004,9 +2010,10 @@ def get_realtime_activity_logs():
         severity_filter = [s.strip().lower() for s in request.args.get('severity', '').split(',') if s.strip()] if request.args.get('severity') else []
         category_filter = [c.strip().lower() for c in request.args.get('category', '').split(',') if c.strip()] if request.args.get('category') else []
         
-        # ACL enforcement
-        user_role = g.current_user.get('role')
-        user_org_id = g.current_user.get('organization_id')
+        # the same reach as GET /activity
+        scope = organisation_filter(g.current_user)
+        if scope is None:
+            return jsonify({'error': 'Insufficient permissions'}), 403
         
         # Get recent activity logs (last hour for real-time)
         conn = logging_service._get_connection()
@@ -2016,20 +2023,20 @@ def get_realtime_activity_logs():
                 base_params = []
                 where_clauses = ["time >= NOW() - INTERVAL '1 hour'"]
 
-                if user_role == 'organization_admin' and user_org_id:
+                if scope:
                     where_clauses.append("organization_id = %s")
-                    base_params.append(user_org_id)
+                    base_params.append(scope['organization_id'])
 
                 if severity_filter:
                     status_filters = set()
                     for severity in severity_filter:
                         status_filters.update(SEVERITY_STATUS_MAP.get(severity, []))
                     if status_filters:
-                        where_clauses.append("LOWER(status) = ANY(%s)")
+                        where_clauses.append("LOWER(result) = ANY(%s)")
                         base_params.append([status.lower() for status in status_filters])
 
                 if category_filter:
-                    where_clauses.append("LOWER(COALESCE(NULLIF(resource_type, ''), resource, 'system')) = ANY(%s)")
+                    where_clauses.append("LOWER(COALESCE(NULLIF(resource_type, ''), 'system')) = ANY(%s)")
                     base_params.append(category_filter)
 
                 where_sql = " AND ".join(where_clauses)
@@ -2051,21 +2058,20 @@ def get_realtime_activity_logs():
                 stats_query = f"""
                     SELECT 
                         COUNT(*) as total,
-                        COUNT(*) FILTER (WHERE LOWER(status) = ANY(%s)) as failures,
-                        COUNT(*) FILTER (WHERE LOWER(status) = ANY(%s)) as warnings,
+                        COUNT(*) FILTER (WHERE LOWER(result) = ANY(%s)) as failures,
+                        COUNT(*) FILTER (WHERE LOWER(result) = ANY(%s)) as warnings,
                         COUNT(*) FILTER (WHERE time >= NOW() - INTERVAL '5 minutes') as recent
                     FROM activity_logs
                     WHERE {where_sql}
                 """
-                stats_params = list(base_params)
-                stats_params.append(ERROR_STATUS_VALUES)
-                stats_params.append(WARNING_STATUS_VALUES)
+                # the two counts come before WHERE in the query
+                stats_params = [ERROR_STATUS_VALUES, WARNING_STATUS_VALUES, *base_params]
                 cur.execute(stats_query, stats_params)
                 stats_row = cur.fetchone()
 
                 category_query = f"""
                     SELECT 
-                        LOWER(COALESCE(NULLIF(resource_type, ''), resource, 'system')) as category,
+                        LOWER(COALESCE(NULLIF(resource_type, ''), 'system')) as category,
                         COUNT(*) as count
                     FROM activity_logs
                     WHERE {where_sql}
@@ -2088,7 +2094,7 @@ def get_realtime_activity_logs():
                     else:
                         details = {}
 
-                    status_value = (activity.get('status') or '').lower()
+                    status_value = (activity.get('result') or '').lower()
                     if status_value in ERROR_STATUS_VALUES:
                         severity = 'error'
                     elif status_value in WARNING_STATUS_VALUES:
@@ -2101,17 +2107,19 @@ def get_realtime_activity_logs():
                         'timestamp': activity['time'].isoformat() if hasattr(activity['time'], 'isoformat') else activity['time'],
                         'user': {
                             'id': activity.get('user_id', 'unknown'),
-                            'name': activity.get('user_email') or 'Unknown User',
+                            'name': activity.get('user_email') or activity.get('user_id') or 'Unknown User',
                             'email': activity.get('user_email', 'unknown@example.com'),
                             'role': 'user'
                         },
                         'action': activity.get('action', 'unknown'),
-                        'category': activity.get('resource_type') or activity.get('resource') or 'system',
+                        'category': activity.get('resource_type') or 'system',
                         'severity': severity,
-                        'status': activity.get('status', 'unknown'),
+                        'status': activity.get('result') or 'unknown',
                         'details': details
                     }
                     logs.append(log_entry)
+
+                hide_origin(g.current_user, logs)
 
                 stats_row = stats_row or {'total': 0, 'failures': 0, 'warnings': 0, 'recent': 0}
                 total = stats_row.get('total', 0) or 0

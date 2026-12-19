@@ -296,25 +296,9 @@ class DashboardModularBridge:
         return asyncio.run(self._get_legacy_dashboard_stats(organization_id, user_context))
     
     async def _get_legacy_dashboard_analytics(self, organization_id: str, time_range: str, user_context: Optional[Dict[str, Any]]) -> Dict[str, Any]:
-        """Call legacy dashboard analytics implementation"""
-        # Import here to avoid circular imports
-        from ..controllers.dashboard import get_analytics
-        
-        # Set up Flask g context for legacy function
-        if user_context:
-            g.current_user = user_context
-            g.organization_id = organization_id
-        
-        try:
-            # Call legacy implementation
-            response, status = get_analytics()
-            if status == 200:
-                return response.get_json()
-            else:
-                raise Exception(f"Legacy analytics failed with status {status}")
-        except Exception as e:
-            logger.error(f"Legacy dashboard analytics failed: {e}")
-            raise
+        """There is no analytics implementation behind this: say so, without inventing figures"""
+        # the route calls this bridge, so calling the route from here would never end
+        return {'success': True, 'available': False, 'data': {}}
     
     def _get_legacy_dashboard_analytics_sync(self, organization_id: str, time_range: str, user_context: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         """Synchronous wrapper for legacy dashboard analytics"""

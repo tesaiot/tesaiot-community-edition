@@ -278,7 +278,8 @@ class AuditMiddleware:
         """Initialize the audit middleware with Flask app"""
         app.before_request(self.before_request)
         app.after_request(self.after_request)
-        app.teardown_appcontext(self.teardown)
+        # runs while the request still exists, so the handler may describe it
+        app.teardown_request(self.teardown)
     
     def before_request(self):
         """Log before request processing"""
