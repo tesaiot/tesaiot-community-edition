@@ -110,7 +110,6 @@ export function CreateApiKeyDialog({
     name: '',
     description: '',
     scopes: ['devices:read', 'telemetry:read', 'organizations:read'], // Read-only by default
-    rate_limit: 100, // Reduced default rate limit for third-party
     expires_in_days: 90, // Shorter default expiry for security
     ip_whitelist: [] as string[], // Optional IP whitelist
   });
@@ -248,7 +247,6 @@ export function CreateApiKeyDialog({
       name: '',
       description: '',
       scopes: ['devices:read', 'telemetry:read', 'organizations:read'], // Read-only by default
-      rate_limit: 100, // Reduced default rate limit for third-party
       expires_in_days: 90, // Shorter default expiry for security
       ip_whitelist: [], // Reset IP whitelist
     });
@@ -321,26 +319,7 @@ export function CreateApiKeyDialog({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="rate_limit">Rate Limit (req/min)</Label>
-                  <Select
-                    value={formData.rate_limit.toString()}
-                    onValueChange={(value) => setFormData({ ...formData, rate_limit: parseInt(value) })}
-                  >
-                    <SelectTrigger id="rate_limit">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="100">100 req/min</SelectItem>
-                      <SelectItem value="500">500 req/min</SelectItem>
-                      <SelectItem value="1000">1,000 req/min</SelectItem>
-                      <SelectItem value="5000">5,000 req/min</SelectItem>
-                      <SelectItem value="10000">10,000 req/min</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
+              <div className="grid gap-4">
                 <div className="space-y-2">
                   <Label htmlFor="expires">Expires In</Label>
                   <Select

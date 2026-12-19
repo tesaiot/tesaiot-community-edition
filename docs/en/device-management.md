@@ -103,7 +103,7 @@ listener (`:8884`).
 
 The key is presented as `X-API-Key` to APISIX, which applies a route-level
 rate limit (shared, not per-device in standalone mode) and forwards to the API,
-where the key is validated and per-key limits are enforced. See
+where the key is validated. There is no per-key rate limit. See
 [api-gateway-apisix.md](api-gateway-apisix.md).
 
 ### 3.4 QR / zero-touch provisioning

@@ -53,7 +53,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Plus, Key, RefreshCw, Shield, Activity, Zap, Radio, Gauge, Lock, Clock, Wifi, ChevronRight, BookOpen } from 'lucide-react';
+import { Plus, Key, RefreshCw, Shield, Activity, Zap, Radio, Lock, Clock, Wifi, ChevronRight, BookOpen } from 'lucide-react';
 import { authFetch } from '@/utils/auth-fetch';
 import { toast } from 'sonner';
 import { ApiKeyTable } from './components/ApiKeyTable';
@@ -404,7 +404,6 @@ export function ApiKeyManagement() {
           badgeVariant="emerald"
           icon={<Zap className="h-6 w-6" />}
           features={[
-            { icon: <Gauge className="h-4 w-4" />, text: 'Dynamic rate limiting' },
             { icon: <Lock className="h-4 w-4" />, text: 'Scoped permissions' },
             { icon: <Shield className="h-4 w-4" />, text: 'Enterprise-grade security' },
           ]}
