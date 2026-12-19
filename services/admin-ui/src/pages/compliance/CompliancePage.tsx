@@ -11,8 +11,8 @@ import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { useLicenseContext } from '@/providers/license-provider';
 
-// Authoritative posture figures, kept in step with the header
-// ETSIComplianceBadge. The Community Edition ships the server-side technical
+// Posture figures written by hand, not measured. The Community Edition ships
+// the server-side technical
 // controls — about the Level 1-2 baseline — and is honest about the gaps.
 const ETSI_TOTAL = 13;
 const ISO_TOTAL = 8;
