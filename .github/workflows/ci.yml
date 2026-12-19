@@ -138,6 +138,33 @@ jobs:
           TZ: UTC
         run: python -m pytest
 
+  # The unit-tests job above installs almost nothing, so every test that needs
+  # Flask skips there. This job installs what the API image installs, on the
+  # image's Python, so those tests run. A skip here is a failure: a test that
+  # guards who may do what must not switch itself off.
+  api-tests:
+    name: API tests (Flask)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install the API requirements
+        run: |
+          python -m pip install --upgrade pip pytest
+          python -m pip install -r services/api/requirements.txt
+      - name: Run the tests, none skipped
+        shell: bash
+        env:
+          TZ: Asia/Bangkok
+        run: |
+          python -m pytest -rs | tee pytest.log
+          if grep -qE '^SKIPPED|[0-9]+ skipped' pytest.log; then
+            echo "::error::a test was skipped where every requirement is installed"
+            exit 1
+          fi
+
   admin-ui:
     name: Build admin UI
     runs-on: ubuntu-latest
