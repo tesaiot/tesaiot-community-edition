@@ -170,7 +170,10 @@ curl --cert device-cert.pem --key device-key.pem --cacert ca-bundle.pem \
 ## 7. Sending a command to a device
 
 A device that listens for commands subscribes to
-`device/<id>/commands/config`. Publish to it through the API:
+`device/<id>/commands/config`. Send one from the device's page
+in the Admin UI (**Device Details → Command**, shown to users who may update
+devices): it answers **Sent**, **Not sent** with the reason, or **Unconfirmed**,
+which match `202`, `502`/`503` and `504` below. Or publish through the API:
 
 ```bash
 TOKEN=<access_token of a user who may update devices>

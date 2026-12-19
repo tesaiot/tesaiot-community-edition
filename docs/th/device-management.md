@@ -78,7 +78,7 @@ TimescaleDB/MongoDB
 
 ## การส่งคำสั่งไปยังอุปกรณ์
 
-อุปกรณ์ที่รอรับคำสั่งจะ subscribe topic `device/<id>/commands/config` ส่งคำสั่งผ่าน API:
+อุปกรณ์ที่รอรับคำสั่งจะ subscribe topic `device/<id>/commands/config` ส่งได้จากหน้าอุปกรณ์ใน Admin UI (**Device Details → Command** เห็นเฉพาะผู้ใช้ที่มีสิทธิ์แก้ไขอุปกรณ์) หน้าเว็บตอบว่า **Sent** (ส่งแล้ว), **Not sent** (ไม่ได้ส่ง พร้อมเหตุผล) หรือ **Unconfirmed** (ไม่ยืนยัน) ซึ่งตรงกับ `202`, `502`/`503` และ `504` ด้านล่าง หรือส่งผ่าน API:
 
 ```bash
 TOKEN=<access_token ของผู้ใช้ที่มีสิทธิ์แก้ไขอุปกรณ์>

@@ -35,6 +35,7 @@ import { toast } from 'sonner';
 // Device Logs Improvement Feature (v2026.01) - Enhanced debugging components
 import { CSRWorkflowWidget } from '../CSRWorkflowWidget';
 import { RealtimeDebugConsole } from '../RealtimeDebugConsole';
+import { DeviceCommandPanel, useCanSendCommands } from '../DeviceCommandPanel';
 
 interface DeviceDetailsDialogProps {
   device: Device | null;
@@ -63,6 +64,7 @@ export function DeviceDetailsDialog({
 }: DeviceDetailsDialogProps) {
   // Internal state with optional external control
   const [internalTab, setInternalTab] = useState('overview');
+  const canSendCommands = useCanSendCommands();
   const activeTab = activeTabProp ?? internalTab;
   const setActiveTab = (tab: string) => {
     setInternalTab(tab);
@@ -1030,6 +1032,7 @@ export function DeviceDetailsDialog({
           <TabsList className="inline-flex h-10 items-center justify-start rounded-md bg-muted p-1 text-muted-foreground w-full overflow-x-auto">
             <TabsTrigger value="overview">Overview</TabsTrigger>
             <TabsTrigger value="telemetry">Telemetry</TabsTrigger>
+            {canSendCommands && <TabsTrigger value="command">Command</TabsTrigger>}
             <TabsTrigger value="dataschema">Data Schema</TabsTrigger>
             <TabsTrigger value="security">Security</TabsTrigger>
             <TabsTrigger value="credentials">Credentials</TabsTrigger>
@@ -1248,6 +1251,15 @@ export function DeviceDetailsDialog({
             />
           </TabsContent>
           
+          {canSendCommands && (
+            <TabsContent value="command" className="space-y-4">
+              <DeviceCommandPanel
+                key={deviceToUse.device_id || deviceToUse.id}
+                deviceId={deviceToUse.device_id || deviceToUse.id}
+              />
+            </TabsContent>
+          )}
+
           <TabsContent value="dataschema" className="space-y-4">
             <div className="space-y-6">
               <Card>
