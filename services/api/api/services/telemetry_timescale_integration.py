@@ -232,7 +232,14 @@ class TelemetryTimescaleIntegration:
                     ))
 
                     # ✅ DUAL STORAGE: Also write to device_telemetry (metric_name/metric_value format) for BDH AI
-                    self._store_metrics_format(cursor, device_id, timestamp, data, metadata, organization_id)
+                    # a metric the table refuses must not undo the row above
+                    cursor.execute("SAVEPOINT metrics")
+                    try:
+                        self._store_metrics_format(cursor, device_id, timestamp, data, metadata, organization_id)
+                        cursor.execute("RELEASE SAVEPOINT metrics")
+                    except Exception as e:
+                        logger.warning(f"Failed to store metrics format: {e}")
+                        cursor.execute("ROLLBACK TO SAVEPOINT metrics")
 
                     if not self._schema_ready:
                         # Also update device metadata table (created on demand; a
@@ -318,6 +325,10 @@ class TelemetryTimescaleIntegration:
                 
         except Exception as e:
             logger.error(f"Error storing telemetry in TimescaleDB: {e}")
+            try:
+                conn.rollback()  # the connection is shared: end the failed transaction
+            except Exception:
+                pass  # no connection to roll back
             return False
     
     def _flatten_data(self, data: Dict[str, Any]) -> Dict[str, Any]:
@@ -459,10 +470,8 @@ class TelemetryTimescaleIntegration:
 
             logger.debug(f"✅ Stored {len(metrics_to_insert)} metrics in device_telemetry for device {device_id}")
 
-        except Exception as e:
-            logger.warning(f"Failed to store metrics format: {e}")
-            # Don't fail the main telemetry storage if metrics storage fails
-            pass
+        except Exception:
+            raise  # the caller rolls back to its savepoint
     
     def create_table_for_device(self, device_id: str) -> Optional[str]:
         """
