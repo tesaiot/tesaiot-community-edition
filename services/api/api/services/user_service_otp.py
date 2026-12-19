@@ -70,6 +70,8 @@ def create_user_with_otp(data, current_user):
         email = data.get('email', '').lower().strip()
         name = data.get('name', '').strip()
         role = RBAC.canonicalize_role(data.get('role', 'user'))
+        if not RBAC.may_assign(current_user, role):
+            return None, 'That role is above your own or is not one this platform knows'
         
         # Handle both organization_id and organizationId (from frontend)
         organization_id = data.get('organization_id') or data.get('organizationId')

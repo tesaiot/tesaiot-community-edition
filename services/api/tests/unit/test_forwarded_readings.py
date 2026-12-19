@@ -115,6 +115,10 @@ class TestPhoneProxy:
     def test_a_user_in_no_organisation(self, api, client):
         assert self.send(api, client, user='nobody@none.test').status_code == 401
 
+    def test_not_a_user_who_may_only_view(self, api, client):
+        assert self.send(api, client, user='viewer@one.test').status_code == 403
+        assert api.db.telemetry.inserted == []
+
 
 class TestBridgeRoute:
 

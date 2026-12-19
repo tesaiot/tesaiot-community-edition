@@ -18,7 +18,9 @@ from bson import ObjectId
 
 from .rbac import RBAC, Permission
 
-VIEW_ONLY = ('user', 'org_user', 'guest')
+# every other role, and one nobody knows, changes nothing but its own account
+WRITERS = ('platform_admin', 'super_admin', 'service', 'organization_admin', 'org_admin', 'admin',
+           'manager', 'org_user', 'device')
 READS = ('GET', 'HEAD', 'OPTIONS')
 
 # what anyone may do to their own account, and reads that are sent as a POST
@@ -30,7 +32,8 @@ OPEN_TO_ALL = frozenset({
 OPEN_PREFIXES = ('otp_auth.',)
 # routes that already answer only within the caller's organization, in their own
 # way: the log readers show another organization's device as one with no logs,
-# and the phone proxy ties the reading to the caller's own API key and devices
+# and the phone proxy ties the reading to the caller's own API key and devices.
+# What an account may change is still checked for them.
 CHECKS_ITSELF = frozenset({
     'device_logs.get_enhanced_device_logs', 'device_logs.get_device_error_logs', 'logs.get_device_logs',
     'device_auth.mobile_proxy_telemetry',
@@ -136,11 +139,9 @@ def _reaches_path(db, path, own):
 
 def refusal(db, user, method, endpoint, path=None, query=None, body=None):
     """(status, answer) when the request must not go on, else None."""
-    if endpoint in CHECKS_ITSELF:
-        return None
     role = user.get('role') or 'user'
     path = path or {}
-    if not crosses_organizations(user):
+    if not crosses_organizations(user) and endpoint not in CHECKS_ITSELF:
         own = user.get('organization_id') or user.get('organization')
         refused = _reaches_path(db, path, own)
         if refused:
@@ -151,7 +152,7 @@ def refusal(db, user, method, endpoint, path=None, query=None, body=None):
                 return NOT_FOUND
         if any(_other_organization(db, value, own) for value in organizations):
             return NO_SUCH
-    if role in VIEW_ONLY and method not in READS and endpoint not in OPEN_TO_ALL \
+    if role not in WRITERS and method not in READS and endpoint not in OPEN_TO_ALL \
             and not str(endpoint).startswith(OPEN_PREFIXES):
         return FORBIDDEN
     if endpoint in CERTIFICATE_FILES:

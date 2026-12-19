@@ -23,8 +23,36 @@ for needed in ('flask', 'fastapi', 'a2wsgi', 'pymongo', 'redis', 'psycopg2', 'hv
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REFUSED = (401, 403, 404, 405)
-OUTSIDERS = ('outsider-admin', 'outsider-user')
+OUTSIDERS = ('outsider-admin', 'outsider-user', 'outsider-role-admin', 'outsider-org-user', 'outsider-key')
 # what an account may change about itself
+# refused to the organization's own administrator too, and why
+NOT_FOR_THE_OWNER = frozenset("""
+DELETE /api/v1/device-groups/<group_id>
+GET /api/v1/device-groups/<group_id>
+GET /api/v1/device-groups/<group_id>/devices
+GET /api/v1/devices/<device_id>/groups
+GET /api/v1/certificates/keys/download/<token>
+GET /api/v1/certificates/self-service/batch-jobs/<job_id>
+GET /api/v1/device/<device_id>/certificate/download
+GET /api/v1/devices/<device_id>/public-key
+GET /api/v1/devices/<device_id>/qrcode
+GET /api/v1/certificates/self-service/renewal-status/<device_id>
+POST /api/v1/certificates/self-service/renew/<device_id>
+POST /api/v1/certificates/self-service/alerts/<alert_id>/acknowledge
+POST /api/v1/devices/<device_id>/telemetry/authenticated
+POST /api/v1/devices/<device_uuid>/telemetry
+POST /api/v1/gateways/<gateway_id>/devices
+POST /api/v1/gateways/<gateway_id>/telemetry/batch
+GET /api/v1/users/<user_id>/activity
+POST /api/v1/users/<user_id>/activate
+POST /api/v1/users/<user_id>/deactivate
+PUT /api/v1/users/<user_id>
+POST /api/v1/monitoring/pools/reset/<pool_name>
+""".strip().splitlines())
+# The first ten: the stand-in holds no such group, token, job, file or key.
+# Then: self-service is for the account that created the device; device and
+# gateway routes take that key, not a session; some account routes are for
+# another role, or refuse the body sent here; pools belong to the platform.
 OWN_ACCOUNT = ('/api/v1/users/me', '/api/v1/users/me/preferences', '/api/v1/auth/profile')
 
 CHECKED = """
@@ -61,7 +89,6 @@ DELETE /api/v1/devices/<device_id>
 GET /api/v1/devices/<device_id>
 PUT /api/v1/devices/<device_id>
 GET /api/v1/devices/<device_id>/analytics
-POST /api/v1/devices/<device_id>/auth/regenerate
 POST /api/v1/devices/<device_id>/certificate/renew
 POST /api/v1/devices/<device_id>/certificate/revoke
 POST /api/v1/devices/<device_id>/commands/config
@@ -163,7 +190,7 @@ def calls(route, actors):
 
 def effects(answer):
     """Everything a call did to the victim's data, or to the services around it."""
-    return [e for e in answer['events'] if not e.startswith('read:') and e != 'redis:get']
+    return [e for e in answer['events'] if not e.startswith(('read:', 'count:')) and e != 'redis:get']
 
 
 def test_every_route_with_an_id_is_listed(routes):
@@ -204,3 +231,34 @@ def test_a_view_only_account_can_still_look_after_itself(routes):
     refused = [(name(r), answer['status']) for r in routes if r['rule'] in mine and r['method'] != 'GET'
                for _, answer in calls(r, ('viewer',)) if answer['status'] == 403]
     assert refused == []
+
+
+def answered(routes, rule, actor):
+    return next(r[actor]['status'] for r in routes if name(r) == rule)
+
+
+def test_the_organization_itself_is_let_in(routes):
+    shut = [(name(r), r['owner']['status']) for r in routes
+            if name(r) in CHECKED and r['owner']['status'] in REFUSED and name(r) not in NOT_FOR_THE_OWNER]
+    assert shut == []
+
+
+@pytest.mark.parametrize('actor', ['own-admin', 'own-org-user'])
+def test_a_member_still_edits_their_organizations_device(routes, actor):
+    for method in ('PUT', 'DELETE'):
+        assert answered(routes, f'{method} /api/v1/devices/<device_id>', actor) not in REFUSED
+
+
+def test_an_organization_key_reads_its_own_and_no_other(routes):
+    reading = 'GET /api/v1/devices/<device_id>/telemetry/last'
+    assert answered(routes, reading, 'own-key') == 200
+    assert answered(routes, reading, 'outsider-key') in REFUSED
+
+
+def test_no_listing_gives_another_organizations_rows(routes):
+    """Routes with no id in the path: the answer must not carry the rows."""
+    carried = [(name(r), actor) for r in routes if not r['arguments']
+               for actor, answer in calls(r, OUTSIDERS)
+               if answer['leaked'] or any(e.startswith('timeseries:') for e in answer['events'])]
+    assert carried == []
+

@@ -344,6 +344,21 @@ class RBAC:
 
         return alias_map.get(user_role, user_role)
 
+    # how far an account reaches when it gives roles to others; the last three
+    # are offered by the console and hold no permissions
+    ROLE_LEVELS = {'platform_admin': 3, 'super_admin': 3, 'service': 3,
+                   'organization_admin': 2, 'org_admin': 2, 'admin': 2, 'manager': 1,
+                   'org_user': 0, 'user': 0, 'device': 0, 'guest': 0,
+                   'viewer': 0, 'operator': 0, 'product_industrial_designer': 0}
+
+    @staticmethod
+    def may_assign(actor: dict, role) -> bool:
+        """Whether this account may give, or manage a holder of, this role: a
+        known one that is not above its own."""
+        levels = RBAC.ROLE_LEVELS
+        return (isinstance(role, str) and role in levels
+                and levels[role] <= levels.get((actor or {}).get('role'), 0))
+
     @staticmethod
     def has_permission(user_role: str, permission: Permission) -> bool:
         """
