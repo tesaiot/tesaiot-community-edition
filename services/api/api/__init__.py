@@ -43,6 +43,7 @@ from .controllers.otp_auth import otp_auth_bp
 from .controllers.users import users_bp
 from .controllers.organizations_bp import organizations_bp
 from .controllers.devices import devices_bp
+from .controllers.device_commands import device_commands_bp
 from .controllers.device_auth import device_auth_bp
 from .controllers.device_api_key import device_api_key_bp
 from .controllers.device_credentials import device_credentials_bp
@@ -306,6 +307,7 @@ def create_app(config_name='production'):
     # Device & identity management
     # ------------------------------------------------------------------
     app.register_blueprint(devices_bp, url_prefix='/api/v1/devices')
+    app.register_blueprint(device_commands_bp)
     app.register_blueprint(device_auth_bp, url_prefix='/api/v1')
     app.register_blueprint(device_api_key_bp)
     app.register_blueprint(device_credentials_bp)

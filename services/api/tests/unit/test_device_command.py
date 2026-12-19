@@ -1,0 +1,333 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright TESAIoT Platform contributors
+
+"""POST /api/v1/devices/<id>/commands/config: who may send a command, what may
+be sent, and what the answer and the audit record say about it.
+
+The real login and permission decorators and the real paho client are used; the
+database and the audit store are stand-ins, and the broker is a small one on
+localhost that can be told how to misbehave. Flask, PyJWT, jsonschema, paho and
+pymongo are needed; where they are not installed the module is skipped.
+"""
+
+import importlib.util
+import os
+import socket
+import sys
+import threading
+import types
+
+import pytest
+
+flask = pytest.importorskip('flask')
+bson = pytest.importorskip('bson')
+pytest.importorskip('jwt')
+pytest.importorskip('jsonschema')
+pytest.importorskip('paho.mqtt.client')
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_API_DIR = os.path.abspath(os.path.join(_HERE, '..', '..', 'api'))
+ROOT = 'ce_api_command'
+URL = '/api/v1/devices/{}/commands/config'
+ORG_KEY = 'tesaiot_org_abc12345_' + 'a' * 32
+
+USERS = {
+    'operator@one.test': {'email': 'operator@one.test', 'role': 'organization_admin', 'organization_id': 'org-1'},
+    'viewer@one.test': {'email': 'viewer@one.test', 'role': 'user', 'organization_id': 'org-1'},
+    'nobody@none.test': {'email': 'nobody@none.test', 'role': 'organization_admin'},
+}
+DEVICES = [
+    {'device_id': 'pump-1', 'organization_id': 'org-1', 'name': 'Pump'},
+    {'device_id': 'theirs-1', 'organization_id': 'org-2', 'name': 'Not ours'},
+    {'device_id': 'orphan-1', 'name': 'In no organization'},
+]
+
+
+class _Users:
+    def find_one(self, query, *_):
+        user = USERS.get(query.get('email'))
+        return dict(user, _id='u-' + user['email']) if user else None
+
+
+class _Devices:
+    def find_one(self, query, *_):
+        # like MongoDB, a query for None also matches a document without the field
+        return next((d for d in DEVICES if all(d.get(k) == v for k, v in query.items())), None)
+
+
+class _Db:
+    users = _Users()
+    devices = _Devices()
+
+
+class _Broker:
+    """MQTT 3.1.1, one connection at a time. `behaviour`:
+
+    ok            accepts the connection and acknowledges the message
+    refuses       answers CONNECT with "not authorized"
+    mute          never answers CONNECT
+    no_ack        accepts, takes the message and never acknowledges it
+    hangs_up      accepts, takes the message and closes the connection
+    """
+
+    def __init__(self):
+        self.behaviour = 'ok'
+        self.published = []
+        self._server = socket.socket()
+        self._server.bind(('127.0.0.1', 0))
+        self._server.listen(8)
+        self.port = self._server.getsockname()[1]
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def close(self):
+        try:
+            self._server.shutdown(socket.SHUT_RDWR)  # wakes accept(); close() alone leaves the port open
+        except OSError:
+            pass
+        self._server.close()
+
+    def _accept(self):
+        while True:
+            try:
+                connection, _ = self._server.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._serve, args=(connection,), daemon=True).start()
+
+    def _serve(self, connection):
+        stream = connection.makefile('rb')
+        try:
+            while True:
+                head = stream.read(1)
+                if not head:
+                    return
+                length, shift = 0, 0
+                while True:
+                    byte = stream.read(1)[0]
+                    length |= (byte & 0x7F) << shift
+                    shift += 7
+                    if not byte & 0x80:
+                        break
+                body = stream.read(length)
+                kind = head[0] >> 4
+                if kind == 1 and self.behaviour != 'mute':
+                    connection.sendall(b'\x20\x02\x00' + (b'\x05' if self.behaviour == 'refuses' else b'\x00'))
+                elif kind == 3:
+                    end = 2 + int.from_bytes(body[:2], 'big')
+                    self.published.append((body[2:end].decode(), body[end + 2:], (head[0] >> 1) & 3, bool(head[0] & 1)))
+                    if self.behaviour == 'hangs_up':
+                        connection.shutdown(socket.SHUT_RDWR)
+                        return
+                    if self.behaviour == 'ok':
+                        connection.sendall(b'\x40\x02' + body[end:end + 2])
+                elif kind == 14:
+                    return
+        except (OSError, IndexError):
+            return
+        finally:
+            stream.close()
+            connection.close()
+
+
+class _Audit:
+    """Stands for audit_log: keeps what it was given; `failing` statuses are not stored."""
+
+    def __init__(self):
+        self.records = []
+        self.failing = set()
+
+    def __call__(self, action, user, resource_type, resource_id=None, details=None, status='success', **_):
+        if status in self.failing:
+            return False
+        self.records.append({'action': action, 'email': user['email'], 'type': resource_type, 'id': resource_id,
+                             'details': details, 'status': status})
+        return True
+
+    @property
+    def statuses(self):
+        return [r['status'] for r in self.records]
+
+
+def _package(name, path=None):
+    module = types.ModuleType(name)
+    if path is not None:
+        module.__path__ = [path]
+    sys.modules[name] = module
+    return module
+
+
+def _load(name, *parts):
+    spec = importlib.util.spec_from_file_location(f'{ROOT}.{name}', os.path.join(_API_DIR, *parts))
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture(scope='module')
+def modules():
+    audit = _Audit()
+    _package(ROOT, _API_DIR)
+    for sub in ('core', 'services', 'utils', 'controllers'):
+        _package(f'{ROOT}.{sub}', os.path.join(_API_DIR, sub))
+
+    database = _package(f'{ROOT}.core.database')
+    database.get_db = lambda: _Db()
+    database.get_redis = lambda: None
+
+    audit_service = _package(f'{ROOT}.services.audit_service')
+    audit_service.AuditAction = types.SimpleNamespace(DEVICE_COMMAND='device.command')
+    audit_service.audit_log = audit
+
+    _load('core.rbac', 'core', 'rbac.py')
+    auth = _load('core.auth', 'core', 'auth.py')
+    _load('utils.validation', 'utils', 'validation.py')
+    command = _load('controllers.device_commands', 'controllers', 'device_commands.py')
+    return types.SimpleNamespace(auth=auth, command=command, audit=audit)
+
+
+@pytest.fixture()
+def app(modules, monkeypatch):
+    # the token is the e-mail address: signing and expiry are tested elsewhere
+    monkeypatch.setattr(modules.auth, 'verify_token',
+                        lambda token: ({'email': token}, None) if token in USERS else (None, 'Invalid token'))
+    broker = _Broker()
+    monkeypatch.setenv('TESA_MQTT_BROKER_HOST', '127.0.0.1')
+    monkeypatch.setenv('TESA_MQTT_BROKER_PORT', str(broker.port))
+    monkeypatch.setenv('MQTT_PASSWORD', 'not-a-real-password')
+    monkeypatch.setattr(modules.command, 'BROKER_TIMEOUT', 0.5, raising=False)
+    modules.audit.records.clear()
+    modules.audit.failing = set()
+    flask_app = flask.Flask('command')
+    flask_app.register_blueprint(modules.command.device_commands_bp)
+    yield types.SimpleNamespace(client=flask_app.test_client(), audit=modules.audit, broker=broker)
+    broker.close()
+
+
+def send(app, device='pump-1', user='operator@one.test', headers=None, **body):
+    if headers is None:
+        headers = {'Authorization': f'Bearer {user}'} if user else {}
+    if not body:
+        body = {'json': {'run': 1}}
+    return app.client.post(URL.format(device), headers=headers, **body)
+
+
+def nothing_happened(app):
+    return app.broker.published == [] and app.audit.records == []
+
+
+class TestWhoMaySend:
+
+    def test_without_a_login(self, app):
+        assert send(app, user=None).status_code == 401
+        assert nothing_happened(app)
+
+    def test_a_read_only_organisation_key_cannot_send(self, app):
+        for headers in ({'X-API-KEY': ORG_KEY}, {'Authorization': f'Bearer {ORG_KEY}'}):
+            assert send(app, headers=headers).status_code == 401
+        assert app.client.post(URL.format('pump-1') + f'?api_key={ORG_KEY}', json={'run': 1}).status_code == 401
+        assert nothing_happened(app)
+
+    def test_a_user_who_may_only_view(self, app):
+        assert send(app, user='viewer@one.test').status_code == 403
+        assert nothing_happened(app)
+
+    def test_a_device_of_another_organisation_looks_like_no_device(self, app):
+        theirs = send(app, device='theirs-1')
+        missing = send(app, device='nothing-1')
+        assert theirs.status_code == missing.status_code == 404
+        assert theirs.get_json() == missing.get_json()
+        assert nothing_happened(app)
+
+    def test_a_user_in_no_organisation_reaches_no_device(self, app):
+        for device in ('orphan-1', 'pump-1'):
+            r = send(app, device=device, user='nobody@none.test')
+            assert r.status_code == 404
+        assert nothing_happened(app)
+
+
+class TestWhatMayBeSent:
+
+    @pytest.mark.parametrize('raw', ['[1, 2]', '"run"', '7', 'null', 'not json', '{"v": NaN}', '{"v": "\\ud800"}'])
+    def test_only_a_json_object(self, app, raw):
+        r = send(app, data=raw, headers={'Authorization': 'Bearer operator@one.test', 'Content-Type': 'application/json'})
+        assert r.status_code == 400
+        assert nothing_happened(app)
+
+    def test_255_bytes_go_and_256_do_not(self, app):
+        # {"k":"..."} is 8 bytes around the value; a Thai letter is 3 bytes
+        assert send(app, json={'k': 'x' * 247}).status_code == 202
+        assert len(app.broker.published[-1][1]) == 255
+        for value in ('x' * 248, 'ก' * 83):
+            assert send(app, json={'k': value}).status_code == 413
+        assert len(app.broker.published) == 1
+
+    def test_the_published_message(self, app):
+        r = send(app, json={'crah': 26, 'note': 'ร้อน'})
+        assert r.status_code == 202
+        assert app.broker.published == [('device/pump-1/commands/config', '{"crah":26,"note":"ร้อน"}'.encode(), 1, False)]
+        assert r.get_json()['status'] == 'sent'
+
+
+class TestTheRecord:
+
+    def test_who_and_what_is_recorded_before_and_after(self, app):
+        assert send(app, json={'run': 0}).status_code == 202
+        assert app.audit.statuses == ['requested', 'success']
+        first, second = app.audit.records
+        assert first['details'] == second['details']
+        assert first['details']['command_id']
+        assert (first['action'], first['email'], first['type'], first['id']) == ('device.command', 'operator@one.test', 'device', 'pump-1')
+        assert first['details']['command'] == '{"run":0}'
+        assert first['details']['device_name'] == 'Pump'
+
+    @pytest.mark.parametrize('raw', ['{"v":99999999999999999999}', '{"a\\u0000b":1}'])
+    def test_whatever_can_be_sent_can_be_stored(self, app, raw):
+        r = send(app, data=raw, headers={'Authorization': 'Bearer operator@one.test'})
+        assert r.status_code == 202
+        for record in app.audit.records:
+            bson.encode(record['details'])  # raises for what MongoDB cannot hold
+        assert app.audit.records[0]['details']['command'].encode() == app.broker.published[0][1]
+
+    def test_nothing_is_sent_that_cannot_be_recorded(self, app):
+        app.audit.failing = {'requested'}
+        r = send(app)
+        assert r.status_code == 503
+        assert r.get_json()['code'] == 'AUDIT_UNAVAILABLE'
+        assert nothing_happened(app)
+
+    def test_a_result_that_cannot_be_recorded_does_not_change_the_answer(self, app):
+        app.audit.failing = {'success'}
+        assert send(app).status_code == 202
+        assert app.audit.statuses == ['requested']
+
+
+class TestTheAnswer:
+
+    def assert_not_sent(self, app, r):
+        assert r.status_code == 502, r.get_data(as_text=True)
+        assert r.get_json()['code'] == 'COMMAND_NOT_SENT'
+        assert app.broker.published == []
+        assert app.audit.statuses == ['requested', 'failure']
+
+    def test_no_broker(self, app):
+        app.broker.close()
+        self.assert_not_sent(app, send(app))
+
+    @pytest.mark.parametrize('behaviour', ['refuses', 'mute'])
+    def test_a_broker_that_does_not_take_the_connection(self, app, behaviour):
+        app.broker.behaviour = behaviour
+        self.assert_not_sent(app, send(app))
+
+    def test_without_a_broker_password(self, app, monkeypatch):
+        monkeypatch.delenv('MQTT_PASSWORD')
+        self.assert_not_sent(app, send(app))
+
+    @pytest.mark.parametrize('behaviour', ['no_ack', 'hangs_up'])
+    def test_a_message_handed_over_but_not_acknowledged(self, app, behaviour):
+        app.broker.behaviour = behaviour
+        r = send(app)
+        assert r.status_code == 504, r.get_data(as_text=True)
+        assert r.get_json()['code'] == 'COMMAND_UNCONFIRMED'
+        assert len(app.broker.published) == 1
+        assert app.audit.statuses == ['requested', 'unconfirmed']

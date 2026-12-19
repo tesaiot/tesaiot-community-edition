@@ -164,3 +164,38 @@ curl --cert device-cert.pem --key device-key.pem --cacert ca-bundle.pem \
 - `GET /api/v1/devices/<id>/health`, `/status`, `/logs`, `/telemetry/last`.
 - Certificate monitoring: `GET /api/v1/certificates/expiring`,
   `/renewal-candidates`, `/device/<id>/status`.
+
+---
+
+## 7. Sending a command to a device
+
+A device that listens for commands subscribes to
+`device/<id>/commands/config`. Publish to it through the API:
+
+```bash
+TOKEN=<access_token of a user who may update devices>
+curl -k -X POST https://localhost/api/v1/devices/sensor-01/commands/config \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"led":1}'
+```
+
+- The body is a JSON object; what the fields mean is up to the device.
+- At most **255 bytes** once written compactly: the released PSoC Edge firmware
+  and TESAIoT Scene's bridge cannot take more.
+- Only signed-in users with the *device update* permission, and only for devices
+  of their own organization. API keys cannot send commands.
+
+| Answer | Meaning |
+|--------|---------|
+| `202` | Sent: the broker accepted the message (QoS 1). |
+| `502 COMMAND_NOT_SENT` | Not sent: the broker could not be reached or refused the connection. |
+| `504 COMMAND_UNCONFIRMED` | The message was handed to the broker and no acknowledgement came. It may or may not arrive: check the device's telemetry before sending it again. |
+| `503 AUDIT_UNAVAILABLE` | Not sent: the audit log could not be written. |
+
+- Sent is not the same as done: the message is not retained, so a device that is
+  offline never gets it, and the device sends no reply on this route. Check its
+  telemetry to see what it did.
+- Every command is in the audit log with who sent it, when and what:
+  `GET /api/v1/logs/audit?action=device.command`. It has two records with the
+  same `command_id`: `requested`, written before anything is published, then
+  `success`, `failure` or `unconfirmed`.

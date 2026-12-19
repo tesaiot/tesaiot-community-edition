@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Commands to a device.** `POST /api/v1/devices/<id>/commands/config`
+  publishes a JSON object (at most 255 bytes) to the device's
+  `commands/config` topic. It needs a signed-in user with the device-update
+  permission in the device's organization. It says "sent" only when the broker
+  acknowledged the message, and "unconfirmed" when it may or may not have been
+  sent. Who sent what is in the audit log (`action=device.command`), written
+  before anything is published.
 - **`docs/{en,th}/mqtt-emqx.md` say which CA the MQTT TLS listeners send.**
   `8883`, `8884` and `8084` send the broker certificate and the intermediate CA,
   not the root, unlike `443`, `9443` and `9444`. The page shows how a client that

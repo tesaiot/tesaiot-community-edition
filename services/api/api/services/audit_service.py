@@ -58,6 +58,7 @@ class AuditAction(Enum):
     DEVICE_CREATE = "device.create"
     DEVICE_UPDATE = "device.update"
     DEVICE_DELETE = "device.delete"
+    DEVICE_COMMAND = "device.command"
     DEVICE_VIEW = "device.view"
     DEVICE_LIST = "device.list"
     DEVICE_AUTO_REGISTER = "device.auto_register"

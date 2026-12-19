@@ -76,6 +76,31 @@ TimescaleDB/MongoDB
 หน้า Device Details ของแต่ละอุปกรณ์ฝังแดชบอร์ด telemetry ที่ดึงข้อมูลอนุกรมเวลาจาก TimescaleDB
 มาแสดงเป็นกราฟ ดู [telemetry-dashboard.md](telemetry-dashboard.md)
 
+## การส่งคำสั่งไปยังอุปกรณ์
+
+อุปกรณ์ที่รอรับคำสั่งจะ subscribe topic `device/<id>/commands/config` ส่งคำสั่งผ่าน API:
+
+```bash
+TOKEN=<access_token ของผู้ใช้ที่มีสิทธิ์แก้ไขอุปกรณ์>
+curl -k -X POST https://localhost/api/v1/devices/sensor-01/commands/config \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"led":1}'
+```
+
+- เนื้อหาต้องเป็น JSON object ความหมายของแต่ละช่องขึ้นกับอุปกรณ์
+- ยาวได้ไม่เกิน **255 ไบต์** เมื่อเขียนแบบกระชับ เพราะเฟิร์มแวร์ PSoC Edge ที่ปล่อยแล้วและ bridge ของ TESAIoT Scene รับได้เท่านี้
+- สั่งได้เฉพาะผู้ใช้ที่เข้าสู่ระบบและมีสิทธิ์แก้ไขอุปกรณ์ และเฉพาะอุปกรณ์ในองค์กรตัวเอง คีย์ API สั่งไม่ได้
+
+| คำตอบ | ความหมาย |
+|-------|----------|
+| `202` | ส่งแล้ว: broker รับข้อความแล้ว (QoS 1) |
+| `502 COMMAND_NOT_SENT` | ไม่ได้ส่ง: ต่อ broker ไม่ได้ หรือ broker ปฏิเสธการเชื่อมต่อ |
+| `504 COMMAND_UNCONFIRMED` | ส่งข้อความให้ broker แล้วแต่ไม่ได้รับคำยืนยัน อาจถึงหรือไม่ถึง ให้ดู telemetry ของอุปกรณ์ก่อนส่งซ้ำ |
+| `503 AUDIT_UNAVAILABLE` | ไม่ได้ส่ง: เขียน audit log ไม่สำเร็จ |
+
+- ส่งแล้วไม่ได้แปลว่าอุปกรณ์ทำตามแล้ว ข้อความไม่ถูก retain อุปกรณ์ที่ออฟไลน์จะไม่ได้รับ และช่องทางนี้ไม่มีคำตอบกลับจากอุปกรณ์ ให้ดูผลจาก telemetry
+- ทุกคำสั่งมีบันทึกใน audit log ว่าใครส่ง เมื่อไร และส่งอะไร: `GET /api/v1/logs/audit?action=device.command` คำสั่งหนึ่งมีสองรายการที่ `command_id` เดียวกัน คือ `requested` ซึ่งเขียนก่อนส่ง ตามด้วย `success`, `failure` หรือ `unconfirmed`
+
 ## ที่เก็บข้อมูล
 
 - metadata อุปกรณ์ + ใบรับรอง: MongoDB (`tesa_iot`)
