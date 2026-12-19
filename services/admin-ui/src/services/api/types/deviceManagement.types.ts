@@ -115,28 +115,6 @@ export interface RegenerateApiKeyRequest {
 }
 
 /**
- * Response for device API key info (metadata only, no plaintext key)
- */
-export interface DeviceApiKeyInfo {
-  key_id: string;
-  device_id: string;
-  key_prefix: string;
-  created_at: string;
-  expires_at: string;
-  last_used: string | null;
-  usage_count: number;
-  permissions: string[];
-}
-
-/**
- * Response wrapper for device API key info
- */
-export interface GetDeviceApiKeyInfoResponse {
-  device_id: string;
-  api_key_info: DeviceApiKeyInfo;
-}
-
-/**
  * Options for downloading Server-TLS bundle
  */
 export interface DownloadServerTlsBundleOptions {

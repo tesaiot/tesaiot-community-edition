@@ -663,19 +663,6 @@ class TesaApiService {
     return this.deviceManagement.regenerateDeviceApiKey(deviceId, data);
   }
 
-  async getDeviceApiKeyInfo(deviceId: string): Promise<{
-    key_id: string;
-    device_id: string;
-    key_prefix: string;
-    created_at: string;
-    expires_at: string;
-    last_used: string | null;
-    usage_count: number;
-    permissions: string[];
-  } | null> {
-    return this.deviceManagement.getDeviceApiKeyInfo(deviceId);
-  }
-
   async downloadServerTlsBundle(
     deviceId: string,
     options?: { include_password?: boolean; include_api_key?: boolean; flavor?: 'mqtt' | 'https' },
