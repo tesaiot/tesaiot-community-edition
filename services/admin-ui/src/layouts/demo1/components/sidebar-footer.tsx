@@ -35,7 +35,7 @@ export function SidebarFooter() {
 
       try {
         const org = await organizationService.getOrganization(user.organization_id);
-        if (org) {
+        if (org?.storage_available) {
           setUsage({
             storage: org.storage_bytes || org.usage?.storage || 0,
             storageLimit: org.limits?.storage || -1,
@@ -96,26 +96,8 @@ export function SidebarFooter() {
     );
   }
 
-  if (!usage) {
-    // Show appropriate message for Super Admin or when org not found
-    const isSuperAdmin = user?.role === 'super_admin';
-    return (
-      <div className="px-4 py-3 border-t border-gray-200 dark:border-gray-700">
-        <div className="flex items-center justify-between mb-2">
-          <div className="flex items-center gap-2">
-            <Cloud className="h-4 w-4 text-gray-400" />
-            <span className="text-xs font-medium text-gray-700 dark:text-gray-300">Storage</span>
-          </div>
-        </div>
-        <div className="w-full h-1.5 bg-gray-200 dark:bg-gray-600 rounded-full overflow-hidden mb-1.5">
-          <div className="h-full w-[5%] bg-blue-500 rounded-full" />
-        </div>
-        <div className="text-[10px] text-gray-500 dark:text-gray-400">
-          {isSuperAdmin ? 'Platform-wide (see Organizations)' : 'Not available'}
-        </div>
-      </div>
-    );
-  }
+  // nothing measured here: show no figure rather than a made-up one
+  if (!usage) return null;
 
   const percentage = getPercentage(usage.storage, usage.storageLimit);
   const barColor = getBarColor(percentage);

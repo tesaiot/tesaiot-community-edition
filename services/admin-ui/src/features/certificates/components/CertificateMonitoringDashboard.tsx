@@ -593,9 +593,9 @@ export function CertificateMonitoringDashboard({
       if (cert.status === 'server_tls') acc.serverTls += 1;
       return acc;
     },
-    { totalDevices: certificates.length, withCertificates: certificates.filter(c => c.status !== 'no_cert').length, active: 0, expiring: 0, expired: 0, noCert: 0, serverTls: 0, mtlsDevices: 0 }
+    { totalDevices: certificates.length, withCertificates: certificates.filter(c => c.status !== 'no_cert' && c.status !== 'server_tls').length, active: 0, expiring: 0, expired: 0, noCert: 0, serverTls: 0, mtlsDevices: 0 }
   );
-  stats.mtlsDevices = Math.max(0, stats.withCertificates - stats.serverTls);
+  stats.mtlsDevices = stats.withCertificates;
 
   // Persist and restore advanced filters (Certificates tab)
   useEffect(() => {
