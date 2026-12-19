@@ -1523,7 +1523,7 @@ def renew_device_certificate(device_id):
 
 @devices_bp.route('/<device_id>/certificate/revoke', methods=['POST'])
 @require_auth
-@require_permission(Permission.CERTIFICATE_CREATE)
+@require_permission(Permission.CERTIFICATE_REVOKE)
 @validate_request_size(max_size=1024*512)  # 512KB limit
 def revoke_certificate(device_id):
     """

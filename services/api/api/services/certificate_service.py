@@ -1717,7 +1717,7 @@ def download_certificate_file(device_id, file_type, user, skip_audit=False, auto
         
         # Return certificate files based on type (with policy gates)
         try:
-            pol = (db.org_policies.find_one({'organization_id': organization_id}) or {}).get('certificate', {}) if (db and organization_id) else {}
+            pol = (db.org_policies.find_one({'organization_id': organization_id}) or {}).get('certificate', {}) if (db is not None and organization_id) else {}
         except Exception:
             pol = {}
         require_csr_pol = pol.get('require_csr', os.environ.get('REQUIRE_CSR', 'true').lower() in ('1','true','yes'))
@@ -2522,7 +2522,15 @@ Need help? https://tesaiot.github.io/developer-hub
 
                 # Private key, policy-aware
                 if stored_key and retain_key_at_rest_pol:
-                    zip_file.writestr(f"{device_id}-private-key.pem", stored_key)
+                    from .public_key import device_sealer, private_key_delivery, usable_public_key
+                    try:
+                        key_body, key_file, sealed = private_key_delivery(
+                            device, stored_key, usable_public_key(device) is not None, pol, device_sealer(device))
+                    except LookupError as e:
+                        return ({'error': 'PUBLIC_KEY_REQUIRED', 'message': str(e)}, 400)
+                    except ValueError as e:
+                        return ({'error': 'ENCRYPTION_FAILED', 'message': str(e)}, 400)
+                    zip_file.writestr(key_file if sealed else f"{device_id}-private-key.pem", key_body)
                 else:
                     notice = (
                         "Private key not included due to policy or CSR workflow.\n"
@@ -2591,7 +2599,15 @@ Need help? https://tesaiot.github.io/developer-hub
 
                 # Private key policy
                 if stored_key and retain_key_at_rest_pol:
-                    zip_file.writestr(f"{device_id}-private-key.pem", stored_key)
+                    from .public_key import device_sealer, private_key_delivery, usable_public_key
+                    try:
+                        key_body, key_file, sealed = private_key_delivery(
+                            device, stored_key, usable_public_key(device) is not None, pol, device_sealer(device))
+                    except LookupError as e:
+                        return ({'error': 'PUBLIC_KEY_REQUIRED', 'message': str(e)}, 400)
+                    except ValueError as e:
+                        return ({'error': 'ENCRYPTION_FAILED', 'message': str(e)}, 400)
+                    zip_file.writestr(key_file if sealed else f"{device_id}-private-key.pem", key_body)
                 else:
                     zip_file.writestr("PRIVATE_KEY_README.txt",
                         "Private key not included due to policy or CSR workflow.\n"
@@ -3200,6 +3216,19 @@ def export_audit_trail(user):
 # Dependencies: pymongo, audit_service
 # Estimated Size: 200 lines
 # Priority: MEDIUM
+def _device_in_reach(db, ref, user):
+    """The device ``ref`` names, when it is one the user may manage."""
+    any_of = [{'device_id': ref}, {'certificate_serial': ref}]
+    if ObjectId.is_valid(ref):
+        any_of.append({'_id': ObjectId(ref)})
+    query = {'$or': any_of}
+    if user.get('role') != 'super_admin':
+        if not user.get('organization_id'):
+            return None
+        query['organization_id'] = user.get('organization_id')
+    return db.devices.find_one(query)
+
+
 def perform_bulk_operation(operation, certificate_ids, user):
     """Perform bulk operations on certificates."""
     try:
@@ -3214,80 +3243,48 @@ def perform_bulk_operation(operation, certificate_ids, user):
         
         for cert_id in certificate_ids:
             try:
+                device = _device_in_reach(db, cert_id, user)
+                if device is None:
+                    results['failed'] += 1
+                    results['details'].append({'id': cert_id, 'status': 'failed', 'error': 'Device not found'})
+                    continue
+
                 if operation == 'renew':
                     # Implement renewal logic
-                    device = db.devices.find_one({'_id': ObjectId(cert_id)})
-                    if device:
-                        # Log renewal request with complete schema
-                        _prov, _issued_by = _detect_provisioning_method(device)
-                        db.certificate_renewal_history.insert_one({
-                            'organization_id': device.get('organization_id'),
-                            'device_id': device.get('device_id'),
-                            'device_name': device.get('name'),
-                            'action': 'renewal_initiated',
-                            'method': 'csr',
-                            'provisioning_method': _prov,
-                            'renewal_date': datetime.now(),
-                            'timestamp': datetime.now(),
-                            'initiated_at': datetime.now(),
-                            'initiated_by': user.get('email'),
-                            'trigger': 'bulk_operation',
-                            'old_serial': device.get('certificate_serial'),
-                            'algorithm': _normalize_algorithm(device.get('certificate_algorithm')),
-                            'validity_days': 365,
-                            'issued_by': _issued_by,
-                            'status': 'pending'
-                        })
-                        results['successful'] += 1
-                        results['details'].append({
-                            'id': cert_id,
-                            'status': 'renewal_initiated'
-                        })
-                    else:
-                        results['failed'] += 1
-                        results['details'].append({
-                            'id': cert_id,
-                            'status': 'failed',
-                            'error': 'Device not found'
-                        })
+                    # Log renewal request with complete schema
+                    _prov, _issued_by = _detect_provisioning_method(device)
+                    db.certificate_renewal_history.insert_one({
+                        'organization_id': device.get('organization_id'),
+                        'device_id': device.get('device_id'),
+                        'device_name': device.get('name'),
+                        'action': 'renewal_initiated',
+                        'method': 'csr',
+                        'provisioning_method': _prov,
+                        'renewal_date': datetime.now(),
+                        'timestamp': datetime.now(),
+                        'initiated_at': datetime.now(),
+                        'initiated_by': user.get('email'),
+                        'trigger': 'bulk_operation',
+                        'old_serial': device.get('certificate_serial'),
+                        'algorithm': _normalize_algorithm(device.get('certificate_algorithm')),
+                        'validity_days': 365,
+                        'issued_by': _issued_by,
+                        'status': 'pending'
+                    })
+                    results['successful'] += 1
+                    results['details'].append({
+                        'id': cert_id,
+                        'status': 'renewal_initiated'
+                    })
                         
                 elif operation == 'revoke':
-                    # Implement revocation logic
-                    device = db.devices.find_one({'_id': ObjectId(cert_id)})
-                    if device:
-                        db.devices.update_one(
-                            {'_id': device['_id']},
-                            {'$set': {
-                                'certificate_status': 'revoked',
-                                'certificate_revoked_at': datetime.now(),
-                                'certificate_revoked_by': user.get('email')
-                            }}
-                        )
-                        
-                        # Log revocation
-                        db.certificate_revocation_log.insert_one({
-                            'organization_id': device.get('organization_id'),
-                            'device_id': device.get('device_id'),
-                            'device_name': device.get('name'),
-                            'serial_number': device.get('certificate_serial', 'Unknown'),
-                            'revoked_at': datetime.now(),
-                            'revoked_by': user.get('email'),
-                            'reason': 'Bulk revocation',
-                            'details': 'Revoked via bulk operation'
-                        })
-                        
+                    from .device_service import revoke_device_certificate
+                    if revoke_device_certificate(str(device['_id']), 'Bulk revocation', user):
                         results['successful'] += 1
-                        results['details'].append({
-                            'id': cert_id,
-                            'status': 'revoked'
-                        })
+                        results['details'].append({'id': cert_id, 'status': 'revoked'})
                     else:
                         results['failed'] += 1
-                        results['details'].append({
-                            'id': cert_id,
-                            'status': 'failed',
-                            'error': 'Device not found'
-                        })
+                        results['details'].append({'id': cert_id, 'status': 'failed', 'error': 'Device not found'})
                         
                 elif operation == 'export':
                     # Export operation would be handled differently
