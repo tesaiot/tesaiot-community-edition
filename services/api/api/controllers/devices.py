@@ -2757,19 +2757,15 @@ def register_device_public_key(device_id):
                     'message': 'Expiration date must be in ISO format'
                 }), 400
         
-        # Call service function to register public key
-        from ..services.certificate_service import register_device_public_key as register_key_service
-        
-        result = register_key_service(
-            device_id=device_id,
-            public_key_pem=public_key_pem,
-            algorithm=algorithm,
-            key_usage=key_usage,
-            expires_at=expires_at,
-            metadata=metadata,
-            user=g.current_user
-        )
-        
+        from ..services.device_service import register_device_public_key as register_key_service
+
+        result = register_key_service(device_id, public_key_pem, g.current_user)
+        if not result.get('success'):
+            return jsonify({
+                'error': 'REGISTRATION_REJECTED',
+                'message': result.get('error', 'Failed to register public key')
+            }), 400
+
         return jsonify(result), 200
         
     except Exception as e:
