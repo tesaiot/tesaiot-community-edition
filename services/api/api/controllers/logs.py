@@ -21,6 +21,7 @@ import json
 from typing import Dict, List
 
 from ..core.auth import require_auth, require_role
+from ..core.rbac import RBAC, Permission
 from ..services.logging_service import logging_service, LogType, LogLevel
 from psycopg2.extras import RealDictCursor
 from psycopg2 import sql as pg_sql
@@ -673,6 +674,28 @@ def export_logs():
         logger.error(f"Error exporting logs: {e}")
         return jsonify({'error': 'Failed to export logs'}), 500
 
+def _audit_scope(user, filters):
+    """
+    The filters this user may read with, or None when they may not read.
+
+    Administrators read everything of their organization. Someone who may update
+    devices reads the commands sent to devices, which the device page lists, and
+    nothing else. Nobody else reads the log.
+    """
+    if RBAC.is_platform_admin(user):
+        return filters
+    if not user.get('organization_id'):
+        return None
+    if RBAC.reads_whole_audit_log(user):
+        return filters
+    role = RBAC.canonicalize_role(user.get('role'))
+    asks_for_commands = (filters.get('action') == 'device.command'
+                         and filters.get('resource.type', 'device') == 'device')
+    if asks_for_commands and RBAC.has_permission(role, Permission.DEVICE_UPDATE):
+        return {**filters, 'resource.type': 'device'}
+    return None
+
+
 @logs_bp.route('/audit', methods=['GET'])
 @require_auth
 def get_audit_logs():
@@ -737,12 +760,22 @@ def get_audit_logs():
         limit = min(int(request.args.get('limit', 100)), 1000)
         offset = int(request.args.get('offset', 0))
         
+        filters = _audit_scope(g.current_user, filters)
+        if filters is None:
+            return jsonify({'error': 'Insufficient permissions'}), 403
+        
         # Get audit logs
         logs = audit_service.get_audit_logs(
             user=g.current_user,
             filters=filters,
             limit=limit
         )
+        
+        # where somebody else connected from is for administrators only
+        if not RBAC.reads_whole_audit_log(g.current_user):
+            for row in logs:
+                for key in ('ip_address', 'user_agent'):
+                    (row.get('metadata') or {}).pop(key, None)
         
         return jsonify({
             'audit_logs': logs,

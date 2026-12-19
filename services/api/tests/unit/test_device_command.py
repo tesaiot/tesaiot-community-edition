@@ -355,3 +355,73 @@ def test_the_audit_log_can_be_read_for_one_device(app, modules, monkeypatch):
 
     assert r.status_code == 200, r.get_data(as_text=True)
     assert asked == [{'action': 'device.command', 'resource.id': 'pump-1'}]
+
+
+@pytest.fixture()
+def audit_api(app, modules, monkeypatch):
+    """GET /api/v1/logs/audit with a store that records what it was asked for."""
+    asked = []
+    service = sys.modules[f'{ROOT}.services.audit_service']
+    monkeypatch.setattr(service, 'audit_service', types.SimpleNamespace(
+        get_audit_logs=lambda user, filters, limit: asked.append(dict(filters)) or [
+            {'action': 'device.command', 'metadata': {'ip_address': '10.0.0.7', 'user_agent': 'browser', 'session_id': ''}}
+        ]), raising=False)
+    logging_service = types.ModuleType(f'{ROOT}.services.logging_service')
+    logging_service.logging_service = logging_service.LogType = logging_service.LogLevel = object()
+    extras = types.ModuleType('psycopg2.extras')
+    extras.RealDictCursor = object
+    psycopg2 = types.ModuleType('psycopg2')
+    psycopg2.extras, psycopg2.sql = extras, object()
+    for name, module in ((logging_service.__name__, logging_service), ('psycopg2', psycopg2), ('psycopg2.extras', extras)):
+        monkeypatch.setitem(sys.modules, name, module)
+    flask_app = flask.Flask('logs')
+    flask_app.register_blueprint(_load('controllers.logs', 'controllers', 'logs.py').logs_bp, url_prefix='/api/v1/logs')
+    client = flask_app.test_client()
+
+    def read(role, query='', organization_id='org-1'):
+        email = f'{role}@one.test'
+        user = {'email': email, 'role': role}
+        if organization_id:
+            user['organization_id'] = organization_id
+        monkeypatch.setitem(USERS, email, user)
+        return client.get(f'/api/v1/logs/audit?{query}', headers={'Authorization': f'Bearer {email}'})
+
+    return types.SimpleNamespace(read=read, asked=asked)
+
+
+class TestWhoMayReadTheAuditLog:
+
+    @pytest.mark.parametrize('role', ['admin', 'organization_admin', 'org_admin', 'super_admin'])
+    def test_an_administrator_reads_all_of_it(self, audit_api, role):
+        for query in ('', 'action=user.login', 'action=device.command'):
+            assert audit_api.read(role, query).status_code == 200
+        assert audit_api.asked == [{}, {'action': 'user.login'}, {'action': 'device.command'}]
+
+    @pytest.mark.parametrize('role', ['manager', 'org_user', 'service'])
+    def test_who_may_update_devices_reads_device_commands_only(self, audit_api, role):
+        assert audit_api.read(role, 'action=device.command&resource_id=pump-1').status_code == 200
+        assert audit_api.asked == [{'action': 'device.command', 'resource.type': 'device', 'resource.id': 'pump-1'}]
+        for query in ('', 'action=user.login', 'resource_type=device', 'action=device.command&resource_type=user'):
+            assert audit_api.read(role, query).status_code == 403, query
+        assert len(audit_api.asked) == 1
+
+    @pytest.mark.parametrize('role', ['user', 'guest', 'device', 'no-such-role'])
+    def test_anyone_else_reads_nothing(self, audit_api, role):
+        for query in ('', 'action=device.command'):
+            assert audit_api.read(role, query).status_code == 403
+        assert audit_api.asked == []
+
+    def test_a_user_in_no_organisation_reads_nothing(self, audit_api):
+        assert audit_api.read('admin', organization_id=None).status_code == 403
+        assert audit_api.asked == []
+
+    def test_only_an_administrator_sees_where_others_connected_from(self, audit_api):
+        def metadata(role):
+            answer = audit_api.read(role, 'action=device.command')
+            return answer.get_json()['audit_logs'][0]['metadata']
+
+        assert metadata('admin')['ip_address'] == '10.0.0.7'
+        assert metadata('admin')['user_agent'] == 'browser'
+        for role in ('manager', 'org_user', 'service'):
+            assert 'ip_address' not in metadata(role), role
+            assert 'user_agent' not in metadata(role), role

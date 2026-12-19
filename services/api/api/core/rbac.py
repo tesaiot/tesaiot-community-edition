@@ -461,6 +461,12 @@ class RBAC:
                 user_email in PLATFORM_ADMIN_EMAILS)
     
     @staticmethod
+    def reads_whole_audit_log(user: dict) -> bool:
+        """The platform's administrator, and an organisation's own, for its organisation."""
+        return (RBAC.is_platform_admin(user) or
+                RBAC.canonicalize_role(user.get('role')) in ('admin', 'organization_admin', 'super_admin'))
+
+    @staticmethod
     def is_organization_admin(user: dict) -> bool:
         """
         Check if user is an organization admin (can access customer data).
