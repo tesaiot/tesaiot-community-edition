@@ -480,6 +480,84 @@ class TestSecurityAnalyticsViolationRows:
         assert rbac['unauthorized_api_calls'] == 1
 
 
+class _Cursor:
+    """Just enough of a psycopg2 cursor: keeps the query it was given."""
+
+    def __init__(self, asked, rows):
+        self.asked, self.rows = asked, rows
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, sql, params=None):
+        self.asked.append((' '.join(sql.split()), list(params or [])))
+
+    def fetchall(self):
+        return [dict(row) for row in self.rows]
+
+
+@pytest.fixture
+def activity_api(app, modules, monkeypatch):
+    """GET /api/v1/logs/activity over one row that says where it came from."""
+    asked = []
+    rows = [{'user_id': None, 'organization_id': 'org-1', 'action': 'user.login', 'result': 'success',
+             'resource_type': 'user', 'resource_id': None, 'client_ip': '10.0.0.7', 'user_agent': 'browser',
+             'metadata': {'ip_address': '10.0.0.7', 'user_agent': 'browser', 'note': 'kept'}}]
+    connection = types.SimpleNamespace(cursor=lambda cursor_factory=None: _Cursor(asked, rows))
+    logging_service = types.ModuleType(f'{ROOT}.services.logging_service')
+    logging_service.logging_service = types.SimpleNamespace(_get_connection=lambda: connection,
+                                                            _put_connection=lambda conn: None)
+    logging_service.LogType = logging_service.LogLevel = object()
+    extras = types.ModuleType('psycopg2.extras')
+    extras.RealDictCursor = object
+    psycopg2 = types.ModuleType('psycopg2')
+    psycopg2.extras, psycopg2.sql = extras, object()
+    for name, module in ((logging_service.__name__, logging_service), ('psycopg2', psycopg2), ('psycopg2.extras', extras)):
+        monkeypatch.setitem(sys.modules, name, module)
+    flask_app = flask.Flask('logs')
+    flask_app.register_blueprint(_load('controllers.logs', 'controllers', 'logs.py').logs_bp, url_prefix='/api/v1/logs')
+    client = flask_app.test_client()
+
+    def read(role, organization_id='org-1'):
+        email = f'{role}@one.test'
+        user = {'email': email, 'role': role}
+        if organization_id:
+            user['organization_id'] = organization_id
+        monkeypatch.setitem(USERS, email, user)
+        return client.get('/api/v1/logs/activity', headers={'Authorization': f'Bearer {email}'})
+
+    return types.SimpleNamespace(read=read, asked=asked)
+
+
+class TestWhoReadsWhichActivity:
+
+    @pytest.mark.parametrize('role', ['admin', 'super_admin', 'organization_admin', 'org_admin', 'manager',
+                                      'user', 'org_user', 'service', 'guest', 'device'])
+    def test_everyone_but_the_platform_reads_one_organisation(self, activity_api, role):
+        assert activity_api.read(role).status_code == 200
+        sql, params = activity_api.asked[-1]
+        assert 'organization_id = %s' in sql and params[0] == 'org-1'
+
+    @pytest.mark.parametrize('role,organisation', [('no-such-role', 'org-1'), ('user', None), ('admin', None)])
+    def test_an_unknown_role_or_no_organisation_reads_nothing(self, activity_api, role, organisation):
+        assert activity_api.read(role, organisation).status_code == 403
+        assert activity_api.asked == []
+
+    def test_only_an_administrator_sees_where_others_connected_from(self, activity_api):
+        def row(role):
+            return activity_api.read(role).get_json()['data']['logs'][0]
+
+        assert row('admin')['client_ip'] == '10.0.0.7'
+        for role in ('manager', 'user'):
+            seen = row(role)
+            for part in (seen, seen['metadata'], seen['details']):
+                assert not {'client_ip', 'ip_address', 'user_agent'} & set(part), role
+            assert seen['metadata']['note'] == 'kept'
+
+
 class _Failures:
     """The audit collection, as far as the two failed-login queries use it. Like pymongo's, it has no truth value."""
 

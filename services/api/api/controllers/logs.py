@@ -21,6 +21,7 @@ import json
 from typing import Dict, List
 
 from ..core.auth import require_auth, require_role
+from ..core.record_scope import organisation_filter, hide_origin
 from ..core.rbac import RBAC, Permission
 from ..services.logging_service import logging_service, LogType, LogLevel
 from psycopg2.extras import RealDictCursor
@@ -684,7 +685,7 @@ def _audit_scope(user, filters):
     """
     if RBAC.is_platform_admin(user):
         return filters
-    if not user.get('organization_id'):
+    if organisation_filter(user) is None:
         return None
     if RBAC.reads_whole_audit_log(user):
         return filters
@@ -771,11 +772,7 @@ def get_audit_logs():
             limit=limit
         )
         
-        # where somebody else connected from is for administrators only
-        if not RBAC.reads_whole_audit_log(g.current_user):
-            for row in logs:
-                for key in ('ip_address', 'user_agent'):
-                    (row.get('metadata') or {}).pop(key, None)
+        hide_origin(g.current_user, logs)
         
         return jsonify({
             'audit_logs': logs,
@@ -816,6 +813,10 @@ def get_activity_logs():
         
         # Add timeout wrapper
         conn = None
+        scope = organisation_filter(g.current_user)
+        if scope is None:
+            return jsonify({'error': 'Insufficient permissions'}), 403
+        
         max_retries = 3
         retry_delay = 0.5
         
@@ -841,18 +842,10 @@ def get_activity_logs():
                 where_clauses = []
                 params = []
                 
-                # ✅ CRITICAL: ACL enforcement for activity logs
-                user_role = g.current_user.get('role')
-                user_org_id = g.current_user.get('organization_id')
-                
-                if user_role == 'organization_admin' and user_org_id:
-                    # Organization Admins can ONLY see their organization's activity
+                # every role but the platform's administrator reads one organisation
+                if scope:
                     where_clauses.append("organization_id = %s")
-                    params.append(user_org_id)
-                elif user_role == 'organization_admin' and not user_org_id:
-                    # No org ID = no access for org admins
-                    return jsonify({'error': 'Access denied - no organization'}), 403
-                # TESA Admins (admin, super_admin) can see all activity data
+                    params.append(scope['organization_id'])
                 
                 if request.args.get('user_id'):
                     where_clauses.append("user_id = %s")
@@ -1037,6 +1030,8 @@ def get_activity_logs():
                         mongo_client.close()
                     except Exception as e:
                         logger.warning(f"Error closing MongoDB connection: {e}")
+                
+                hide_origin(g.current_user, result)
                 
                 # Calculate stats for the response
                 stats = {
