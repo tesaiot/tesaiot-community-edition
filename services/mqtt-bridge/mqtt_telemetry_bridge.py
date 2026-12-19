@@ -650,7 +650,6 @@ class MQTTTelemetryBridge:
             # Prepare telemetry data for general telemetry endpoint format
             api_payload = {
                 "device_id": device_id,  # Required by /api/v1/telemetry endpoint
-                "timestamp": datetime.now(timezone.utc).isoformat(),  # ISO timestamp with Z
                 "data": flattened_data,  # Main telemetry data
                 "metadata": {
                     "source": "mqtt_bridge_vault" if self.use_tls else "mqtt_bridge",
@@ -662,6 +661,12 @@ class MQTTTelemetryBridge:
                 }
             }
             
+            # The API decides whether to trust the device's own time; without one
+            # it uses the time of arrival.
+            reported = payload.get('timestamp') if isinstance(payload, dict) else None
+            if reported is not None:
+                api_payload['device_timestamp'] = reported
+
             # Use the general telemetry endpoint that supports API key or mTLS authentication.
             # api_request() handles auth, 401-invalidate-and-retry-once, and headers.
             url = f"{self.api_base_url}/api/v1/telemetry"

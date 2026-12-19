@@ -14,7 +14,7 @@ Telemetry data ingestion with dual storage and WebSocket broadcasting.
 
 import logging
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from flask import Blueprint, request, jsonify, g
 
 from ..core.database import get_db, get_postgres, get_redis
@@ -22,6 +22,7 @@ from ..core.auth import require_api_key, require_api_key_or_mtls, require_auth, 
 from ..utils.validation import (
     validate_device_id, sanitize_string, validate_request_size
 )
+from ..utils.device_time import resolve_time
 from ..utils.timefmt import iso_from_utc_naive
 from ..services.telemetry_cache_service import invalidate_telemetry_cache_on_ingest
 
@@ -116,28 +117,28 @@ def validate_telemetry_data(data):
         if not telemetry_data or not isinstance(telemetry_data, dict):
             return False, "data field is required and must be an object", None
         
-        timestamp_str = data.get('timestamp')
-        if timestamp_str:
-            try:
-                timestamp = datetime.fromisoformat(timestamp_str.replace('Z', '+00:00'))
-                # Ensure timezone-aware (treat naive as UTC)
-                if timestamp.tzinfo is None:
-                    from datetime import timezone as _tz
-                    timestamp = timestamp.replace(tzinfo=_tz.utc)
-            except ValueError:
-                return False, "Invalid timestamp format - use ISO 8601", None
-        else:
-            from datetime import timezone as _tz
-            timestamp = datetime.utcnow().replace(tzinfo=_tz.utc)
-        
+        received_at = datetime.now(timezone.utc)
+        # The MQTT bridge passes the device's time in device_timestamp and a bad
+        # one must not cost the reading; an HTTPS client is told about it.
+        reported = data.get('device_timestamp')
+        if reported is None:
+            reported = data.get('timestamp')
+            if reported:
+                try:
+                    datetime.fromisoformat(reported.replace('Z', '+00:00'))
+                except ValueError:
+                    return False, "Invalid timestamp format - use ISO 8601", None
+        timestamp, source = resolve_time(reported, received_at)
+
         metadata = data.get('metadata', {})
         if not isinstance(metadata, dict):
             return False, "metadata must be an object if provided", None
         validated_data = {
             'device_id': sanitize_string(device_id, 50),
             'timestamp': timestamp,
+            'received_at': received_at,
             'data': telemetry_data,
-            'metadata': metadata
+            'metadata': dict(metadata, received_at=received_at.isoformat(), timestamp_source=source)
         }
         
         return True, None, validated_data
@@ -436,8 +437,8 @@ def submit_telemetry():
                 {'_id': device['_id']},
                 {
                     '$set': {
-                        'last_seen': timestamp,
-                        'last_telemetry': timestamp
+                        'last_seen': validated_data['received_at'],
+                        'last_telemetry': validated_data['received_at']
                     },
                     '$inc': {'telemetry_count': 1}
                 }
@@ -618,8 +619,8 @@ def submit_telemetry_batch():
                         {'_id': device['_id']},
                         {
                             '$set': {
-                                'last_seen': timestamp,
-                                'last_telemetry': timestamp
+                                'last_seen': validated_data['received_at'],
+                                'last_telemetry': validated_data['received_at']
                             },
                             '$inc': {'telemetry_count': 1}
                         }
@@ -782,8 +783,8 @@ def submit_device_telemetry():
                 {'_id': device['_id']},
                 {
                     '$set': {
-                        'last_seen': timestamp,
-                        'last_telemetry': timestamp
+                        'last_seen': validated_data['received_at'],
+                        'last_telemetry': validated_data['received_at']
                     },
                     '$inc': {'telemetry_count': 1}
                 }
@@ -922,8 +923,8 @@ def submit_telemetry_bridge():
                 {'_id': device['_id']},
                 {
                     '$set': {
-                        'last_seen': timestamp,
-                        'last_telemetry': timestamp
+                        'last_seen': validated_data['received_at'],
+                        'last_telemetry': validated_data['received_at']
                     },
                     '$inc': {'telemetry_count': 1}
                 }

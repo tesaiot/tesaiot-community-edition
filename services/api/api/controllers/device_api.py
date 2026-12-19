@@ -19,7 +19,7 @@ Supports authentication via APISIX headers (X-Device-ID, X-Auth-Type).
 import logging
 import json
 import msgpack
-from datetime import datetime
+from datetime import datetime, timezone
 from flask import Blueprint, request, jsonify, Response, g
 from bson import ObjectId
 
@@ -32,6 +32,7 @@ from ..core.auth import (
     extract_api_key_from_request,
 )
 from ..services.telemetry_cache_service import telemetry_cache_service
+from ..utils.device_time import resolve_time
 from ..utils.validation import (
     validate_device_id, sanitize_string, validate_request_size,
     ValidationError
@@ -363,25 +364,25 @@ def submit_telemetry():
                 'code': 'MISSING_DATA'
             }, 400)
         
-        # Parse timestamp or use current time
+        # A time that cannot be read is refused; one that cannot be trusted is replaced
+        received_at = datetime.now(timezone.utc)
         timestamp_str = data.get('timestamp')
         if timestamp_str:
             try:
-                timestamp = datetime.fromisoformat(timestamp_str.replace('Z', '+00:00'))
+                datetime.fromisoformat(timestamp_str.replace('Z', '+00:00'))
             except ValueError:
                 return format_response({
                     'error': 'Invalid timestamp format. Use ISO format.',
                     'code': 'INVALID_TIMESTAMP'
                 }, 400)
-        else:
-            timestamp = datetime.utcnow()
+        timestamp, source = resolve_time(timestamp_str, received_at)
         
         # Prepare telemetry record
         telemetry_record = {
             'device_id': device['device_id'],
             'timestamp': timestamp,
             'data': telemetry_data,
-            'metadata': data.get('metadata', {}),
+            'metadata': dict(data.get('metadata') or {}, received_at=received_at.isoformat(), timestamp_source=source),
             'organization_id': device.get('organization_id'),
             'source': 'device_api',
             'auth_type': request.headers.get('X-Auth-Type', 'api_key')
@@ -400,7 +401,7 @@ def submit_telemetry():
             {'_id': device['_id']},
             {
                 '$inc': {'telemetry_count': 1},
-                '$set': {'last_telemetry': timestamp}
+                '$set': {'last_telemetry': received_at, 'last_seen': received_at}
             }
         )
         
@@ -519,26 +520,25 @@ def submit_telemetry_batch():
                     })
                     continue
                 
-                # Parse timestamp
+                received_at = datetime.now(timezone.utc)
                 timestamp_str = item.get('timestamp')
                 if timestamp_str:
                     try:
-                        timestamp = datetime.fromisoformat(timestamp_str.replace('Z', '+00:00'))
+                        datetime.fromisoformat(timestamp_str.replace('Z', '+00:00'))
                     except ValueError:
                         errors.append({
                             'index': idx,
                             'error': 'Invalid timestamp format'
                         })
                         continue
-                else:
-                    timestamp = datetime.utcnow()
+                timestamp, source = resolve_time(timestamp_str, received_at)
                 
                 # Prepare record
                 records.append({
                     'device_id': device['device_id'],
                     'timestamp': timestamp,
                     'data': telemetry_data,
-                    'metadata': item.get('metadata', {}),
+                    'metadata': dict(item.get('metadata') or {}, received_at=received_at.isoformat(), timestamp_source=source),
                     'organization_id': device.get('organization_id'),
                     'source': 'device_api_batch',
                     'auth_type': request.headers.get('X-Auth-Type', 'api_key'),
@@ -564,7 +564,7 @@ def submit_telemetry_batch():
                 {'_id': device['_id']},
                 {
                     '$inc': {'telemetry_count': inserted_count},
-                    '$set': {'last_telemetry': datetime.utcnow()}
+                    '$set': {'last_telemetry': datetime.utcnow(), 'last_seen': datetime.utcnow()}
                 }
             )
         

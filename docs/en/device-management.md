@@ -154,6 +154,21 @@ curl --cert device-cert.pem --key device-key.pem --cacert ca-bundle.pem \
   -d '{"device_id":"sensor-01","temperature":23.5}'
 ```
 
+### The time of a reading
+
+A device may put its own time in the message as `timestamp`, over MQTT or HTTPS:
+
+```json
+{"temperature": 23.5, "timestamp": "2026-12-19T10:15:00+07:00"}
+```
+
+- It is used when it is ISO 8601 **with a timezone** (`Z` or `+07:00`), no more than 7 days old and no more than 5 minutes ahead of the server.
+- Otherwise, or with no time at all, the reading is stored under the time it arrived. A board without a correct clock needs to send nothing.
+- Every reading records `received_at` and `timestamp_source` (`device` or `server`) in its metadata. **Last seen** and **Online** follow the time of arrival.
+- An HTTPS request whose `timestamp` cannot be read is refused with `400`, as before.
+
+In an HTTPS body, `timestamp` sits next to `data`, not inside it.
+
 ---
 
 ## 6. Monitoring devices
