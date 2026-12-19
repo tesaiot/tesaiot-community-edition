@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "Failed to validate CSV" and the import button never appeared.
 - **The downloadable CSV template imports.** Its example Trust M UIDs were 56 hex
   characters where 54 are required, so every row was rejected.
+- **A CSV import now says what it did.** It lists the rows it did not create,
+  with the reason (an ID that already exists is one), and counts only the devices
+  it created. Before, rows whose ID existed were dropped, and the page's pop-up
+  messages were never shown (they went to a component the app does not mount).
 - **`make set-domain` with an IPv4 address writes it as `IP:` in the certificates.**
   It was written as `DNS:`, which clients never match against an address, so
   connecting by IP failed verification on 443, 9443 and 9444. On 9443 APISIX now
