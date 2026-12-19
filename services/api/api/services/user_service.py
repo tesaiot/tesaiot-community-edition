@@ -28,6 +28,7 @@ from bson import ObjectId
 from ..core.database import get_db, get_redis, get_vault
 from ..core.rbac import RBAC, Permission
 from ..core.config import Config
+from ..utils.timefmt import iso_from_local_naive
 from ..services.notification_acl_service import create_notification_safe
 
 import sys
@@ -492,7 +493,7 @@ def get_all_users(current_user):
                     'organization_id': current_user.get('organization_id', ''),
                     'status': current_user.get('status', 'active'),
                     'created_at': current_user.get('created_at', ''),
-                    'last_login': current_user.get('last_login', ''),
+                    'last_login': iso_from_local_naive(current_user.get('last_login')),
                     'avatar': current_user.get('avatar', ''),
                     'pic': current_user.get('pic', '')
                 }]
@@ -562,7 +563,8 @@ def get_all_users(current_user):
                 'organization_id': convert_objectid_to_string(user.get('organization_id', '')),
                 'status': user.get('status', 'active'),
                 'created_at': convert_objectid_to_string(user.get('created_at', '')),
-                'last_login': convert_objectid_to_string(user.get('last_login', '')),
+                # written by datetime.now(): local time, so say which
+                'last_login': iso_from_local_naive(user.get('last_login')),
                 'avatar': user.get('avatar', ''),  # Include avatar field
                 'pic': user.get('pic', '')  # Also include pic field as fallback
             }
