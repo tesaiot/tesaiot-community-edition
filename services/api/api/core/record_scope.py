@@ -33,3 +33,15 @@ def hide_origin(user, records):
                 for key in _WHERE_FROM:
                     part.pop(key, None)
     return records
+
+
+def own_devices(db, scope):
+    """The filter for records kept per device, from an organisation_filter."""
+    if not scope:
+        return {}
+    return {'device_id': {'$in': db.devices.distinct('device_id', scope)}}
+
+
+def reads_device(db, device_id, scope):
+    """Whether this device's records are inside the scope."""
+    return not scope or db.devices.find_one({'device_id': device_id, **scope}) is not None

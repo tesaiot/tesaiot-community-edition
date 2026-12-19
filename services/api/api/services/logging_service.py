@@ -504,9 +504,8 @@ class LoggingService:
             self._put_connection(conn)
     
     def get_log_analytics(self, time_range: str = '1h',
-                               user_role: Optional[str] = None,
-                               user_org_id: Optional[str] = None) -> Dict[str, Any]:
-        """Get log analytics for dashboard with ACL enforcement"""
+                               organization_id: Optional[str] = None) -> Dict[str, Any]:
+        """Log analytics for one organisation; without one, for all of them (the platform's administrator)."""
         conn = self._get_connection()
         try:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
@@ -521,17 +520,12 @@ class LoggingService:
                 else:
                     interval = "1 hour"
                 
-                # ✅ CRITICAL: Build ACL filter for analytics
                 org_filter = ""
                 org_params = []
-                
-                if user_role == 'organization_admin' and user_org_id:
+                if organization_id:
                     org_filter = "AND organization_id = %s"
-                    org_params = [user_org_id]
-                    logger.info(f"ACL: Analytics filtered for org admin {user_org_id}")
-                elif user_role == 'organization_admin' and not user_org_id:
-                    logger.warning("ACL: Organization Admin without org ID - analytics denied")
-                    return {}
+                    org_params = [organization_id]
+                
                 
                 # Get log statistics
                 cur.execute(f"""
@@ -599,7 +593,7 @@ class LoggingService:
                     'error_trends': [dict(row) for row in error_trends],
                     'top_error_sources': [dict(row) for row in top_error_sources],
                     'api_performance': [dict(row) for row in api_stats],
-                    'filtered_for_org': user_org_id if user_role == 'organization_admin' else None
+                    'filtered_for_org': organization_id
                 }
                 
         except Exception as e:

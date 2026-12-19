@@ -15,11 +15,12 @@ Flask Blueprint for enhanced device logs with CSR workflow tracking.
 """
 
 import logging
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, request, jsonify, g
 from datetime import datetime
 
 from ..core.auth import require_auth
 from ..core.database import db_manager
+from ..core.record_scope import organisation_filter, hide_origin, reads_device
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +47,9 @@ def get_enhanced_device_logs(device_id: str):
     - skip: Number of logs to skip (default: 0)
     """
     try:
+        scope = organisation_filter(g.current_user)
+        if scope is None:
+            return jsonify({'error': 'Insufficient permissions'}), 403
         # Parse query parameters
         category = request.args.get('category')
         level = request.args.get('level')
@@ -73,14 +77,18 @@ def get_enhanced_device_logs(device_id: str):
         mongo_db = db_manager.mongo_db
         logs_collection = mongo_db['enhanced_device_logs']
 
-        logs_cursor = logs_collection.find(query).sort('timestamp', -1).skip(skip).limit(limit)
+        if not reads_device(mongo_db, device_id, scope):
+            query = None
+        logs_cursor = [] if query is None else logs_collection.find(query).sort('timestamp', -1).skip(skip).limit(limit)
         logs = []
 
         for log in logs_cursor:
             log['_id'] = str(log['_id'])
             logs.append(log)
 
-        total_count = logs_collection.count_documents(query)
+        total_count = 0 if query is None else logs_collection.count_documents(query)
+
+        hide_origin(g.current_user, logs)
 
         return jsonify({
             'logs': logs,
@@ -158,6 +166,9 @@ def add_enhanced_device_log(device_id: str):
 def get_device_error_logs(device_id: str):
     """Get all error and critical level logs for a device."""
     try:
+        scope = organisation_filter(g.current_user)
+        if scope is None:
+            return jsonify({'error': 'Insufficient permissions'}), 403
         limit = min(int(request.args.get('limit', 100)), 1000)
         skip = int(request.args.get('skip', 0))
 
@@ -169,14 +180,18 @@ def get_device_error_logs(device_id: str):
             'level': {'$in': ['ERROR', 'CRITICAL']}
         }
 
-        logs_cursor = logs_collection.find(query).sort('timestamp', -1).skip(skip).limit(limit)
+        if not reads_device(mongo_db, device_id, scope):
+            query = None
+        logs_cursor = [] if query is None else logs_collection.find(query).sort('timestamp', -1).skip(skip).limit(limit)
         logs = []
 
         for log in logs_cursor:
             log['_id'] = str(log['_id'])
             logs.append(log)
 
-        total_count = logs_collection.count_documents(query)
+        total_count = 0 if query is None else logs_collection.count_documents(query)
+
+        hide_origin(g.current_user, logs)
 
         return jsonify({
             'errors': logs,

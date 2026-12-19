@@ -21,7 +21,7 @@ import json
 from typing import Dict, List
 
 from ..core.auth import require_auth, require_role
-from ..core.record_scope import organisation_filter, hide_origin
+from ..core.record_scope import organisation_filter, hide_origin, own_devices
 from ..core.rbac import RBAC, Permission
 from ..services.logging_service import logging_service, LogType, LogLevel
 from psycopg2.extras import RealDictCursor
@@ -173,6 +173,9 @@ def get_phase1_dashboard():
         500: Server error
     """
     try:
+        scope = organisation_filter(g.current_user)
+        if scope is None:
+            return jsonify({'error': 'Insufficient permissions'}), 403
         time_range = request.args.get('time_range', '24h')
         
         # Validate time range
@@ -186,17 +189,15 @@ def get_phase1_dashboard():
         
         # Get Phase 1 specific analytics
         analytics = logging_service.get_log_analytics(
-            time_range,
-            user_role=user_role,
-            user_org_id=user_org_id
-        )
+            time_range, organization_id=scope.get('organization_id'))
         
         # Get recent logs for each Phase 1 category
         recent_logs = {}
         for category in PHASE1_CATEGORIES:
             filters = {
                 'phase1_category': category,
-                'sort_by': 'severity'
+                'sort_by': 'severity',
+                **scope
             }
             
             logs = logging_service.query_logs(
@@ -212,7 +213,7 @@ def get_phase1_dashboard():
                 if 'time' in log and hasattr(log['time'], 'isoformat'):
                     log['time'] = log['time'].isoformat()
             
-            recent_logs[category] = logs
+            recent_logs[category] = hide_origin(g.current_user, logs)
         
         # Build dashboard response
         dashboard_data = {
@@ -266,6 +267,9 @@ def get_critical_logs():
         500: Server error
     """
     try:
+        scope = organisation_filter(g.current_user)
+        if scope is None:
+            return jsonify({'error': 'Insufficient permissions'}), 403
         # Build filters for critical logs
         filters = {
             'level': ['critical', 'high'],
@@ -285,7 +289,7 @@ def get_critical_logs():
         
         # Query critical logs
         logs = logging_service.query_logs(
-            filters,
+            {**filters, **scope},
             limit=limit,
             offset=0,
             user_role=user_role,
@@ -299,6 +303,8 @@ def get_critical_logs():
             
             # Add suggested actions based on log type
             log['suggested_actions'] = _get_suggested_actions(log)
+        
+        hide_origin(g.current_user, logs)
         
         return jsonify({
             'critical_logs': logs,
@@ -491,6 +497,9 @@ def get_log_analytics():
         500: Server error
     """
     try:
+        scope = organisation_filter(g.current_user)
+        if scope is None:
+            return jsonify({'error': 'Insufficient permissions'}), 403
         time_range = request.args.get('time_range', '1h')
         
         # Validate time range
@@ -504,10 +513,7 @@ def get_log_analytics():
         
         # Get analytics with ACL enforcement
         analytics = logging_service.get_log_analytics(
-            time_range,
-            user_role=user_role,
-            user_org_id=user_org_id
-        )
+            time_range, organization_id=scope.get('organization_id'))
         
         # Convert datetime objects
         for trend in analytics.get('error_trends', []):
@@ -1792,6 +1798,9 @@ def get_device_log_category_breakdown():
         500: Server error
     """
     try:
+        scope = organisation_filter(g.current_user)
+        if scope is None:
+            return jsonify({'error': 'Insufficient permissions'}), 403
         from ..core.database import get_db
         from datetime import datetime, timedelta
         
@@ -1802,7 +1811,7 @@ def get_device_log_category_breakdown():
         
         # Aggregate by category
         pipeline = [
-            {'$match': {'timestamp': {'$gte': time_window}}},
+            {'$match': {'timestamp': {'$gte': time_window}, **own_devices(db, scope)}},
             {'$group': {
                 '_id': '$category',
                 'count': {'$sum': 1}
@@ -1854,13 +1863,16 @@ def get_device_logs(device_id):
         500: Server error
     """
     try:
+        scope = organisation_filter(g.current_user)
+        if scope is None:
+            return jsonify({'error': 'Insufficient permissions'}), 403
         from ..services.device_logs_service import device_logs_service
         
         # Check if device exists
         from ..core.database import get_db
         db = get_db()
         
-        device = db.devices.find_one({'device_id': device_id})
+        device = db.devices.find_one({'device_id': device_id, **scope})
         if not device:
             return jsonify({'error': 'Device not found'}), 404
         
@@ -1876,6 +1888,8 @@ def get_device_logs(device_id):
             log_types=log_types,
             categories=categories
         )
+        
+        hide_origin(g.current_user, logs)
         
         return jsonify({
             'logs': logs
@@ -1904,6 +1918,9 @@ def get_critical_events():
         500: Server error
     """
     try:
+        scope = organisation_filter(g.current_user)
+        if scope is None:
+            return jsonify({'error': 'Insufficient permissions'}), 403
         # Parse parameters
         time_range = request.args.get('timeRange', '24h')
         limit = min(int(request.args.get('limit', 50)), 200)
@@ -1931,7 +1948,7 @@ def get_critical_events():
         
         # Query critical events
         logs = logging_service.query_logs(
-            filters,
+            {**filters, **scope},
             limit=limit,
             offset=0,
             user_role=user_role,
@@ -2139,21 +2156,26 @@ def get_device_health_stats():
         500: Server error
     """
     try:
+        scope = organisation_filter(g.current_user)
+        if scope is None:
+            return jsonify({'error': 'Insufficient permissions'}), 403
         from ..core.database import get_db
         
         db = get_db()
         
         # Get device counts
-        total_devices = db.devices.count_documents({})
-        online_devices = db.devices.count_documents({'status': 'online'})
-        offline_devices = db.devices.count_documents({'status': {'$ne': 'online'}})
+        total_devices = db.devices.count_documents(scope)
+        online_devices = db.devices.count_documents({**scope, 'status': 'online'})
+        offline_devices = db.devices.count_documents({**scope, 'status': {'$ne': 'online'}})
         
         # Get devices with recent errors
         from datetime import datetime, timedelta
         error_window = datetime.now() - timedelta(hours=24)
+        ours = own_devices(db, scope)
         devices_with_errors = db.device_logs.distinct('device_id', {
             'timestamp': {'$gte': error_window},
-            'level': {'$in': ['ERROR', 'CRITICAL']}
+            'level': {'$in': ['ERROR', 'CRITICAL']},
+            **ours
         })
         
         # Calculate health scores
@@ -2161,15 +2183,18 @@ def get_device_health_stats():
         
         # Get telemetry success rate
         telemetry_success = db.device_telemetry.count_documents({
-            'timestamp': {'$gte': error_window}
+            'timestamp': {'$gte': error_window},
+            **ours
         })
         telemetry_errors = db.telemetry_errors.count_documents({
-            'timestamp': {'$gte': error_window}
+            'timestamp': {'$gte': error_window},
+            **ours
         }) if 'telemetry_errors' in db.list_collection_names() else 0
         telemetry_score = (telemetry_success / max(telemetry_success + telemetry_errors, 1)) * 100
         
         # Security score based on certificate status
         devices_with_valid_certs = db.devices.count_documents({
+            **scope,
             'certificate_status': 'active'
         })
         security_score = (devices_with_valid_certs / max(total_devices, 1)) * 100
@@ -2210,6 +2235,9 @@ def get_recent_device_logs():
         500: Server error
     """
     try:
+        scope = organisation_filter(g.current_user)
+        if scope is None:
+            return jsonify({'error': 'Insufficient permissions'}), 403
         from ..core.database import get_db
         
         # Parse parameters
@@ -2227,6 +2255,7 @@ def get_recent_device_logs():
             query['level'] = {'$in': [s.upper() for s in severity]}
         
         # Get recent logs
+        query.update(own_devices(db, scope))
         logs = list(db.device_logs.find(query).sort('timestamp', -1).limit(limit))
         
         # Format logs
