@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`ca-root.pem` in the Server-TLS bundles.** The Root CA alone, for a
+  development board or a TLS library that takes a single CA certificate.
+  `ca-chain.pem` is still there, and the device page says which is which.
+
 - **Commands to a device.** `POST /api/v1/devices/<id>/commands/config`
   publishes a JSON object (at most 255 bytes) to the device's
   `commands/config` topic. It needs a signed-in user with the device-update

@@ -15,6 +15,7 @@ import re
 import requests
 
 from ..core.auth import require_auth
+from ..core.ca_root import root_ca_pem
 from ..core.database import get_db
 
 mqtt_quic_server_tls_bundle_bp = Blueprint('mqtt_quic_server_tls_bundle', __name__)
@@ -196,13 +197,17 @@ def download_mqtt_quic_server_tls_bundle(device_id: str):
             "auth_method": "username_password"
         }
 
+        root_pem = root_ca_pem(ca_chain_pem)
+        root_line = ("- ca-root.pem — the Root CA alone, for a client that takes a single CA certificate\n"
+                     if root_pem else "")
+
         # Build README-MQTT-QUIC.txt
         readme = f"""TESA IoT Platform — MQTT over QUIC Server-TLS Bundle
 ========================================================
 
 Files included:
 - ca-chain.pem — CA certificate chain for server verification (intermediate + root)
-- mqtt-quic-config.json — MQTT-QUIC connection configuration
+{root_line}- mqtt-quic-config.json — MQTT-QUIC connection configuration
 - endpoints.json — MQTT-QUIC endpoint information
 - README-MQTT-QUIC.txt — This file (setup instructions)
 
@@ -325,6 +330,8 @@ Support:
         mem = BytesIO()
         with zipfile.ZipFile(mem, 'w', zipfile.ZIP_DEFLATED) as zf:
             zf.writestr('ca-chain.pem', ca_chain_pem)
+            if root_pem:
+                zf.writestr('ca-root.pem', root_pem)
             zf.writestr('mqtt-quic-config.json', json.dumps(mqtt_quic_config, indent=2))
             zf.writestr('endpoints.json', json.dumps(endpoints, indent=2))
             zf.writestr('README-MQTT-QUIC.txt', readme + readme_evidence)

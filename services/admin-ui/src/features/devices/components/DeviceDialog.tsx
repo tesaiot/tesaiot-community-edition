@@ -1772,7 +1772,9 @@ export const DeviceDialog: React.FC<DeviceDialogProps> = ({
                   <CardContent className="pt-6 space-y-4">
                     <h3 className="font-semibold">Download Server‑TLS Bundles</h3>
                     <div className="text-sm text-muted-foreground">
-                      Includes CA chain plus selected credentials for faster provisioning.
+                      Includes the CA certificates plus selected credentials for faster provisioning.
+                      On a development board use <code>ca-root.pem</code> (the Root CA alone);
+                      <code>ca-chain.pem</code> is for clients that take the whole chain.
                     </div>
                     <div className="flex flex-col gap-3">
                       <div className="flex items-center justify-between">

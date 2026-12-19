@@ -15,6 +15,7 @@ import re
 import requests
 
 from ..core.auth import require_auth
+from ..core.ca_root import root_ca_pem
 from ..core.database import get_db
 
 server_tls_bundle_bp = Blueprint('server_tls_bundle', __name__)
@@ -107,6 +108,7 @@ def download_server_tls_bundle(device_id: str):
 
     Bundle includes:
       - ca-chain.pem (intermediate + root)
+      - ca-root.pem (the Root CA alone, for a board that takes one certificate)
       - mqtt-credentials.txt (username/password placeholder)
       - https-api-credentials.txt (API endpoint + API key placeholder)
       - README.txt (instructions)
@@ -173,6 +175,8 @@ def download_server_tls_bundle(device_id: str):
         if not ca_chain_pem or 'BEGIN CERTIFICATE' not in ca_chain_pem:
             return jsonify({'message': 'Failed to obtain CA chain'}), 502
 
+        root_pem = root_ca_pem(ca_chain_pem)
+
         mqtt_txt = (
             f"MQTT Credentials for Device: {device.get('name','') or device_id}\n"
             f"================================\n\n"
@@ -203,6 +207,8 @@ curl -X POST {API_BASE}/api/v1/telemetry \
             "TESA IoT Platform — Server‑TLS Complete Bundle\n\n"
             "Files included:\n"
             "- ca-chain.pem — CA chain for TLS validation (intermediate + root)\n"
+            + ("- ca-root.pem — the Root CA alone: use this one on a development board, "
+               "which takes a single CA certificate\n" if root_pem else "") +
             "- mqtt-credentials.txt — MQTT username/password and broker address\n"
             "- https-api-credentials.txt — HTTPS endpoint and API key\n"
             "- endpoints.json — Service endpoint configuration\n"
@@ -250,6 +256,8 @@ curl -X POST {API_BASE}/api/v1/telemetry \
         mem = BytesIO()
         with zipfile.ZipFile(mem, 'w', zipfile.ZIP_DEFLATED) as zf:
             zf.writestr('ca-chain.pem', ca_chain_pem)
+            if root_pem:
+                zf.writestr('ca-root.pem', root_pem)
             if flavor in ('', 'mqtt'):
                 zf.writestr('mqtt-credentials.txt', mqtt_txt)
             if flavor in ('', 'https'):
