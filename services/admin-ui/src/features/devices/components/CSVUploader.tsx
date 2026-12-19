@@ -95,21 +95,22 @@ export const CSVUploader: React.FC<CSVUploaderProps> = ({ onDevicesImported }) =
   const validateCSV = async (content: string) => {
     setIsValidating(true);
     try {
-      const response = await tesaApi.post('/devices/bulk-import/validate-csv', {
+      // tesaApi.post returns the response body, not an axios response
+      const result: ValidationResult = await tesaApi.post('/devices/bulk-import/validate-csv', {
         csv_content: content,
       });
 
-      setValidationResult(response.data);
+      setValidationResult(result);
 
-      if (response.data.valid) {
+      if (result.valid) {
         toast({
           title: 'Validation Successful',
-          description: `${response.data.device_count} devices ready for import`,
+          description: `${result.device_count} devices ready for import`,
         });
       } else {
         toast({
           title: 'Validation Failed',
-          description: `Found ${response.data.errors.length} errors`,
+          description: `Found ${result.errors.length} errors`,
           variant: 'destructive',
         });
       }
@@ -137,7 +138,7 @@ export const CSVUploader: React.FC<CSVUploaderProps> = ({ onDevicesImported }) =
 
     setIsImporting(true);
     try {
-      const response = await tesaApi.post('/devices/bulk-import', {
+      await tesaApi.post('/devices/bulk-import', {
         file_format: 'csv',
         csv_content: csvContent,
         options: {

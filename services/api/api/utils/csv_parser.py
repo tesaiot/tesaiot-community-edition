@@ -36,7 +36,7 @@ class TrustMCSVParser:
     device_id,name,type,auth_mode,trustm_uid,location_name,description
 
     Example:
-    PSoC-E84-001,Assembly Line Sensor,sensor,mtls,cdcd000800140035004e00540054004e003400310031003200320041,Factory Floor,Production monitoring
+    PSoC-E84-001,Assembly Line Sensor,sensor,mtls,cdcd000800140035004e00540054004e0034003100310032003200,Factory Floor,Production monitoring
     """
 
     REQUIRED_FIELDS = ['device_id', 'name', 'type', 'auth_mode']
@@ -221,7 +221,7 @@ class TrustMCSVParser:
             'name': 'Assembly Line Sensor',
             'type': 'sensor',
             'auth_mode': 'mtls',
-            'trustm_uid': 'cdcd000800140035004e00540054004e003400310031003200320041',
+            'trustm_uid': 'cdcd000800140035004e00540054004e0034003100310032003200',
             'location_name': 'Factory Floor',
             'latitude': '13.7563',
             'longitude': '100.5018',
@@ -236,7 +236,7 @@ class TrustMCSVParser:
             'name': 'Temperature Controller',
             'type': 'controller',
             'auth_mode': 'mtls',
-            'trustm_uid': 'cdcd000800140035004e00540054004e003400310031003200330042',
+            'trustm_uid': 'cdcd000800140035004e00540054004e0034003100310032003300',
             'location_name': 'Warehouse',
             'latitude': '',
             'longitude': '',
