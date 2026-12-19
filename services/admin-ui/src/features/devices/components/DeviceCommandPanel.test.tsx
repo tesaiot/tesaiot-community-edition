@@ -14,7 +14,7 @@ const { post, auth } = vi.hoisted(() => ({
   post: vi.fn(),
   auth: { user: undefined as undefined | { permissions?: Record<string, boolean> } },
 }));
-vi.mock('@/services/api/tesaApi', () => ({ tesaApi: { post } }));
+vi.mock('@/services/api/tesaApi', () => ({ tesaApi: { post, get: () => Promise.resolve({ data: { audit_logs: [] } }) } }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => auth }));
 
 // what axios rejects with

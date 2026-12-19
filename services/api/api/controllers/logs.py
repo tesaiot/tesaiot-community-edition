@@ -683,6 +683,7 @@ def get_audit_logs():
         action: Filter by action type
         user_id: Filter by user
         resource_type: Filter by resource type
+        resource_id: Filter by one resource, such as a device id
         start_time: ISO format start time
         end_time: ISO format end time
         limit: Number of results
@@ -706,6 +707,9 @@ def get_audit_logs():
         
         if request.args.get('resource_type'):
             filters['resource.type'] = request.args.get('resource_type')
+        
+        if request.args.get('resource_id'):
+            filters['resource.id'] = request.args.get('resource_id')
         
         # Parse time range
         if request.args.get('start_time'):

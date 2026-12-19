@@ -12,6 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Textarea } from '@/components/ui/textarea';
 import { useAuth } from '@/hooks/useAuth';
 import { tesaApi } from '@/services/api/tesaApi';
+import { DeviceCommandHistory } from './DeviceCommandHistory';
 
 /** The API's limit: what a device and TESAIoT Scene can take. */
 const MAX_BYTES = 255;
@@ -70,6 +71,7 @@ export function DeviceCommandPanel({ deviceId }: { deviceId: string }) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
+  const [finished, setFinished] = useState(0);
 
   if (!canSend) return null;
 
@@ -87,53 +89,57 @@ export function DeviceCommandPanel({ deviceId }: { deviceId: string }) {
       setResult(failed(error));
     } finally {
       setSending(false);
+      setFinished((count) => count + 1);
     }
   };
 
   return (
-    <Card>
-      <CardHeader className="flex-col items-start justify-center gap-1 py-4">
-        <CardTitle>Send a command</CardTitle>
-        <CardDescription>
-          A JSON object published to device/{deviceId}/commands/config. The device must be connected to receive it.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <Textarea
-          aria-label="Command (JSON)"
-          className="font-mono"
-          rows={4}
-          spellCheck={false}
-          placeholder='{"led": 1}'
-          value={text}
-          onChange={(event) => {
-            setText(event.target.value);
-            setResult(null);
-          }}
-        />
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-sm text-muted-foreground">
-            {text.trim() === '' || bytes === null
-              ? 'Enter a JSON object, such as {"led": 1}'
-              : `${bytes} / ${MAX_BYTES} bytes${bytes > MAX_BYTES ? ': too long' : ''}`}
-          </span>
-          <Button onClick={send} disabled={!ready}>
-            {sending ? 'Sending…' : 'Send command'}
-          </Button>
-        </div>
-        {result && (
-          <Alert role="status" variant={VARIANTS[result.kind]} appearance="light" className="flex-col items-start gap-1">
-            <AlertTitle>{TITLES[result.kind]}</AlertTitle>
-            <AlertDescription>
-              {result.kind === 'sent' &&
-                'The MQTT broker accepted the command. This does not mean the device has done it: check its telemetry.'}
-              {result.kind === 'not_sent' && result.reason}
-              {result.kind === 'unconfirmed' &&
-                `The command may or may not reach the device. Check its telemetry before sending it again. (${result.reason})`}
-            </AlertDescription>
-          </Alert>
-        )}
-      </CardContent>
-    </Card>
+    <>
+      <Card>
+        <CardHeader className="flex-col items-start justify-center gap-1 py-4">
+          <CardTitle>Send a command</CardTitle>
+          <CardDescription>
+            A JSON object published to device/{deviceId}/commands/config. The device must be connected to receive it.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <Textarea
+            aria-label="Command (JSON)"
+            className="font-mono"
+            rows={4}
+            spellCheck={false}
+            placeholder='{"led": 1}'
+            value={text}
+            onChange={(event) => {
+              setText(event.target.value);
+              setResult(null);
+            }}
+          />
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-sm text-muted-foreground">
+              {text.trim() === '' || bytes === null
+                ? 'Enter a JSON object, such as {"led": 1}'
+                : `${bytes} / ${MAX_BYTES} bytes${bytes > MAX_BYTES ? ': too long' : ''}`}
+            </span>
+            <Button onClick={send} disabled={!ready}>
+              {sending ? 'Sending…' : 'Send command'}
+            </Button>
+          </div>
+          {result && (
+            <Alert role="status" variant={VARIANTS[result.kind]} appearance="light" className="flex-col items-start gap-1">
+              <AlertTitle>{TITLES[result.kind]}</AlertTitle>
+              <AlertDescription>
+                {result.kind === 'sent' &&
+                  'The MQTT broker accepted the command. This does not mean the device has done it: check its telemetry.'}
+                {result.kind === 'not_sent' && result.reason}
+                {result.kind === 'unconfirmed' &&
+                  `The command may or may not reach the device. Check its telemetry before sending it again. (${result.reason})`}
+              </AlertDescription>
+            </Alert>
+          )}
+        </CardContent>
+      </Card>
+      <DeviceCommandHistory deviceId={deviceId} reload={finished} />
+    </>
   );
 }

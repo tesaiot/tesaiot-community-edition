@@ -173,7 +173,8 @@ A device that listens for commands subscribes to
 `device/<id>/commands/config`. Send one from the device's page
 in the Admin UI (**Device Details → Command**, shown to users who may update
 devices): it answers **Sent**, **Not sent** with the reason, or **Unconfirmed**,
-which match `202`, `502`/`503` and `504` below. Or publish through the API:
+which match `202`, `502`/`503` and `504` below. Under the box are the device's
+last five commands from the audit log (when, who, what, result). Or publish through the API:
 
 ```bash
 TOKEN=<access_token of a user who may update devices>
@@ -199,6 +200,6 @@ curl -k -X POST https://localhost/api/v1/devices/sensor-01/commands/config \
   offline never gets it, and the device sends no reply on this route. Check its
   telemetry to see what it did.
 - Every command is in the audit log with who sent it, when and what:
-  `GET /api/v1/logs/audit?action=device.command`. It has two records with the
+  `GET /api/v1/logs/audit?action=device.command` (add `resource_id=<device id>` for one device). It has two records with the
   same `command_id`: `requested`, written before anything is published, then
   `success`, `failure` or `unconfirmed`.

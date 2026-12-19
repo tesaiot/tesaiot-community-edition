@@ -17,7 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sent. Who sent what is in the audit log (`action=device.command`), written
   before anything is published.
   The device page has a **Command** tab for it, which shows Sent, Not sent or
-  Unconfirmed.
+  Unconfirmed, and under it the device's last five commands: when, who, what
+  and the result. `GET /api/v1/logs/audit` takes `resource_id` to read one device's
+  records.
 - **`docs/{en,th}/mqtt-emqx.md` say which CA the MQTT TLS listeners send.**
   `8883`, `8884` and `8084` send the broker certificate and the intermediate CA,
   not the root, unlike `443`, `9443` and `9444`. The page shows how a client that

@@ -78,7 +78,7 @@ TimescaleDB/MongoDB
 
 ## การส่งคำสั่งไปยังอุปกรณ์
 
-อุปกรณ์ที่รอรับคำสั่งจะ subscribe topic `device/<id>/commands/config` ส่งได้จากหน้าอุปกรณ์ใน Admin UI (**Device Details → Command** เห็นเฉพาะผู้ใช้ที่มีสิทธิ์แก้ไขอุปกรณ์) หน้าเว็บตอบว่า **Sent** (ส่งแล้ว), **Not sent** (ไม่ได้ส่ง พร้อมเหตุผล) หรือ **Unconfirmed** (ไม่ยืนยัน) ซึ่งตรงกับ `202`, `502`/`503` และ `504` ด้านล่าง หรือส่งผ่าน API:
+อุปกรณ์ที่รอรับคำสั่งจะ subscribe topic `device/<id>/commands/config` ส่งได้จากหน้าอุปกรณ์ใน Admin UI (**Device Details → Command** เห็นเฉพาะผู้ใช้ที่มีสิทธิ์แก้ไขอุปกรณ์) หน้าเว็บตอบว่า **Sent** (ส่งแล้ว), **Not sent** (ไม่ได้ส่ง พร้อมเหตุผล) หรือ **Unconfirmed** (ไม่ยืนยัน) ซึ่งตรงกับ `202`, `502`/`503` และ `504` ด้านล่าง ใต้กล่องมีคำสั่งล่าสุด 5 รายการของอุปกรณ์นั้นจาก audit log (เวลา ผู้สั่ง คำสั่ง ผล) หรือส่งผ่าน API:
 
 ```bash
 TOKEN=<access_token ของผู้ใช้ที่มีสิทธิ์แก้ไขอุปกรณ์>
@@ -99,7 +99,7 @@ curl -k -X POST https://localhost/api/v1/devices/sensor-01/commands/config \
 | `503 AUDIT_UNAVAILABLE` | ไม่ได้ส่ง: เขียน audit log ไม่สำเร็จ |
 
 - ส่งแล้วไม่ได้แปลว่าอุปกรณ์ทำตามแล้ว ข้อความไม่ถูก retain อุปกรณ์ที่ออฟไลน์จะไม่ได้รับ และช่องทางนี้ไม่มีคำตอบกลับจากอุปกรณ์ ให้ดูผลจาก telemetry
-- ทุกคำสั่งมีบันทึกใน audit log ว่าใครส่ง เมื่อไร และส่งอะไร: `GET /api/v1/logs/audit?action=device.command` คำสั่งหนึ่งมีสองรายการที่ `command_id` เดียวกัน คือ `requested` ซึ่งเขียนก่อนส่ง ตามด้วย `success`, `failure` หรือ `unconfirmed`
+- ทุกคำสั่งมีบันทึกใน audit log ว่าใครส่ง เมื่อไร และส่งอะไร: `GET /api/v1/logs/audit?action=device.command` (เติม `resource_id=<device id>` เพื่อดูเฉพาะอุปกรณ์เดียว) คำสั่งหนึ่งมีสองรายการที่ `command_id` เดียวกัน คือ `requested` ซึ่งเขียนก่อนส่ง ตามด้วย `success`, `failure` หรือ `unconfirmed`
 
 ## ที่เก็บข้อมูล
 

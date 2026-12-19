@@ -331,3 +331,27 @@ class TestTheAnswer:
         assert r.get_json()['code'] == 'COMMAND_UNCONFIRMED'
         assert len(app.broker.published) == 1
         assert app.audit.statuses == ['requested', 'unconfirmed']
+
+
+def test_the_audit_log_can_be_read_for_one_device(app, modules, monkeypatch):
+    asked = []
+    service = sys.modules[f'{ROOT}.services.audit_service']
+    monkeypatch.setattr(service, 'audit_service', types.SimpleNamespace(
+        get_audit_logs=lambda user, filters, limit: asked.append(filters) or []), raising=False)
+    logging_service = types.ModuleType(f'{ROOT}.services.logging_service')
+    logging_service.logging_service = logging_service.LogType = logging_service.LogLevel = object()
+    extras = types.ModuleType('psycopg2.extras')
+    extras.RealDictCursor = object
+    psycopg2 = types.ModuleType('psycopg2')
+    psycopg2.extras, psycopg2.sql = extras, object()
+    for name, module in ((logging_service.__name__, logging_service), ('psycopg2', psycopg2), ('psycopg2.extras', extras)):
+        monkeypatch.setitem(sys.modules, name, module)
+    logs = _load('controllers.logs', 'controllers', 'logs.py')
+    flask_app = flask.Flask('logs')
+    flask_app.register_blueprint(logs.logs_bp, url_prefix='/api/v1/logs')
+
+    r = flask_app.test_client().get('/api/v1/logs/audit?action=device.command&resource_id=pump-1',
+                                    headers={'Authorization': 'Bearer operator@one.test'})
+
+    assert r.status_code == 200, r.get_data(as_text=True)
+    assert asked == [{'action': 'device.command', 'resource.id': 'pump-1'}]
