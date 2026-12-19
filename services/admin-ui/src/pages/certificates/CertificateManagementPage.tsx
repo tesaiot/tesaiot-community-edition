@@ -31,7 +31,6 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { CertificateMonitoringDashboard } from '@/features/certificates/components/CertificateMonitoringDashboard';
-import { CertificateRenewalDialog } from '@/features/certificates/components/CertificateRenewalDialog';
 import { ProvisioningMethodBadge } from '@/features/certificates/components/ProvisioningMethodBadge';
 import { Container } from '@/components/common/container';
 import { useAuth } from '@/hooks/useAuth';
@@ -64,8 +63,6 @@ export default function CertificateManagementPage() {
   const initialTab = searchParams.get('tab') || 'dashboard';
   const [activeTab, setActiveTab] = useState(validTabs.includes(initialTab) ? initialTab : 'dashboard');
 
-  const [selectedCertificate, setSelectedCertificate] = useState<Certificate | null>(null);
-  const [showRenewalDialog, setShowRenewalDialog] = useState(false);
   const [loading, setLoading] = useState(false);
 
   // Update URL when tab changes (persist tab state)
@@ -112,13 +109,6 @@ export default function CertificateManagementPage() {
 
   const handleCertificateRevoke = (certificate: Certificate) => {
     navigateToDeviceCertificate(certificate, 'lifecycle');
-  };
-
-  const handleRenewalComplete = (certificate: Certificate, newCertificate: any) => {
-    toast.success(`Certificate for ${certificate.deviceName} has been renewed successfully`);
-    setShowRenewalDialog(false);
-    setSelectedCertificate(null);
-    // TODO: Refresh certificate data
   };
 
   const handleBulkRenewal = () => {
@@ -293,13 +283,6 @@ export default function CertificateManagementPage() {
           )}
         </Tabs>
 
-        {/* Certificate Renewal Dialog */}
-        <CertificateRenewalDialog
-          open={showRenewalDialog}
-          onOpenChange={setShowRenewalDialog}
-          certificate={selectedCertificate}
-          onRenewalComplete={handleRenewalComplete}
-        />
       </div>
     </Container>
   );

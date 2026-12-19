@@ -7,7 +7,6 @@
 
 // Components
 export { CertificateMonitoringDashboard } from './components/CertificateMonitoringDashboard';
-export { CertificateRenewalDialog } from './components/CertificateRenewalDialog';
 export { CertificateStatusBadge, getCertificateInfo } from './components/CertificateStatusBadge';
 
 // Services

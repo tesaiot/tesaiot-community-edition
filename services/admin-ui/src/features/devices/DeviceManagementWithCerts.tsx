@@ -133,7 +133,6 @@ import {
 } from 'recharts';
 import QRCode from 'qrcode'; // QR code functionality for device provisioning
 import { CertificateGenerationDialog } from './components/CertificateGenerationDialog';
-import { CertificateRenewalDialog } from '@/features/certificates/components/CertificateRenewalDialog';
 import { Device, DeviceGroup, FirmwareUpdate } from './types/device.types';
 import { DEVICE_STATUS_COLORS, DEVICE_TYPE_COLORS, DEFAULT_NEW_DEVICE, TOAST_MESSAGES, DEVICE_API_ENDPOINTS, TELEMETRY_CHART_DATA } from './constants/device.constants';
 import { createFetchRealTelemetryData, generateFallbackData, getSmartChartDomain, generateSignalData, getStatusColor, getDeviceIcon } from './utils/deviceUtils';
@@ -268,8 +267,6 @@ export default function CompleteDeviceManagement() {
   const [setLoading] = useState<any>(() => () => {}); // Temporary for backward compatibility
   
   // Certificate renewal state
-  const [showRenewalDialog, setShowRenewalDialog] = useState(false);
-  const [selectedCertificateDevice, setSelectedCertificateDevice] = useState<Device | null>(null);
 
   // Create telemetry fetch function
   const fetchRealTelemetryData = createFetchRealTelemetryData(setRealTelemetryData, setTelemetryLoading);
@@ -324,7 +321,6 @@ export default function CompleteDeviceManagement() {
     setCertificateDialogDefaultTab('lifecycle');
     setShowCertificateDialog(true);
     // Optional: close legacy renewal dialog if it was open
-    setShowRenewalDialog(false);
   };
 
   useEffect(() => {
@@ -373,14 +369,6 @@ export default function CompleteDeviceManagement() {
       handledCertificateRedirect.current = null;
     }
   }, [deviceParam]);
-
-  const handleRenewalComplete = (certificate: any, newCertificate: any) => {
-    toast.success(`Certificate for ${selectedCertificateDevice?.name} has been renewed successfully`);
-    setShowRenewalDialog(false);
-    setSelectedCertificateDevice(null);
-    // Reload devices to get updated certificate info
-    reloadDevices();
-  };
 
   // ✅ EXTRACTED: loadOrganizations moved to useDeviceData hook
   
@@ -801,31 +789,6 @@ export default function CompleteDeviceManagement() {
         }}
       />
 
-      {/* Certificate Renewal Dialog */}
-      <CertificateRenewalDialog
-        open={showRenewalDialog}
-        onOpenChange={setShowRenewalDialog}
-        certificate={selectedCertificateDevice ? {
-          id: selectedCertificateDevice.id,
-          deviceId: (selectedCertificateDevice as any).device_id || selectedCertificateDevice.id,
-          deviceName: selectedCertificateDevice.name,
-          deviceType: selectedCertificateDevice.type,
-          status: selectedCertificateDevice.certificate?.status === 'revoked' ? 'revoked' :
-                  selectedCertificateDevice.certificate_info?.status === 'revoked' ? 'revoked' :
-                  (selectedCertificateDevice.certificate?.expiresAt || selectedCertificateDevice.certificate?.expires_at || selectedCertificateDevice.certificate_info?.expires_at || selectedCertificateDevice.certificate_expires_at) ? 
-                    (new Date(selectedCertificateDevice.certificate?.expiresAt || selectedCertificateDevice.certificate?.expires_at || selectedCertificateDevice.certificate_info?.expires_at || selectedCertificateDevice.certificate_expires_at) < new Date() ? 'expired' :
-                     (Math.floor((new Date(selectedCertificateDevice.certificate?.expiresAt || selectedCertificateDevice.certificate?.expires_at || selectedCertificateDevice.certificate_info?.expires_at || selectedCertificateDevice.certificate_expires_at).getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24)) <= 30 ? 'expiring' : 'active'))
-                    : 'expired',
-          issuedAt: selectedCertificateDevice.certificate?.issuedAt || selectedCertificateDevice.certificate?.issued_at || selectedCertificateDevice.certificate_info?.issued_at || selectedCertificateDevice.certificate_issued_at || '',
-          expiresAt: selectedCertificateDevice.certificate?.expiresAt || selectedCertificateDevice.certificate?.expires_at || selectedCertificateDevice.certificate_info?.expires_at || selectedCertificateDevice.certificate_expires_at || '',
-          daysUntilExpiry: (selectedCertificateDevice.certificate?.expiresAt || selectedCertificateDevice.certificate?.expires_at || selectedCertificateDevice.certificate_info?.expires_at || selectedCertificateDevice.certificate_expires_at) ? 
-            Math.floor((new Date(selectedCertificateDevice.certificate?.expiresAt || selectedCertificateDevice.certificate?.expires_at || selectedCertificateDevice.certificate_info?.expires_at || selectedCertificateDevice.certificate_expires_at).getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24)) : 0,
-          serialNumber: selectedCertificateDevice.certificate?.serialNumber || selectedCertificateDevice.certificate?.serial_number || selectedCertificateDevice.certificate_info?.serial || selectedCertificateDevice.certificate_serial || '',
-          algorithm: selectedCertificateDevice.certificate?.algorithm || 'RSA-2048',
-          organization: selectedCertificateDevice.organizationName
-        } : null}
-        onRenewalComplete={handleRenewalComplete}
-      />
       </div>
     </Container>
   );
