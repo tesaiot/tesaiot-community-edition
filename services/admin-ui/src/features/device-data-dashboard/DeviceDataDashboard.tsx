@@ -153,10 +153,10 @@ export const DeviceDataDashboard: React.FC = () => {
   // the list's status is a lifecycle state: being online is being seen lately
   const onlineDevices = devices.filter(d => countOnline([d]) === 1);
   const totalDevices = devices.length;
-  const totalMessages = devices.reduce((sum, d) => sum + (d.telemetry?.totalMessages || 0), 0);
-  const avgMessagesPerMin = Math.round(
-    devices.reduce((sum, d) => sum + (d.telemetry?.messagesPerMinute || 0), 0) / Math.max(onlineDevices.length, 1)
-  );
+  const counted = devices.map(d => d.telemetry?.totalMessages).filter((n): n is number => typeof n === 'number');
+  const totalMessages = counted.length ? counted.reduce((sum, n) => sum + n, 0).toLocaleString() : '-';
+  const rates = devices.map(d => d.telemetry?.messagesPerMinute).filter((r): r is number => typeof r === 'number');
+  const avgMessagesPerMin = rates.length ? Math.round(rates.reduce((sum, r) => sum + r, 0) / rates.length) : '-';
 
   if (loading) {
     return (
@@ -244,7 +244,7 @@ export const DeviceDataDashboard: React.FC = () => {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm text-muted-foreground">Total Messages</p>
-                <p className="text-2xl font-bold">{totalMessages.toLocaleString()}</p>
+                <p className="text-2xl font-bold">{totalMessages}</p>
               </div>
               <Zap className="h-8 w-8 text-yellow-600" />
             </div>
@@ -358,7 +358,7 @@ export const DeviceDataDashboard: React.FC = () => {
                         <span className="font-medium text-sm">{device.name}</span>
                       </div>
                       <p className="text-xs text-muted-foreground">{device.type}</p>
-                      {device.telemetry && (
+                      {device.telemetry?.messagesPerMinute !== undefined && (
                         <p className="text-xs mt-1">
                           {device.telemetry.messagesPerMinute} msg/min
                         </p>

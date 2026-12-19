@@ -52,9 +52,9 @@ export interface Device {
   public_key?: string; // Alternative backend field name
   key_encryption_enabled?: boolean; // Backend field for encryption enablement
   telemetry: {
-    messagesPerMinute: number;
-    dataUsage: number; // MB
-    uptime: number; // seconds
+    messagesPerMinute?: number; // absent: not measured per device
+    dataUsage?: number; // MB
+    uptime?: number; // seconds
     signalStrength?: number; // RSSI
     batteryLevel?: number; // percentage
   };

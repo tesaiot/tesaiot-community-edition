@@ -22,4 +22,10 @@ describe('DeviceStatsCards', () => {
     expect(figure('Offline')).toBe('2');
     expect(figure('Errors')).toBe('1');
   });
+
+  it('shows no message rate that nothing measured', () => {
+    const unmeasured = { status: 'active', lastSeen: new Date(), telemetry: {} } as unknown as Device;
+    render(<DeviceStatsCards devices={[unmeasured]} />);
+    expect(screen.getAllByText('Not measured per device').length).toBeGreaterThan(0);
+  });
 });

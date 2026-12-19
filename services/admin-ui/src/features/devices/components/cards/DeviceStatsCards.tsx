@@ -19,7 +19,8 @@ export function DeviceStatsCards({ devices }: DeviceStatsCardsProps) {
   const onlineCount = devices.filter(d => connectivity(d) === 'online').length;
   const offlineCount = devices.filter(d => connectivity(d) === 'offline').length;
   const errorCount = devices.filter(d => connectivity(d) === 'error').length;
-  const totalMessages = devices.reduce((sum, d) => sum + d.telemetry.messagesPerMinute, 0);
+  const rates = devices.map(d => d.telemetry?.messagesPerMinute).filter((r): r is number => typeof r === 'number');
+  const totalMessages = rates.length ? rates.reduce((sum, r) => sum + r, 0).toLocaleString() : '-';
   const onlinePercentage = devices.length > 0 ? Math.round((onlineCount / devices.length) * 100) : 0;
 
   return (
@@ -82,9 +83,9 @@ export function DeviceStatsCards({ devices }: DeviceStatsCardsProps) {
           <Activity className="h-4 w-4 text-blue-600" />
         </CardHeader>
         <CardContent>
-          <div className="text-2xl font-bold">{totalMessages.toLocaleString()}</div>
+          <div className="text-2xl font-bold">{totalMessages}</div>
           <p className="text-xs text-muted-foreground">
-            Total throughput
+            {rates.length ? 'Total throughput' : 'Not measured per device'}
           </p>
         </CardContent>
       </Card>
