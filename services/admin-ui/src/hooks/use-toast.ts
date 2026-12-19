@@ -5,126 +5,66 @@
  * Origin: TESAIoT Secure IoT Platform (relicensed subset for the Community Edition).
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import type { ReactNode } from 'react';
+import { toast as sonner } from 'sonner';
 
 export interface Toast {
   id: string;
   title?: string;
   description?: string;
-  action?: React.ReactNode;
-  variant?: 'default' | 'destructive';
+  action?: ReactNode;
+  variant?: 'default' | 'destructive' | 'warning';
   duration?: number;
 }
 
-interface ToastState {
-  toasts: Toast[];
-}
+/** `id`: give a message that can repeat a fixed one, so it is on screen once. */
+type ToastOptions = Omit<Toast, 'id'> & { id?: string };
+type ToastId = string | number;
 
-const listeners: Array<(state: ToastState) => void> = [];
-let memoryState: ToastState = { toasts: [] };
-
-function dispatch(action: any) {
-  memoryState = reducer(memoryState, action);
-  listeners.forEach((listener) => {
-    listener(memoryState);
-  });
-}
-
-function reducer(state: ToastState, action: any): ToastState {
-  switch (action.type) {
-    case 'ADD_TOAST':
-      return {
-        ...state,
-        toasts: [action.toast, ...state.toasts],
-      };
-    case 'UPDATE_TOAST':
-      return {
-        ...state,
-        toasts: state.toasts.map((t) =>
-          t.id === action.toast.id ? { ...t, ...action.toast } : t
-        ),
-      };
-    case 'DISMISS_TOAST':
-      return {
-        ...state,
-        toasts: state.toasts.filter((t) => t.id !== action.toastId),
-      };
-    case 'REMOVE_TOAST':
-      return {
-        ...state,
-        toasts: state.toasts.filter((t) => t.id !== action.toastId),
-      };
-    default:
-      return state;
+/**
+ * Callers pass on what a server answered (error.response.data.detail or .error),
+ * which can be an object or a list. React throws on those, so make text of them.
+ */
+function asText(value: unknown): string | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value)) return value.map(asText).filter(Boolean).join('; ');
+  if (typeof value === 'object') {
+    const { message, msg, error } = value as Record<string, unknown>;
+    const said = message ?? msg ?? error;
+    return typeof said === 'string' ? said : JSON.stringify(value);
   }
+  return String(value);
 }
 
-let toastCount = 0;
-
-function genId() {
-  toastCount = (toastCount + 1) % Number.MAX_VALUE;
-  return toastCount.toString();
-}
-
-type ToasterToast = Omit<Toast, 'id'>;
-
-function toast(props: ToasterToast) {
-  const id = genId();
-  const duration = props.duration ?? 5000;
-
-  dispatch({
-    type: 'ADD_TOAST',
-    toast: {
-      ...props,
-      id,
-      open: true,
-      onOpenChange: (open: boolean) => {
-        if (!open) dismiss(id);
-      },
-    },
-  });
-
-  if (duration > 0) {
-    setTimeout(() => {
-      dismiss(id);
-    }, duration);
-  }
-
-  return {
+/** Draws through sonner, the only toaster the app mounts (see App.tsx). */
+function show({ title, description, action, variant, duration }: ToastOptions, id?: ToastId): ToastId {
+  const draw = variant === 'destructive' ? sonner.error : variant === 'warning' ? sonner.warning : sonner;
+  const heading = asText(title);
+  const body = asText(description);
+  return draw(heading ?? body ?? '', {
     id,
+    description: heading ? body : undefined,
+    action,
+    duration: duration ?? 5000,
+  });
+}
+
+function dismiss(id?: ToastId) {
+  sonner.dismiss(id);
+}
+
+function toast(options: ToastOptions) {
+  const id = show(options, options.id);
+  return {
+    id: String(id),
     dismiss: () => dismiss(id),
-    update: (props: ToasterToast) => {
-      dispatch({
-        type: 'UPDATE_TOAST',
-        toast: { ...props, id },
-      });
+    update: (next: ToastOptions) => {
+      show(next, id);
     },
   };
-}
-
-function dismiss(toastId?: string) {
-  dispatch({
-    type: 'DISMISS_TOAST',
-    toastId,
-  });
 }
 
 export function useToast() {
-  const [state, setState] = useState<ToastState>(memoryState);
-
-  useEffect(() => {
-    listeners.push(setState);
-    return () => {
-      const index = listeners.indexOf(setState);
-      if (index > -1) {
-        listeners.splice(index, 1);
-      }
-    };
-  }, []);
-
-  return {
-    ...state,
-    toast,
-    dismiss,
-  };
+  return { toast, dismiss };
 }

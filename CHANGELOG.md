@@ -27,6 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The admin UI's pop-up messages appear again.** Downloading the CSV template,
+  downloading a device's QR code and errors in the notification panel were sent to
+  a component the app does not mount, so success and failure alike showed nothing.
+- **Archive all and Mark all as read are off when there is nothing to act on.**
+  This edition has no notification feed, and both buttons failed without saying so.
 - **Devices can be imported from a CSV file again.** The upload form read the
   API answer one level too deep, so every file, valid or not, ended in
   "Failed to validate CSV" and the import button never appeared.

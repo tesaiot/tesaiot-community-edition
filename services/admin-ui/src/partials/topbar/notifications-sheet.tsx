@@ -228,6 +228,7 @@ export function NotificationsSheet({ trigger, open, onOpenChange }: Notification
     } catch (error) {
       console.error('Error fetching notifications:', error);
       toast({
+        id: 'notifications-load',
         title: 'Error',
         description: 'Failed to load notifications',
         variant: 'destructive',
@@ -323,6 +324,7 @@ export function NotificationsSheet({ trigger, open, onOpenChange }: Notification
       setUnreadCount(unread);
     } else if (wsData.type === 'error') {
       toast({
+        id: 'notifications-stream',
         title: 'Notification stream error',
         description: wsData.message,
         variant: 'destructive'
@@ -718,14 +720,14 @@ export function NotificationsSheet({ trigger, open, onOpenChange }: Notification
           <Button 
             variant="outline" 
             onClick={handleArchiveAll}
-            disabled={isLoading}
+            disabled={isLoading || notifications.length === 0}
           >
             {isLoading ? 'Archiving...' : 'Archive all'}
           </Button>
           <Button 
             variant="outline" 
             onClick={handleMarkAllAsRead}
-            disabled={isLoading}
+            disabled={isLoading || notifications.length === 0}
           >
             {isLoading ? 'Marking...' : 'Mark all as read'}
           </Button>
