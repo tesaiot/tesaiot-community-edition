@@ -47,6 +47,7 @@ import {
 } from 'lucide-react';
 import { format, addYears, isValid } from 'date-fns';
 import { toast } from 'sonner';
+import { downloadCertificateBundle } from '../utils/certificateOperations';
 import { cn } from '@/lib/utils';
 
 interface Certificate {
@@ -75,7 +76,6 @@ interface RenewalOptions {
   keySize: string;
   validityPeriod: string;
   autoDownload: boolean;
-  revokeOld: boolean;
 }
 
 const ALGORITHM_OPTIONS = [
@@ -150,7 +150,6 @@ export function CertificateRenewalDialog({
     keySize: '2048',
     validityPeriod: '1',
     autoDownload: true,
-    revokeOld: true,
   });
   const [newCertificate, setNewCertificate] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
@@ -302,13 +301,11 @@ export function CertificateRenewalDialog({
       };
       setNewCertificate(issued);
 
-      // Optionally revoke old certificate
-      if (renewalOptions.revokeOld) {
-        await new Promise(resolve => setTimeout(resolve, 500));
-      }
-
       setRenewalStep(RenewalStep.COMPLETE);
       toast.success('Certificate renewed successfully!');
+      if (renewalOptions.autoDownload) {
+        await handleDownloadCertificate();
+      }
 
       if (onRenewalComplete) {
         onRenewalComplete(certificate, issued);
@@ -321,9 +318,14 @@ export function CertificateRenewalDialog({
     }
   };
 
-  const handleDownloadCertificate = () => {
-    // TODO: Implement actual certificate download
-    toast.success('Certificate bundle downloaded');
+  const handleDownloadCertificate = async () => {
+    if (!certificate) return;
+    try {
+      await downloadCertificateBundle(certificate.deviceId);
+      toast.success('Certificate bundle downloaded');
+    } catch {
+      toast.error('Could not download the certificate bundle');
+    }
   };
 
   const resetDialog = () => {
@@ -491,20 +493,6 @@ export function CertificateRenewalDialog({
               />
             </div>
 
-            <div className="flex items-center justify-between">
-              <div className="space-y-0.5">
-                <Label htmlFor="revoke-old">Revoke old certificate</Label>
-                <div className="text-sm text-muted-foreground">
-                  Automatically revoke the current certificate after successful renewal
-                </div>
-              </div>
-              <Switch
-                id="revoke-old"
-                checked={renewalOptions.revokeOld}
-                onCheckedChange={(checked) => setRenewalOptions(prev => ({ ...prev, revokeOld: checked }))}
-              />
-            </div>
-
             {/* Optional SANs (altNames) */}
             <div className="space-y-2">
               <Label htmlFor="alt-names" className="flex items-center gap-2">
@@ -595,12 +583,6 @@ export function CertificateRenewalDialog({
             <span className="text-sm font-medium">Algorithm:</span>
             <span className="text-sm">{renewalOptions.algorithm}</span>
           </div>
-          {renewalOptions.revokeOld && (
-            <div className="flex justify-between">
-              <span className="text-sm font-medium">Old certificate:</span>
-              <span className="text-sm text-yellow-600">Will be revoked</span>
-            </div>
-          )}
         </CardContent>
       </Card>
     </div>
