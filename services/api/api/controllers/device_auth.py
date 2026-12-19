@@ -348,10 +348,12 @@ def mobile_proxy_telemetry():
         if not org_api_key:
             return jsonify({'error': 'Missing organization API key'}), 401
         
-        # Verify org API key belongs to user's organization
+        from ..services import org_api_key_service
         user_org = g.current_user.get('organization_id')
-        # TODO: Implement org API key validation
-        
+        key = org_api_key_service.validate_api_key(org_api_key)
+        if not user_org or not key or key.get('organization_id') != user_org:
+            return jsonify({'error': 'Invalid organization API key'}), 401
+
         # Get proxy data
         data = request.get_json()
         if not data:
@@ -366,9 +368,14 @@ def mobile_proxy_telemetry():
         # Store telemetry with proxy information
         from ..core.database import get_db
         db = get_db()
-        
+        device_id = device_data.get('device_id')
+        if not isinstance(device_id, str) or not db.devices.find_one(
+                {'device_id': device_id, 'organization_id': user_org}):
+            return jsonify({'error': 'Device not found'}), 404
+
         telemetry_record = {
-            'device_id': device_data.get('device_id'),
+            'device_id': device_id,
+            'organization_id': user_org,
             'mac_address': device_data.get('mac_address'),
             'data': device_data.get('telemetry', {}),
             'rssi': device_data.get('rssi'),
