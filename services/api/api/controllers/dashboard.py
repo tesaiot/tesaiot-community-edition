@@ -22,6 +22,7 @@ from flask import Blueprint, request, jsonify, g, Response
 
 from ..core.auth import require_auth
 from ..core.rbac import RBAC
+from ..core.record_scope import organisation_filter, hide_origin
 from ..core.database import get_db, get_redis, get_vault
 import math
 from ..services.realtime_analytics_service import realtime_analytics_service
@@ -1342,7 +1343,9 @@ def get_realtime_security_analytics() -> Tuple[Response, int]:
                 'timestamp': {'$gte': time_filter},
                 'action': 'auth.login_failed'
             }
-            failed_logins = audit_service.collection.count_documents(failed_login_filter) if audit_service.collection is not None else 0
+            scope = organisation_filter(auth_user)
+            failed_logins = (audit_service.collection.count_documents({**failed_login_filter, **scope})
+                             if audit_service.collection is not None and scope is not None else 0)
 
             # Anomaly/threat scoring requires AI analytics, which is out of scope
             # for this distribution. Report neutral defaults from audit data only.
@@ -1630,12 +1633,13 @@ def get_realtime_security_analytics() -> Tuple[Response, int]:
 
         # Try to get recent failed login attempts from audit logs
         try:
+            scope = organisation_filter(auth_user)
             recent_failed = audit_service.collection.find(
-                {'action': 'auth.login_failed', 'timestamp': {'$gte': time_filter}},
+                {'action': 'auth.login_failed', 'timestamp': {'$gte': time_filter}, **scope},
                 {'username': 1, 'ip_address': 1, 'timestamp': 1, 'reason': 1}
-            ).sort('timestamp', -1).limit(10) if audit_service.collection else []
+            ).sort('timestamp', -1).limit(10) if audit_service.collection is not None and scope is not None else []
 
-            for attempt in recent_failed:
+            for attempt in hide_origin(auth_user, list(recent_failed)):
                 security_analytics['failed_auth_attempts']['recent_attempts'].append({
                     'username': attempt.get('username', 'unknown'),
                     'ip_address': attempt.get('ip_address', attempt.get('ip', '')),

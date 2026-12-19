@@ -478,3 +478,43 @@ class TestSecurityAnalyticsViolationRows:
         assert analytics(role)['rbac_violations'] == []
         assert rbac['privilege_escalation_attempts'] == 1
         assert rbac['unauthorized_api_calls'] == 1
+
+
+class _Failures:
+    """The audit collection, as far as the two failed-login queries use it. Like pymongo's, it has no truth value."""
+
+    def __init__(self):
+        self.asked = []
+
+    def __bool__(self):
+        raise NotImplementedError('compare with None instead')
+
+    def count_documents(self, query):
+        self.asked.append(query)
+        return 1
+
+    def find(self, query, fields=None):
+        self.asked.append(query)
+        rows = [{'username': 'x@one.test', 'ip_address': '10.0.0.7', 'timestamp': '2026-12-19T10:00:00'}]
+        return types.SimpleNamespace(sort=lambda *a: types.SimpleNamespace(limit=lambda n: rows))
+
+
+class TestWhoseFailedLogins:
+
+    def _read(self, analytics, monkeypatch, role):
+        failures = _Failures()
+        monkeypatch.setattr(sys.modules[f'{ROOT}.services.audit_service'].audit_service, 'collection', failures)
+        return analytics(role), failures
+
+    @pytest.mark.parametrize('role', ['admin', 'manager', 'user'])
+    def test_count_and_list_are_the_organisations_own(self, analytics, monkeypatch, role):
+        data, failures = self._read(analytics, monkeypatch, role)
+        assert [query.get('organization_id') for query in failures.asked] == ['org-1', 'org-1']
+        assert data['failed_auth_attempts']['count'] == 1
+        attempt = data['failed_auth_attempts']['recent_attempts'][0]
+        assert attempt['ip_address'] == ('10.0.0.7' if role == 'admin' else '')
+
+    def test_an_unknown_role_gets_none(self, analytics, monkeypatch):
+        data, failures = self._read(analytics, monkeypatch, 'no-such-role')
+        assert failures.asked == []
+        assert data['failed_auth_attempts'] == {'count': 0, 'recent_attempts': []}
