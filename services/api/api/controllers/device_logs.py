@@ -18,6 +18,7 @@ import logging
 from flask import Blueprint, request, jsonify, g
 from datetime import datetime
 
+from ..core import access_guard
 from ..core.auth import require_auth
 from ..core.database import db_manager
 from ..core.record_scope import organisation_filter, hide_origin, reads_device
@@ -358,6 +359,8 @@ def get_active_csr_workflows():
         workflow_collection = mongo_db['csr_workflow_status']
 
         query = {'status': 'in_progress'}
+        if not access_guard.crosses_organizations(g.current_user):
+            query['device_id'] = {'$in': access_guard.own_identifiers(mongo_db, g.current_user, None)}
 
         workflows_cursor = workflow_collection.find(query).sort('created_at', -1).skip(skip).limit(limit)
         workflows = []

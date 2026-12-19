@@ -29,6 +29,7 @@ from functools import wraps
 from datetime import datetime, timedelta
 from flask import request, jsonify, current_app, g
 from .database import get_db, get_redis
+from . import access_guard
 from .rbac import RBAC
 # from ..services.enhanced_certificate_validation import validate_device_certificate_enhanced, validate_with_circuit_breaker
 
@@ -137,6 +138,20 @@ def verify_token(token):
     except Exception as e:
         logger.error(f"Token verification error: {e}")
         return None, "Authentication error. Please try again."
+
+def _refused_by_guard():
+    """The floor under every logged-in route: see access_guard."""
+    try:
+        answer = access_guard.refusal(
+            get_db(), g.current_user, request.method, request.endpoint, request.view_args,
+            request.args.to_dict(), request.get_json(silent=True) if request.method not in access_guard.READS else None)
+    except Exception as e:  # cannot tell what the caller may reach: do not guess
+        logger.error(f"Access check failed for {request.path}: {e}")
+        return jsonify({'error': 'Authorization unavailable', 'code': 'AUTH_UNAVAILABLE'}), 503
+    if answer:
+        logger.warning(f"Refused {request.method} {request.path} for {g.current_user.get('email')}")
+        return jsonify(answer[1]), answer[0]
+    return None
 
 def require_auth(f):
     """
@@ -261,6 +276,9 @@ def require_auth(f):
             g.user_role = canonical_role
             g.organization_id = payload.get('organization_id')
 
+        refused = _refused_by_guard()
+        if refused:
+            return refused
         return f(*args, **kwargs)
     
     return decorated_function
@@ -552,6 +570,9 @@ def _validate_api_key_request(api_key, db, allow_org_key=False):
             'expires_at': {'$gt': datetime.utcnow()}
         })
         if api_key_record:
+            g.device_id = api_key_record.get('device_id')
+            g.organization_id = api_key_record.get('organization_id')
+            g.api_key_permissions = api_key_record.get('permissions') or []
             logger.debug(f"Valid hashed device API key used for device {api_key_record.get('device_id')}")
             return api_key_record, None
         logger.warning(f"Hashed device API key not found or expired (prefix {api_key[:12]}...)")
@@ -642,6 +663,10 @@ def require_auth_or_api_key(f):
                 return error_response
             g.api_key_record = api_key_record
             g.auth_method = 'api_key'
+            if getattr(g, 'current_user', None):
+                refused = _refused_by_guard()
+                if refused:
+                    return refused
             return f(*args, **kwargs)
         # No API key presented -> require a valid JWT.
         return require_auth(f)(*args, **kwargs)
@@ -1055,6 +1080,34 @@ def require_api_key_or_mtls(f):
     return decorated_function
 
 
+def _ingest_as_account(f):
+    """After require_auth: may this account send readings for what it names?"""
+    def decorated_function(*args, **kwargs):
+        from .rbac import Permission  # local import avoids a circular import
+        user = g.current_user
+        role = user.get('role')
+        if not RBAC.has_permission(role, Permission.TELEMETRY_INGEST):
+            logger.warning("Telemetry relay denied: role '%s' lacks TELEMETRY_INGEST", role)
+            return jsonify({
+                'error': 'Insufficient permissions for telemetry ingest',
+                'code': 'AUTH_FORBIDDEN'
+            }), 403
+        if not access_guard.crosses_organizations(user):
+            named, _ = access_guard.named_in(request.args.to_dict(), request.get_json(silent=True))
+            db = get_db()
+            if db is None or not all(access_guard.devices_named(db, value) for value in named):
+                status, answer = access_guard.NOT_FOUND
+                return jsonify(answer), status
+        # Only the service account is a relay. It does not get g.device_id: it
+        # submits for many devices, and only it may say a sample came over MQTT.
+        g.auth_method = 'service_relay' if role == 'service' else 'account'
+        g.relay_user = user.get('email')
+        g.relay_role = role
+        return f(*args, **kwargs)
+
+    return decorated_function
+
+
 def require_telemetry_ingest(f):
     """Authentication for telemetry-ingest endpoints.
 
@@ -1107,28 +1160,11 @@ def require_telemetry_ingest(f):
                 )
             return f(*args, **kwargs)
 
-        # 3. Trusted service relay via JWT bearing TELEMETRY_INGEST.
-        from .rbac import Permission  # local import avoids a circular import
-        auth_header = request.headers.get('Authorization', '')
-        parts = auth_header.split(' ')
+        # 3. A bearer token: the service account relays for any device, a
+        #    person only for their own organization's devices.
+        parts = request.headers.get('Authorization', '').split(' ')
         if len(parts) == 2 and parts[0].lower() == 'bearer':
-            payload, error_msg = verify_token(parts[1])
-            if payload:
-                role = RBAC.canonicalize_role(payload.get('role', 'user'))
-                if RBAC.has_permission(role, Permission.TELEMETRY_INGEST):
-                    g.auth_method = 'service_relay'
-                    g.relay_user = payload.get('email')
-                    g.relay_role = role
-                    # Intentionally NOT setting g.device_id - relay submits for
-                    # many devices.
-                    return f(*args, **kwargs)
-                logger.warning(
-                    "Telemetry relay denied: role '%s' lacks TELEMETRY_INGEST", role
-                )
-                return jsonify({
-                    'error': 'Insufficient permissions for telemetry ingest',
-                    'code': 'AUTH_FORBIDDEN'
-                }), 403
+            return require_auth(_ingest_as_account(f))(*args, **kwargs)
 
         logger.warning(f"No telemetry-ingest authentication provided for {request.path}")
         return jsonify({
