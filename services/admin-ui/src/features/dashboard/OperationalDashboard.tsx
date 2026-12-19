@@ -1161,6 +1161,7 @@ const OperationalDashboard: React.FC = () => {
       });
 
       // Extract security alerts from security analytics response
+      const securityData = securityAnalyticsRes as any;
       const securityAlerts = toArray<any>(securityData?.alerts ?? []);
       if (securityAlerts.length > 0) {
         const mappedSecurityAlerts: AlertItem[] = securityAlerts.slice(0, 5).map((alert) => ({
@@ -1243,7 +1244,6 @@ const OperationalDashboard: React.FC = () => {
           helper: 'Device inventory not reachable',
         },
       });
-      setSecurityScore(null);
       setSuccessRates({ apiSuccess: null, mqttSuccess: null });
       setMaintenanceMode(true);
     } finally {

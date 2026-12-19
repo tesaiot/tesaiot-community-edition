@@ -117,6 +117,8 @@ interface ApiKeyUsageDialogProps {
 
 // Updated interfaces for Priority 1 features
 interface MetricsData {
+  usage_count?: number;
+  status?: string;
   total_requests: number;
   successful_requests: number;
   failed_requests: number;
@@ -252,6 +254,11 @@ export function ApiKeyUsageDialog({
     toast.success('Usage data exported successfully');
   };
 
+  // CE collects only some of these; a missing value is shown as '-'
+  const measured = (value: number | undefined, unit = '') =>
+    typeof value === 'number' ? `${formatNumber(value)}${unit}` : '-';
+  const isActive = metrics?.is_active ?? (metrics?.status ? metrics.status === 'active' : undefined);
+
   const formatTimestamp = (timestamp: string) => {
     try {
       return format(parseISO(timestamp), 'MMM dd, HH:mm');
@@ -354,8 +361,9 @@ export function ApiKeyUsageDialog({
                   <Activity className="h-4 w-4 text-muted-foreground" />
                 </CardHeader>
                 <CardContent>
-                  <div className="text-2xl font-bold">{formatNumber(metrics?.total_requests || 0)}</div>
+                  <div className="text-2xl font-bold">{measured(metrics?.total_requests ?? metrics?.usage_count)}</div>
                   <p className="text-xs text-muted-foreground">
+                    {metrics?.total_requests === undefined && metrics?.usage_count !== undefined ? 'All time · ' : ''}
                     {metrics?.last_used ? `Last used ${formatTimestamp(metrics.last_used)}` : 'Never used'}
                   </p>
                 </CardContent>
@@ -367,8 +375,8 @@ export function ApiKeyUsageDialog({
                   <CheckCircle className="h-4 w-4 text-green-600" />
                 </CardHeader>
                 <CardContent>
-                  <div className="text-2xl font-bold">{metrics?.success_rate || 100}%</div>
-                  <Progress value={metrics?.success_rate || 100} className="mt-2" />
+                  <div className="text-2xl font-bold">{measured(metrics?.success_rate, '%')}</div>
+                  {typeof metrics?.success_rate === 'number' && <Progress value={metrics.success_rate} className="mt-2" />}
                 </CardContent>
               </Card>
 
@@ -378,9 +386,9 @@ export function ApiKeyUsageDialog({
                   <Zap className="h-4 w-4 text-muted-foreground" />
                 </CardHeader>
                 <CardContent>
-                  <div className="text-2xl font-bold">{metrics?.avg_response_time || 0}ms</div>
+                  <div className="text-2xl font-bold">{measured(metrics?.avg_response_time, 'ms')}</div>
                   <p className="text-xs text-muted-foreground">
-                    P95: {metrics?.p95_response_time || 0}ms
+                    P95: {measured(metrics?.p95_response_time, 'ms')}
                   </p>
                 </CardContent>
               </Card>
@@ -391,9 +399,9 @@ export function ApiKeyUsageDialog({
                   <AlertTriangle className="h-4 w-4 text-orange-600" />
                 </CardHeader>
                 <CardContent>
-                  <div className="text-2xl font-bold">{metrics?.rate_limit_hits || 0}</div>
+                  <div className="text-2xl font-bold">{measured(metrics?.rate_limit_hits)}</div>
                   <p className="text-xs text-muted-foreground">
-                    {metrics?.unique_ips || 0} unique IPs
+                    {measured(metrics?.unique_ips)} unique IPs
                   </p>
                 </CardContent>
               </Card>
@@ -595,34 +603,34 @@ export function ApiKeyUsageDialog({
                 <div className="grid gap-4 md:grid-cols-2">
                   <div className="space-y-2">
                     <div className="text-sm font-medium">Key Status</div>
-                    <Badge variant={metrics?.is_active ? 'default' : 'destructive'}>
-                      {metrics?.is_active ? 'Active' : 'Inactive'}
+                    <Badge variant={isActive === false ? 'destructive' : 'default'}>
+                      {isActive === undefined ? '-' : isActive ? 'Active' : 'Inactive'}
                     </Badge>
                   </div>
                   
                   <div className="space-y-2">
                     <div className="text-sm font-medium">Expiration</div>
                     <p className="text-sm">
-                      {metrics?.expires_at ? formatTimestamp(metrics.expires_at) : 'Never expires'}
+                      {metrics?.expires_at ? formatTimestamp(metrics.expires_at) : '-'}
                     </p>
                   </div>
                   
                   <div className="space-y-2">
                     <div className="text-sm font-medium">Unique IPs</div>
-                    <p className="text-sm">{metrics?.unique_ips || 0} different IP addresses</p>
+                    <p className="text-sm">{measured(metrics?.unique_ips)} different IP addresses</p>
                   </div>
                   
                   <div className="space-y-2">
                     <div className="text-sm font-medium">Data Transfer</div>
-                    <p className="text-sm">{metrics?.data_transfer_mb || 0} MB</p>
+                    <p className="text-sm">{measured(metrics?.data_transfer_mb, ' MB')}</p>
                   </div>
                 </div>
 
-                {metrics?.rate_limit_hits && metrics.rate_limit_hits > 0 && (
+                {(metrics?.rate_limit_hits ?? 0) > 0 && (
                   <Alert>
                     <AlertTriangle className="h-4 w-4" />
                     <AlertDescription>
-                      This API key hit rate limits {metrics.rate_limit_hits} times in the selected period.
+                      This API key hit rate limits {metrics?.rate_limit_hits} times in the selected period.
                       Consider increasing the rate limit if legitimate usage.
                     </AlertDescription>
                   </Alert>

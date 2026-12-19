@@ -12,6 +12,8 @@ export interface Organization {
   description?: string;
   plan: 'community' | 'starter' | 'business' | 'enterprise';
   status: 'active' | 'trial' | 'suspended' | 'inactive';
+  /** True only when storage use is actually measured. */
+  storage_available?: boolean;
   
   // Contact information
   contact: {

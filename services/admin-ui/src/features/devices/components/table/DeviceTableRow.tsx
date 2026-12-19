@@ -223,7 +223,7 @@ export function DeviceTableRow({
             <TooltipTrigger asChild>
               <span className={cn(
                 "text-sm cursor-help",
-                device.status === 'online' && device.telemetry?.messagesPerMinute > 0 
+                device.status === 'online' && (device.telemetry?.messagesPerMinute ?? 0) > 0 
                   ? "font-medium" 
                   : "text-muted-foreground"
               )}>
