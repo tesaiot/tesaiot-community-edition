@@ -61,6 +61,10 @@ curl -sk -o my-device.zip -H "Authorization: Bearer $TOKEN" \
   $BASE/api/v1/certificates/devices/my-device/certificate/download/bundle
 ```
 
+The bundle holds your private key: keep the file private. If the device has a
+registered public key, the key inside is encrypted to it
+(`<device_id>-private-key-encrypted.json` in place of `<device_id>.key`).
+
 The bundle contains `<device_id>.pem`, `<device_id>.key`, `ca-chain.pem`,
 `endpoints.json` and a rendered `mqtt_client_config.h`. Each example's own
 README says which of those it reads and under what name — they are **not**

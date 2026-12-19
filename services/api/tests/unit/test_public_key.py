@@ -5,7 +5,9 @@
 what a private key download answers once encryption is asked for or required."""
 
 import datetime
+import io
 import json
+import zipfile
 import sys
 import types
 
@@ -53,11 +55,16 @@ DEVICES = [
 ]
 
 
+# the private key is only kept, and so only downloadable, when the organization allows it
+KEPT = {'allow_server_side_key_gen': True, 'retain_private_key_at_rest': True}
+
+
 class _Db:
     def __init__(self, policy=None):
+        policy = {**KEPT, **(policy or {})}
         self.devices = Collection(*[dict(d, organization_id='org-1', certificate_serial='01',
                                          private_key=DEVICE_KEY) for d in DEVICES])
-        self.org_policies = Collection(*([{'organization_id': 'org-1', 'certificate': policy}] if policy else []))
+        self.org_policies = Collection({'organization_id': 'org-1', 'certificate': policy})
         self.users = Collection(USER)
         self.certificates = Collection()
 
@@ -191,3 +198,48 @@ class TestDownload:
     def test_never_plain_when_encrypted_was_asked_for(self, api, client, device):
         r = self.get(client, device, '?auto_encrypt=true')
         assert r.status_code == 400 and b'PRIVATE KEY' not in r.data
+
+    @pytest.mark.parametrize('off', list(KEPT))
+    def test_refused_unless_the_organisation_keeps_keys(self, api, client, off):
+        api.db = _Db({off: False})
+        r = self.get(client, 'bare-1')
+        assert r.status_code == 403 and b'PRIVATE KEY' not in r.data
+
+
+class TestBundle:
+
+    def get(self, client, device):
+        r = client.get(f'/certs/{device}/certificate/download/bundle', headers=HEADERS)
+        names = zipfile.ZipFile(io.BytesIO(r.data)) if r.status_code == 200 else None
+        return r, names
+
+    def test_sealed_to_a_registered_key(self, api, client):
+        r, bundle = self.get(client, 'gate-1')
+        assert r.status_code == 200, r.get_json()
+        assert r.headers['X-Key-Encrypted'] == 'true'
+        assert 'gate-1.key' not in bundle.namelist()
+        payload = json.loads(bundle.read('gate-1-private-key-encrypted.json'))
+        assert api.encryption.decrypt_private_key(payload, RSA_SECRET, 'gate-1') == DEVICE_KEY
+        assert not any(DEVICE_KEY.encode() in bundle.read(name) for name in bundle.namelist())
+
+    def test_the_first_delivery_to_a_device_without_one(self, api, client):
+        r, bundle = self.get(client, 'bare-1')
+        assert r.status_code == 200, r.get_json()
+        assert r.headers['X-Contains-Private-Key'] == 'true' and r.headers['X-Key-Encrypted'] == 'false'
+        assert bundle.read('bare-1.key').decode() == DEVICE_KEY
+
+    def test_never_plain_when_the_organisation_requires_encryption(self, api, client):
+        api.db = _Db({'one_time_encrypted_key_delivery': True})
+        r, _ = self.get(client, 'bare-1')
+        assert r.status_code == 400 and b'PRIVATE KEY' not in r.data
+
+
+class TestWhatADeviceTakes:
+
+    def test_a_key_its_downloads_can_be_encrypted_to(self, api):
+        api.keys.check_key_for_device(RSA_PUBLIC, {'type': 'gateway'})
+        api.keys.check_key_for_device(EC_PUBLIC, {'type': 'sensor'})
+
+    def test_anything_else_is_refused_with_what_is_accepted(self, api):
+        with pytest.raises(ValueError, match='ECC-P256; this key is RSA-2048'):
+            api.keys.check_key_for_device(RSA_PUBLIC, {'type': 'sensor'})

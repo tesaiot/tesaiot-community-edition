@@ -325,6 +325,11 @@ class KeyEscrowService:
             if not escrow_record:
                 return None
             
+            # another organization's escrow answers like one that does not exist
+            if user.get('role') != 'super_admin' \
+                    and escrow_record.get('organization_id') != user.get('organization_id'):
+                return None
+            
             # Check if user is authorized to view
             authorized_users = escrow_record['release_conditions']['authorized_users']
             if user.get('email') not in authorized_users and user.get('role') not in ['admin', 'super_admin']:

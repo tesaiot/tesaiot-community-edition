@@ -21,7 +21,7 @@ from bson import ObjectId
 from ..core.auth import require_auth
 from ..core.rbac import RBAC
 from ..core.database import get_vault_client
-from ..services.public_key import private_key_delivery
+from ..services.public_key import device_sealer, key_policy, private_key_delivery, usable_public_key
 from ..services.certificate_service import _build_mqtt_client_config_header_full, download_certificate_file as svc_download_certificate_file
 from ..services.vault_certificate_storage_service import vault_certificate_storage_service
 from ..services.vault_private_key_storage_service import vault_private_key_storage_service
@@ -489,6 +489,22 @@ Action: Please contact administrator or wait for synchronization
         # Generate response based on download type
         # Support both 'bundle' (canonical) and 'zip' (UI legacy) as complete bundle
         if download_type in ['bundle', 'zip']:
+            # The bundle is how a platform-made key first reaches its owner. It
+            # is sealed to the device's public key when one is registered, and
+            # must be when the organization's policy says so.
+            key_file, key_body, sealed = f'{device_id}.key', private_key, False
+            if not is_csr_device and private_key:
+                policy = (db.org_policies.find_one({'organization_id': organization_id}) or {}).get('certificate', {})
+                try:
+                    key_body, name, sealed = private_key_delivery(
+                        device, private_key, usable_public_key(device) is not None, policy, device_sealer(device))
+                except LookupError as e:
+                    return jsonify({'error': 'PUBLIC_KEY_REQUIRED', 'message': str(e)}), 400
+                except ValueError as e:
+                    return jsonify({'error': 'ENCRYPTION_FAILED', 'message': str(e)}), 400
+                if sealed:
+                    key_file = name
+
             # Create comprehensive ZIP bundle following best practices
             zip_buffer = io.BytesIO()
             with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zip_file:
@@ -507,7 +523,7 @@ Action: Please contact administrator or wait for synchronization
                 
                 # 5. Private Key (ONLY for non-CSR devices, per NIST SP 800-57)
                 if not is_csr_device and private_key:
-                    zip_file.writestr(f'{device_id}.key', private_key)
+                    zip_file.writestr(key_file, key_body)
                 
                 # 6. mqtt_client_config.h helper for embedded clients
                 try:
@@ -530,7 +546,7 @@ Action: Please contact administrator or wait for synchronization
                         auth_mode=device.get('auth_mode', 'mtls'),
                         ca_pem=ca_chain,
                         cert_pem=cert_data,
-                        key_pem=(private_key if (private_key and not is_csr_device) else None),
+                        key_pem=(private_key if (private_key and not is_csr_device and not sealed) else None),
                         algorithm_label=algo_label
                     )
                     zip_file.writestr('mqtt_client_config.h', header_text)
@@ -564,7 +580,8 @@ BUNDLE CONTENTS
    - data_telemetry.c    - Source with JSON serialization code
    - README.md           - Usage documentation
 7. README.txt            - This implementation guide
-{f'8. {device_id}.key     - Private key (KEEP SECURE!)' if not is_csr_device and private_key else ''}
+{f'8. {key_file}     - Private key (KEEP SECURE!)' if not is_csr_device and private_key else ''}
+{f'   It is encrypted to the registered public key: recover {device_id}.key with the matching private key.' if sealed else ''}
 
 {'⚠️  IMPORTANT: Private key not included (you manage it)' if is_csr_device else ''}
 
@@ -660,7 +677,9 @@ Platform Version: v2025.08
                 headers={
                     'Content-Disposition': f'attachment; filename={bundle_name}',
                     'X-Certificate-Type': 'CSR-Based' if is_csr_device else 'Platform-PKI',
-                    'X-Certificate-Serial': cert_serial or 'pending'
+                    'X-Certificate-Serial': cert_serial or 'pending',
+                    'X-Contains-Private-Key': 'true' if (private_key and not is_csr_device) else 'false',
+                    'X-Key-Encrypted': 'true' if sealed else 'false'
                 }
             )
         
@@ -699,22 +718,21 @@ Platform Version: v2025.08
         # Note: 'https-mtls-bundle' handled by service fast-path above to avoid duplication
 
         elif download_type == 'device-key' and not is_csr_device:
+            if not all(key_policy(db, organization_id)):
+                return jsonify({
+                    'error': 'DOWNLOAD_FORBIDDEN',
+                    'message': 'Private key download is disabled by the certificate policy'
+                }), 403
             if not private_key:
                 return jsonify({
                     'error': 'Private key not available',
                     'reason': 'Key may not be stored or device uses external key management'
                 }), 404
-            from ..services.key_encryption_service import (
-                encrypt_private_key_for_device, get_encryption_tier_for_device)
             policy = (db.org_policies.find_one({'organization_id': organization_id}) or {}).get('certificate', {})
-
-            def encrypt(key, public_key):
-                tier = get_encryption_tier_for_device(device.get('type', 'sensor'), device.get('capabilities', {}))
-                return encrypt_private_key_for_device(key, public_key, device.get('device_id'), tier)
 
             requested = request.args.get('auto_encrypt', '').lower() in ('1', 'true', 'yes')
             try:
-                content, filename, encrypted = private_key_delivery(device, private_key, requested, policy, encrypt)
+                content, filename, encrypted = private_key_delivery(device, private_key, requested, policy, device_sealer(device))
             except LookupError as e:
                 return jsonify({'error': 'PUBLIC_KEY_REQUIRED', 'message': str(e)}), 400
             except ValueError as e:
@@ -725,6 +743,7 @@ Platform Version: v2025.08
                 headers={
                     'Content-Disposition': f'attachment; filename={filename}',
                     'X-Key-Encrypted': 'true' if encrypted else 'false',
+                    'X-Contains-Private-Key': 'true',
                     'X-Warning': 'Private key - handle with extreme care'
                 }
             )

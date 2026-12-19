@@ -2,6 +2,7 @@
 and how a private key is handed over once one is registered."""
 
 import json
+import os
 from datetime import datetime, timezone
 
 CURVES = {'secp256r1': 'ECDSA-P256', 'secp384r1': 'ECDSA-P384'}
@@ -62,6 +63,45 @@ def usable_public_key(device, now=None):
     if expires and _as_utc(expires) <= (now or datetime.now(timezone.utc)):
         return None
     return registered['key']
+
+
+def device_sealer(device):
+    """The ``encrypt`` argument of private_key_delivery for this device."""
+    def encrypt(key, public_key):
+        from .key_encryption_service import encrypt_private_key_for_device, get_encryption_tier_for_device
+        tier = get_encryption_tier_for_device(device.get('type', 'sensor'), device.get('capabilities', {}))
+        return encrypt_private_key_for_device(key, public_key, device.get('device_id'), tier)
+    return encrypt
+
+
+def key_policy(db, organization_id):
+    """(server-side key generation allowed, key kept at rest) for an organization."""
+    policy = (db.org_policies.find_one({'organization_id': organization_id}) or {}).get('certificate', {})
+
+    def flag(name, variable):
+        return policy.get(name, os.environ.get(variable, 'false').lower() in ('1', 'true', 'yes'))
+
+    return (flag('allow_server_side_key_gen', 'ALLOW_SERVER_SIDE_KEY_GEN'),
+            flag('retain_private_key_at_rest', 'RETAIN_PRIVATE_KEY_AT_REST'))
+
+
+def check_key_for_device(pem, device):
+    """ValueError naming the accepted key types when downloads to this device
+    could not be encrypted to ``pem``."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from .key_encryption_service import TIER_ENCRYPTION_CONFIG, get_encryption_tier_for_device
+
+    key = serialization.load_pem_public_key(pem.encode('ascii'))
+    if isinstance(key, rsa.RSAPublicKey):
+        given = f'RSA-{key.key_size}'
+    else:
+        given = {'secp256r1': 'ECC-P256', 'secp384r1': 'ECC-P384'}.get(key.curve.name, key.curve.name)
+    device_type = device.get('type') or 'sensor'
+    tier = get_encryption_tier_for_device(device_type, device.get('capabilities') or {})
+    accepted = [a.value for a in TIER_ENCRYPTION_CONFIG[tier]['supported_device_keys']]
+    if given not in accepted:
+        raise ValueError(f"A {device_type} device takes {', '.join(accepted)}; this key is {given}")
 
 
 def private_key_delivery(device, private_key, requested, policy, encrypt):

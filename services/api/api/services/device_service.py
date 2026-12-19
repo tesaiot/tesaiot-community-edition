@@ -2197,6 +2197,13 @@ def register_device_public_key(device_id, public_key_pem, user, enable_encryptio
                 'error': 'Device not found or access denied'
             }
         
+        # A key that downloads cannot be encrypted to is refused now
+        from .public_key import check_key_for_device
+        try:
+            check_key_for_device(public_key_pem, device)
+        except ValueError as e:
+            return {'success': False, 'error': str(e)}
+        
         # Check if key is already registered (by fingerprint)
         existing_device = db.devices.find_one({
             'device_public_key.fingerprint': key_info['fingerprint'],
