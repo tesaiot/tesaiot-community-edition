@@ -103,7 +103,12 @@ listener (`:8884`).
 
 The key is presented as `X-API-Key` to APISIX, which applies a route-level
 rate limit (shared, not per-device in standalone mode) and forwards to the API,
-where the key is validated. There is no per-key rate limit. See
+where the key is validated. There is no per-key rate limit.
+
+A device key sends for its own device. A standard API key that belongs to an
+organization or a user, and is not bound to a device, can send readings for
+**any device of that organization**: give it only to a system you would trust
+with all of them. See
 [api-gateway-apisix.md](api-gateway-apisix.md).
 
 ### 3.4 QR / zero-touch provisioning

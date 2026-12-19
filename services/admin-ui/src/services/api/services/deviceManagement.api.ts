@@ -25,9 +25,7 @@ import type {
   RegenerateApiKeyResponse,
   RegenerateApiKeyRequest,
   DownloadServerTlsBundleOptions,
-  DownloadErrorCallback,
-  GetDeviceApiKeyInfoResponse,
-  DeviceApiKeyInfo
+  DownloadErrorCallback
 } from '../types/deviceManagement.types';
 
 /**
@@ -186,37 +184,6 @@ export class DeviceManagementApiService {
       data || {}
     );
     return response;
-  }
-
-  /**
-   * Get device API key info (metadata only, no plaintext key)
-   *
-   * Returns API key metadata including:
-   * - key_prefix: First part of key for identification (e.g., "tesaiot_dev_1e2f...")
-   * - created_at: When the key was generated
-   * - expires_at: When the key will expire
-   * - last_used: Last time the key was used (null if never)
-   * - usage_count: Number of times the key has been used
-   *
-   * NOTE: The actual API key is never returned - it was shown only once during creation
-   *
-   * @param deviceId - Device identifier
-   * @returns API key metadata or null if no active key exists
-   * @throws {AxiosError} If device not found or request fails
-   */
-  async getDeviceApiKeyInfo(deviceId: string): Promise<DeviceApiKeyInfo | null> {
-    try {
-      const response = await this.api.get<GetDeviceApiKeyInfoResponse>(
-        `/api/v1/devices/${deviceId}/api-key`
-      );
-      return response.data?.api_key_info || null;
-    } catch (error: any) {
-      // 404 means no active API key - not an error condition
-      if (error.response?.status === 404) {
-        return null;
-      }
-      throw error;
-    }
   }
 
   /**
