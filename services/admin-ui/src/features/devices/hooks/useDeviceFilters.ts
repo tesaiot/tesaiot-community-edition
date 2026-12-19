@@ -7,6 +7,7 @@
 
 import { useState, useMemo } from 'react';
 import { Device } from '../types/device.types';
+import { connectivity } from '../types/connectivity';
 
 /**
  * Custom hook for managing device filters
@@ -25,7 +26,8 @@ export function useDeviceFilters(devices: Device[]) {
         device.serialNumber.toLowerCase().includes(searchTerm.toLowerCase());
       
       const matchesType = filterType === 'all' || device.type === filterType;
-      const matchesStatus = filterStatus === 'all' || device.status === filterStatus;
+      const matchesStatus =
+        filterStatus === 'all' || device.status === filterStatus || connectivity(device) === filterStatus;
       const matchesOrg = filterOrg === 'all' || device.organizationId === filterOrg;
       
       return matchesSearch && matchesType && matchesStatus && matchesOrg;

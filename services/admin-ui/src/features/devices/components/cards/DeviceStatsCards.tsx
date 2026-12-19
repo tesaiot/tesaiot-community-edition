@@ -9,15 +9,16 @@ import React from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Wifi, WifiOff, AlertTriangle, Activity } from 'lucide-react';
 import { Device } from '../../types/device.types';
+import { connectivity } from '../../types/connectivity';
 
 interface DeviceStatsCardsProps {
   devices: Device[];
 }
 
 export function DeviceStatsCards({ devices }: DeviceStatsCardsProps) {
-  const onlineCount = devices.filter(d => d.status === 'online').length;
-  const offlineCount = devices.filter(d => d.status === 'offline').length;
-  const errorCount = devices.filter(d => d.status === 'error').length;
+  const onlineCount = devices.filter(d => connectivity(d) === 'online').length;
+  const offlineCount = devices.filter(d => connectivity(d) === 'offline').length;
+  const errorCount = devices.filter(d => connectivity(d) === 'error').length;
   const totalMessages = devices.reduce((sum, d) => sum + d.telemetry.messagesPerMinute, 0);
   const onlinePercentage = devices.length > 0 ? Math.round((onlineCount / devices.length) * 100) : 0;
 
