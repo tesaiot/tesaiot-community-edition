@@ -1739,8 +1739,8 @@ def download_certificate_file(device_id, file_type, user, skip_audit=False, auto
             # Check if auto-encryption is requested
             if auto_encrypt:
                 # Prefer registered device public key; if missing, derive from certificate or private key
-                device_public_key = device.get('device_public_key', {})
-                public_key_pem = device_public_key.get('key') if isinstance(device_public_key, dict) else None
+                from .public_key import usable_public_key
+                public_key_pem = usable_public_key(device)
                 if not public_key_pem:
                     try:
                         # Derive from device certificate first

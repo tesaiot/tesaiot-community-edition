@@ -10,7 +10,7 @@ Certificate Download Routes - Best Practices Implementation
 Implements CSR certificate downloads following RFC standards and NIST guidelines
 """
 
-from flask import Blueprint, Response, jsonify, g
+from flask import Blueprint, Response, jsonify, g, request
 import logging
 import zipfile
 import io
@@ -21,6 +21,7 @@ from bson import ObjectId
 from ..core.auth import require_auth
 from ..core.rbac import RBAC
 from ..core.database import get_vault_client
+from ..services.public_key import private_key_delivery
 from ..services.certificate_service import _build_mqtt_client_config_header_full, download_certificate_file as svc_download_certificate_file
 from ..services.vault_certificate_storage_service import vault_certificate_storage_service
 from ..services.vault_private_key_storage_service import vault_private_key_storage_service
@@ -703,15 +704,31 @@ Platform Version: v2025.08
                     'error': 'Private key not available',
                     'reason': 'Key may not be stored or device uses external key management'
                 }), 404
+            from ..services.key_encryption_service import (
+                encrypt_private_key_for_device, get_encryption_tier_for_device)
+            policy = (db.org_policies.find_one({'organization_id': organization_id}) or {}).get('certificate', {})
+
+            def encrypt(key, public_key):
+                tier = get_encryption_tier_for_device(device.get('type', 'sensor'), device.get('capabilities', {}))
+                return encrypt_private_key_for_device(key, public_key, device.get('device_id'), tier)
+
+            requested = request.args.get('auto_encrypt', '').lower() in ('1', 'true', 'yes')
+            try:
+                content, filename, encrypted = private_key_delivery(device, private_key, requested, policy, encrypt)
+            except LookupError as e:
+                return jsonify({'error': 'PUBLIC_KEY_REQUIRED', 'message': str(e)}), 400
+            except ValueError as e:
+                return jsonify({'error': 'ENCRYPTION_FAILED', 'message': str(e)}), 400
             return Response(
-                private_key,
-                mimetype='application/x-pem-file',
+                content,
+                mimetype='application/json' if encrypted else 'application/x-pem-file',
                 headers={
-                    'Content-Disposition': f'attachment; filename={device_id}.key',
+                    'Content-Disposition': f'attachment; filename={filename}',
+                    'X-Key-Encrypted': 'true' if encrypted else 'false',
                     'X-Warning': 'Private key - handle with extreme care'
                 }
             )
-        
+
         elif download_type == 'trustm-starter-bundle':
             # Safety net: if flow reaches here, fall back to service helper
             return _render_trustm_starter_bundle()

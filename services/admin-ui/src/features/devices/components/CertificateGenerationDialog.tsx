@@ -815,9 +815,9 @@ export const CertificateGenerationDialog: React.FC<CertificateGenerationDialogPr
         
         if (response.status === 503) {
           throw new Error('Vault PKI service unavailable');
-        } else if (response.status === 500) {
+        } else if (response.status === 500 || response.status === 400) {
           const errorData = await response.json().catch(() => ({ error: 'Unknown error' }));
-          throw new Error(errorData.error || 'Certificate generation failed');
+          throw new Error(errorData.message || errorData.error || 'Certificate generation failed');
         } else {
           throw new Error(`Download failed (${response.status})`);
         }
