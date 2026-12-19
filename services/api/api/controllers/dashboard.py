@@ -1658,6 +1658,55 @@ def _calculate_threat_level(anomaly_score: float, active_threats: int, failed_lo
         return 'minimal'
 
 
+# [MODULARIZE:END] - Previous section
+
+
+# [MODULARIZE:START] - GeographicAnalyticsService# Description: Geographic distribution and location-based analytics
+# Dependencies: geopy, folium (for maps)
+# Estimated Size: 200 lines
+# Priority: LOW
+@dashboard_bp.route('/analytics/geographic', methods=['GET'])
+@require_auth
+def get_geographic_analytics() -> Tuple[Response, int]:
+    """
+    Get real-time geographic analytics based on device location data from MongoDB.
+    REFACTORED to use DashboardStatsService (Phase 3 Day 5).
+
+    Query Parameters:
+        - organization_id: Filter by organization (optional)
+        - aggregation: 'country', 'city', 'coordinates' (default: 'country')
+
+    Returns:
+        200: Geographic analytics data with real device locations
+        500: Server error
+    """
+    try:
+        organization_id = request.args.get('organization_id')
+        aggregation = request.args.get('aggregation', 'country')
+
+        db = get_db()
+        if db is None:
+            return jsonify({'error': 'Database not available'}), 500
+
+        # Use DashboardStatsService (extracted Phase 3 Day 5)
+        stats_service = DashboardStatsService()
+        geographic_data = stats_service.get_geographic_analytics(
+            db=db,
+            user=g.current_user,
+            organization_id=organization_id,
+            aggregation=aggregation
+        )
+
+        return jsonify(geographic_data), 200
+
+    except Exception as e:
+        logger.error(f"Geographic analytics error: {e}", exc_info=True)
+        return jsonify({
+            'error': 'Geographic analytics temporarily unavailable',
+            'details': str(e),
+            'timestamp': datetime.now().isoformat()
+        }), 500
+
 
 def _get_telemetry_analytics(organization_id: str = None) -> Dict:
     """Get telemetry analytics from TimescaleDB"""
