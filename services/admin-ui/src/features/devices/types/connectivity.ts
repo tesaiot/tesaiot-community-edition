@@ -15,3 +15,11 @@ export function connectivity(device: Device, now: number = Date.now()): string {
   const seen = device.lastSeen ? device.lastSeen.getTime() : 0;
   return now - seen < ONLINE_WINDOW_MS ? 'online' : 'offline';
 }
+
+/** How many devices of an API list (which names the time last_seen) are online. */
+export function countOnline(rows: any[], now: number = Date.now()): number {
+  return rows.filter((row) => {
+    const seen = row.last_seen || row.lastSeen;
+    return connectivity({ ...row, lastSeen: seen ? new Date(seen) : null }, now) === 'online';
+  }).length;
+}

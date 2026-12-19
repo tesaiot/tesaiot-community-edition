@@ -31,6 +31,7 @@ import { useAuth } from '@/hooks/useAuth';
 // Import new dashboard components
 import { SimpleDashboardBuilder } from './components/SimpleDashboardBuilder';
 import { ExcelStyleDataGrid } from './components/ExcelStyleDataGrid';
+import { countOnline } from '@/features/devices/types/connectivity';
 
 interface Device {
   id: string;
@@ -149,7 +150,8 @@ export const DeviceDataDashboard: React.FC = () => {
     }
   };
 
-  const onlineDevices = devices.filter(d => d.status === 'online');
+  // the list's status is a lifecycle state: being online is being seen lately
+  const onlineDevices = devices.filter(d => countOnline([d]) === 1);
   const totalDevices = devices.length;
   const totalMessages = devices.reduce((sum, d) => sum + (d.telemetry?.totalMessages || 0), 0);
   const avgMessagesPerMin = Math.round(
