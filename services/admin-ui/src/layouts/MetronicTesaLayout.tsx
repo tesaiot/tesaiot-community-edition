@@ -61,7 +61,6 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { MenuTooltip } from "@/components/ui/menu-tooltip";
-import { ETSIComplianceBadge } from '@/features/dashboard/components/ETSIComplianceBadge';
 import '@/css/metronic-sidebar.css';
 import { isFeatureEnabled } from '@/config/features.config';
 import { NotificationsSheet } from '@/partials/topbar/notifications-sheet';
@@ -799,8 +798,6 @@ export const MetronicTesaLayout: React.FC = () => {
               )}
             </Button>
 
-            {/* Compliance Status */}
-            <ETSIComplianceBadge score={hasFeature('etsiFull') ? 13 : 5} total={13} />
 
             {/* Upgrade CTA removed for the Community Edition (self-host, Apache-2.0):
                 it opened a commercial pricing/upgrade page, which is not appropriate
