@@ -356,6 +356,8 @@ def get_usage_overview() -> Tuple[Response, int]:
         timeframe = request.args.get('timeframe', 'day')
         organization_id = request.args.get('organization_id')
         user_role = g.current_user.get('role', '') if hasattr(g, 'current_user') else ''
+        if not (user_role == 'super_admin' or RBAC.is_platform_admin(g.current_user)):
+            organization_id = g.current_user.get('organization_id') or 'no-organization'
 
         db = get_db()
 
