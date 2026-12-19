@@ -194,3 +194,13 @@ def test_a_view_only_account_changes_only_itself_and_gets_no_secret(routes):
                for actor, answer in calls(r, ('viewer',))
                if effects(answer) and (r['method'] != 'GET' or answer['leaked'])]
     assert touched == []
+
+
+def test_a_view_only_account_can_still_look_after_itself(routes):
+    mine = OWN_ACCOUNT + ('/api/v1/auth/logout', '/api/v1/auth/refresh', '/api/v1/auth/change-password',
+                          '/api/v1/users/me/change-password')
+    seen = {r['rule'] for r in routes if r['rule'] in mine and r['method'] != 'GET'}
+    assert seen == set(mine)
+    refused = [(name(r), answer['status']) for r in routes if r['rule'] in mine and r['method'] != 'GET'
+               for _, answer in calls(r, ('viewer',)) if answer['status'] == 403]
+    assert refused == []
