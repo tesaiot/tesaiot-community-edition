@@ -7,6 +7,98 @@ Apache-2.0 สำหรับการติดตั้งใช้งานเ
 โดยสกัดมาจาก TESAIoT Secure IoT Platform ฉบับเต็ม เป้าหมายคือให้ทีมขนาดเล็กสามารถยกแพลตฟอร์ม
 IoT ที่ปลอดภัยขึ้นมาใช้งานได้ด้วยคำสั่งเดียว บนเครื่องเดียว โดยไม่ต้องพึ่งพาบริการคลาวด์ภายนอก
 
+## ทำอะไรได้แล้ว
+
+ทุกงานด้านล่างทำได้จากหน้าเว็บผู้ดูแล หรือด้วยคำสั่งเดียว ภาพถ่ายจากระบบรุ่น v1.4.0 จริง ใช้อุปกรณ์และข้อมูลตัวอย่าง และเปลี่ยนชื่อบัญชีในภาพแล้ว
+
+### เพิ่มอุปกรณ์
+
+ลงทะเบียนอุปกรณ์ เลือกวิธียืนยันตัวตน (server TLS ใช้รหัสผ่าน หรือ mutual TLS ใช้ใบรับรองของอุปกรณ์เอง) และดูอุปกรณ์ทั้งหมดในรายการเดียว คู่มือ: [การลงทะเบียนอุปกรณ์](docs/th/device-management.md#การลงทะเบียนอุปกรณ์)
+
+![เพิ่มอุปกรณ์](docs/images/screenshots/screen-add-device.png)
+
+![รายการอุปกรณ์](docs/images/screenshots/screen-devices.png)
+
+### นำเข้าอุปกรณ์หลายตัวจากไฟล์ CSV
+
+อัปโหลดไฟล์ ดูตัวอย่างก่อน แล้วจึงนำเข้า แถวที่ไม่ถูกสร้างจะบอกเหตุผล คู่มือ: [นำเข้าจาก CSV](docs/th/device-management.md#นำเข้าอุปกรณ์หลายตัวจากไฟล์-csv)
+
+![นำเข้าจาก CSV](docs/images/screenshots/screen-csv-import.png)
+
+### ดูข้อมูลสดจากอุปกรณ์
+
+เปิดอุปกรณ์เพื่อดูค่าล่าสุดและกราฟ รับข้อมูลได้ทั้งทาง MQTT และ HTTPS คู่มือ: [แดชบอร์ด telemetry](docs/th/telemetry-dashboard.md)
+
+![ข้อมูลสด](docs/images/screenshots/screen-telemetry.png)
+
+### สั่งอุปกรณ์ และดูว่าใครสั่ง
+
+อุปกรณ์ต้อง subscribe `device/<id>/commands/config` (โค้ดตัวอย่างในแท็บ Credentials ของ v1.4.0 ใช้ topic อื่น ให้ใช้ค่านี้แทน) ส่งคำสั่ง JSON สั้นๆ จากแท็บ **Command** ระบบแสดงห้ารายการล่าสุดพร้อมเวลาและผู้สั่ง และบันทึกทุกคำสั่งไว้ใน audit log คู่มือ: [การส่งคำสั่ง](docs/th/device-management.md#การส่งคำสั่งไปยังอุปกรณ์)
+
+![ส่งคำสั่ง](docs/images/screenshots/screen-command.png)
+
+### ต่อ TESAIoT Dev Kit
+
+ต้องใช้เฟิร์มแวร์ MicroPython ของ Dev Kit **2.8.9 ขึ้นไป** ([หน้าดาวน์โหลด](https://github.com/tesaiot/tesaiot-pse84-devkit-sdk/releases))
+
+1. ใบรับรองของเซิร์ฟเวอร์ต้องออกให้ที่อยู่ที่บอร์ดเรียก ตั้งครั้งเดียวด้วย `make set-domain DOMAIN=<ชื่อหรือ IP>` แล้ว `make init-pki`
+2. เพิ่มอุปกรณ์ ตั้งรหัสผ่านด้วยปุ่ม **Reset Password** และนำไฟล์ `ca-root.pem` จากชุด Server-TLS ของอุปกรณ์นั้น
+3. ต่อบอร์ดเข้า Wi-Fi แล้วรัน
+
+```python
+import json, time, mqtt        # ต่อ Wi-Fi ก่อน
+
+CA = """-----BEGIN CERTIFICATE-----
+วางเนื้อหา ca-root.pem ตรงนี้
+-----END CERTIFICATE-----
+"""
+DEVICE_ID = "devkit-1"
+PASSWORD = "รหัสผ่านของอุปกรณ์"
+HOST = "ชื่อหรือ IP ที่ตั้งไว้ข้างบน"
+
+if not mqtt.connect(HOST, 8884, client_id=DEVICE_ID, username=DEVICE_ID,
+                    password=PASSWORD, tls=True, ca=CA, timeout_ms=8000):
+    raise SystemExit("ต่อไม่ได้: อ่านบรรทัด [MQTT] ด้านบน")
+
+mqtt.subscribe("device/%s/commands/config" % DEVICE_ID, 1)
+mqtt.publish("device/%s/telemetry" % DEVICE_ID, json.dumps({"temperature": 25.4}), qos=1)
+
+while mqtt.is_connected():
+    message = mqtt.get_message()
+    if message:
+        print("command:", message[1])
+    time.sleep_ms(100)
+```
+
+`timeout_ms` คือเวลาของการต่อทั้งคำสั่ง ให้ใช้ 5000 ขึ้นไป บอร์ดตรวจผู้ออกใบรับรองและชื่อหรือ IP ของเซิร์ฟเวอร์ แต่ **ยังไม่ตรวจวันหมดอายุ**
+
+### จัดการใบรับรอง
+
+ทุกการติดตั้งมี CA ส่วนตัวสองชั้นของตัวเองใน Vault ออก ต่ออายุ และเพิกถอนใบรับรองรายอุปกรณ์ได้ และดาวน์โหลดชุด CA ที่บอร์ดต้องใช้ คู่มือ: [วงจรชีวิตใบรับรอง](docs/th/certificate-lifecycle.md), [TLS และ mTLS](docs/th/security-tls-mtls.md)
+
+![ภาพรวมใบรับรอง](docs/images/screenshots/screen-certificates.png)
+
+![ใบรับรองของอุปกรณ์](docs/images/screenshots/screen-device-certificate.png)
+
+![ดาวน์โหลดชุด CA](docs/images/screenshots/screen-ca-download.png)
+
+### เชื่อมกับระบบอื่น
+
+สร้าง API key โดยให้สิทธิ์เท่าที่จำเป็น แล้วอ่านข้อมูลจากโปรแกรมของคุณเอง API key สั่งอุปกรณ์ไม่ได้ คู่มือ: [API Gateway](docs/th/api-gateway-apisix.md)
+
+![API key](docs/images/screenshots/screen-api-keys.png)
+
+### สำรองและกู้คืนข้อมูล
+
+คำสั่งเดียวได้ไฟล์สำรองหนึ่งไฟล์ อีกคำสั่งกู้คืนกลับ ได้ทั้งเครื่องเดิมและเครื่องใหม่ ทำบนเครื่องแม่ข่าย จึงไม่มีหน้าจอ คู่มือ: [สำรองและกู้คืน](docs/th/backup-restore.md)
+
+```console
+$ make backup
+...
+[ok] Backup written: backups/tesaiot-community-edition-20261219-163258.tar.gz
+[!] This archive contains SECRETS (.env, keys, the whole Vault CA). Store it securely.
+```
+
 ## ความสามารถในขอบเขต (8 ด้าน)
 
 1. **การจัดการผู้ใช้ (User Management)** — บัญชีผู้ใช้ภายใน บทบาท และการยืนยันตัวตนสำหรับองค์กรเดียว
@@ -60,6 +152,55 @@ stack ประกอบด้วย 11 services ที่จัดการผ�
 
 รายละเอียดทั้งหมดอยู่ใน [`CHANGELOG.md`](CHANGELOG.md#140---2026-12-19) และ[หน้ารุ่น v1.4.0](https://github.com/tesaiot/tesaiot-community-edition/releases/tag/v1.4.0)
 
+## รองรับอะไร
+
+ระบุว่า "ทดสอบแล้ว" เฉพาะสิ่งที่รันจริง หมายถึงรันกับ v1.4.0 ยกเว้นแถวที่บอกเป็นอย่างอื่น
+
+| บอร์ดและโปรแกรมฝั่งอุปกรณ์ | สถานะ |
+|---|---|
+| TESAIoT Dev Kit ด้วย MicroPython | ต่อแบบ TLS ที่พอร์ต 8884 ด้วยชื่อผู้ใช้และรหัสผ่าน ต้องใช้เฟิร์มแวร์ **2.8.9 ขึ้นไป** ([วิธีต่อ](#ต่อ-tesaiot-dev-kit)) ทดสอบส่งข้อมูลและรับคำสั่งด้วยรุ่นทดสอบของ 2.8.9 ก่อนปล่อย ยังไม่ตรวจวันหมดอายุใบรับรอง |
+| บอร์ด TESAIoT อื่น (Eva) | ยังไม่ทดสอบ |
+| ESP32 ([ตัวอย่าง](examples/embedded-devices/esp32-servertls)) | เคยตรวจ topic และข้อมูลด้วยโปรแกรมจำลองบนคอมพิวเตอร์ในรุ่นก่อน ยังไม่ได้รันบนบอร์ด ESP32 |
+| Raspberry Pi ([ตัวอย่าง Python](examples/embedded-devices/rpi-servertls)) | โปรแกรมตัวอย่างเคยตรวจแล้วในรุ่นก่อน ยังไม่ทดสอบบน Raspberry Pi กับ v1.4.0 |
+
+| การเชื่อมต่อ | พอร์ต | สถานะ |
+|---|---|---|
+| หน้าเว็บผู้ดูแลและ REST API ผ่าน HTTPS | 443 | ทดสอบแล้ว |
+| MQTT ผ่าน TLS (ชื่อผู้ใช้และรหัสผ่าน) | 8884 | ทดสอบแล้ว |
+| MQTT แบบ mutual TLS (ใบรับรองอุปกรณ์ พร้อม device id และ API key) | 8883 | ทดสอบแล้ว |
+| MQTT ผ่าน WebSocket แบบเข้ารหัส | 8084 | ทดสอบแล้ว |
+| ส่ง telemetry ผ่าน HTTPS ด้วยใบรับรองอุปกรณ์ | 9444 | ทดสอบแล้ว |
+| WebSocket ไม่เข้ารหัส และ MQTT ธรรมดา (ใช้ในเครื่อง) | 8083, 1883 | ยังไม่ทดสอบกับ v1.4.0 |
+
+| ใบรับรอง | |
+|---|---|
+| CA ส่วนตัว | สองชั้น (root และ intermediate) ใน HashiCorp Vault สร้างใหม่ทุกการติดตั้ง |
+| ใบรับรองอุปกรณ์ | ECC P-256 ทดสอบแล้ว |
+| บอร์ดที่รับ CA ได้ใบเดียว | ใช้ `ca-root.pem` ในชุด Server-TLS |
+
+| การติดตั้ง | สถานะ |
+|---|---|
+| Linux x86-64 (Debian 12) ด้วยอิมเมจสำเร็จรูป (`make install PREBUILT=1`) | ทดสอบแล้ว |
+| Linux x86-64 แบบ build จากซอร์ส (`make install`) | ทดสอบแล้ว |
+| อัปเกรดจาก v1.3.9 | ทดสอบแล้ว |
+| macOS หรือ Windows ด้วย Docker Desktop และ ARM64 | ยังไม่ทดสอบกับ v1.4.0 (อิมเมจ build ไว้ทั้ง amd64 และ arm64) |
+
+## พัฒนามาอย่างไร
+
+17 รุ่น ระหว่าง 12 มิถุนายน ถึง 19 ธันวาคม 2026 ดูรายละเอียดได้ที่[หน้า release บน GitHub](https://github.com/tesaiot/tesaiot-community-edition/releases)
+
+| รุ่น | วันที่ | สิ่งที่ได้ |
+|---|---|---|
+| v1.0.0 | 12 มิ.ย. 2026 | รุ่นแรก: ผู้ใช้ อุปกรณ์ server TLS และ mutual TLS, Vault PKI, EMQX, APISIX, แดชบอร์ด telemetry |
+| v1.1.0 ถึง v1.1.8 | 21 มิ.ย. 2026 | API key ขององค์กร, `make smoke`, เก็บ telemetry ใน TimescaleDB, ออกใบรับรองอุปกรณ์ได้อีกครั้ง, อิมเมจสำเร็จรูปหลายสถาปัตยกรรม, ประกาศหลักการโอเพนซอร์ส, แก้หน้าแดชบอร์ด |
+| v1.2.0 | 2 ก.ค. 2026 | ตัวช่วยตั้งค่าครั้งแรกผ่านเบราว์เซอร์ |
+| v1.2.1 | 2 ก.ค. 2026 | เพิ่มความปลอดภัย |
+| v1.3.0 | 9 ก.ค. 2026 | ชุดตัวอย่างที่ตรวจกับระบบจริง |
+| v1.3.7 | 6 ก.ย. 2026 | ตัวตนในใบรับรองและการจัดการ session, ตัวอย่างที่รันได้ |
+| v1.3.8 | 19 พ.ย. 2026 | แก้ API key และสิทธิ์อ่านรายการอุปกรณ์, ช่องโหว่ nginx, เคลียร์ประกาศช่องโหว่ของไลบรารี |
+| v1.3.9 | 17 ธ.ค. 2026 | สายใบรับรองของเซิร์ฟเวอร์, ติดตั้งด้วยผู้ใช้ Linux ที่ไม่ใช่ root, OTP ทางอีเมล |
+| v1.4.0 | 19 ธ.ค. 2026 | สั่งอุปกรณ์ได้, สำรองและกู้คืนใช้ได้, นำเข้า CSV ใช้ได้อีกครั้ง |
+
 ## เริ่มต้นอย่างรวดเร็ว
 
 ต้องมี Docker Engine + Docker Compose v2, `openssl`, `python3`, `curl` (บน Linux ที่ไม่ได้ติดตั้งด้วย root ต้องมี `acl` ด้วย) รันได้ทั้งบน
@@ -108,7 +249,7 @@ make smoke       # ทดสอบ end-to-end (login → device → telemetry �
 อ่านรายละเอียดทั้งหมดได้ใน [`docs/th/installation.md`](docs/th/installation.md) และ
 [`docs/th/verification.md`](docs/th/verification.md)
 
-## ภาพหน้าจอ (Screens)
+## ภาพหน้าจอเพิ่มเติม
 
 ทัวร์หน้าจอ Admin UI โดยย่อ (Community Edition แบบองค์กรเดียว)
 
@@ -137,22 +278,6 @@ Claim เครื่องที่ติดตั้งใหม่ผ่า�
 ภาพรวมเรียลไทม์ของอัตรา telemetry, ความเสถียรของแพลตฟอร์ม และสถานะความปลอดภัย
 
 ![Dashboard](docs/images/screenshots/screen-dashboard.png)
-
-### Devices & Identity
-ลงทะเบียนอุปกรณ์และผูกกับอัตลักษณ์ X.509 จริง เลือกโหมด **serverTLS** หรือ **mTLS**
-
-![Devices](docs/images/screenshots/screen-devices.png)
-
-### Certificates
-ออก / ต่ออายุ / เพิกถอนใบรับรองอุปกรณ์และบริการจาก Vault PKI สองชั้น
-
-![Certificates](docs/images/screenshots/screen-certificates.png)
-
-### API Keys (Developer Access)
-ออก กำหนดสิทธิ์ หมุน และเพิกถอน API key ระดับองค์กรสำหรับ REST API / gateway
-(เก็บเป็น hash + prefix แสดงเต็มครั้งเดียวตอนสร้าง)
-
-![API Keys](docs/images/screenshots/screen-api-keys.png)
 
 ### Compliance
 สถานะมาตรฐานความปลอดภัยของระบบ — ETSI EN 303 645 และ ISO/IEC 27402 (~70% baseline

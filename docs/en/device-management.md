@@ -56,6 +56,17 @@ curl -k -X POST https://localhost/api/v1/devices/ \
   -d '{"device_id":"sensor-01","name":"Workshop sensor","auth_mode":"mtls"}'
 ```
 
+### Importing many devices from a CSV file
+
+In the Admin UI, open **Devices & Identity → Provisioning**.
+
+1. Choose **Download CSV Template**.
+2. Fill in one device per row. `device_id`, `name`, `type` and `auth_mode` (`server_tls` or `mtls`) are required. `trustm_uid`, `location_name`, `latitude`, `longitude`, `description`, `manufacturer`, `model`, `network_type` and `firmware_version` are optional.
+3. Upload the file and check the validation result and the preview.
+4. Choose **Import**. Rows that were not created are listed with the reason.
+
+![CSV import](../images/screenshots/screen-csv-import.png)
+
 ---
 
 ## 3. Device identities
@@ -151,7 +162,7 @@ curl -k -X POST https://<DOMAIN>:9443/api/v1/devices/sensor-01/telemetry \
 curl --cert device-cert.pem --key device-key.pem --cacert ca-bundle.pem \
   -X POST https://<DOMAIN>:9444/api/v1/telemetry \
   -H 'Content-Type: application/json' \
-  -d '{"device_id":"sensor-01","temperature":23.5}'
+  -d '{"device_id":"sensor-01","data":{"temperature":23.5}}'
 ```
 
 ### The time of a reading

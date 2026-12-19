@@ -26,6 +26,17 @@ Flask monolith ผ่าน FastAPI ข้อมูลอุปกรณ์เ�
 3. ระบบสร้าง device identity และ (สำหรับ mTLS) ขอ Vault PKI ออกใบรับรองไคลเอนต์
 4. รับข้อมูลสำหรับติดตั้งบนอุปกรณ์: ใบรับรอง + key + CA chain หรือ API key สำหรับ ingest ผ่าน HTTP
 
+### นำเข้าอุปกรณ์หลายตัวจากไฟล์ CSV
+
+ในหน้าเว็บ เปิด **Devices & Identity → Provisioning**
+
+1. กด **Download CSV Template** เพื่อโหลดไฟล์ตัวอย่าง
+2. กรอกแถวละหนึ่งอุปกรณ์ ต้องมี `device_id` `name` `type` และ `auth_mode` (`server_tls` หรือ `mtls`) ส่วน `trustm_uid` `location_name` `latitude` `longitude` `description` `manufacturer` `model` `network_type` และ `firmware_version` ใส่หรือไม่ใส่ก็ได้
+3. อัปโหลดไฟล์ แล้วดูผลการตรวจและตัวอย่างแถว
+4. กด **Import** แถวที่ไม่ถูกสร้างจะแสดงพร้อมเหตุผล
+
+![นำเข้าจาก CSV](../images/screenshots/screen-csv-import.png)
+
 ## โหมดยืนยันตัวตนของอุปกรณ์
 
 | โหมด | ใช้สำหรับ | credential |

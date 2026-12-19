@@ -20,6 +20,100 @@ HTTPS, and watch it live — all running on one Docker host.
 <!-- ![OpenSSF Best Practices](https://www.bestpractices.dev/projects/<id>/badge) -->
 <!-- ![CI](https://github.com/<org>/<repo>/actions/workflows/ci.yml/badge.svg) -->
 
+## What you can do
+
+Each task below is done in the admin UI or with one command. The screenshots are from a v1.4.0 install with example devices and data; account names are replaced.
+
+### Add devices
+
+Register a device, choose how it authenticates (server TLS with a password, or mutual TLS with its own certificate), and see the whole fleet in one list. Guide: [device management](docs/en/device-management.md#2-registering-a-device).
+
+![Add a device](docs/images/screenshots/screen-add-device.png)
+
+![Device list](docs/images/screenshots/screen-devices.png)
+
+### Import many devices from a CSV file
+
+Upload a CSV, check the preview, then import. Rows that are not created are listed with the reason. Guide: [importing from a CSV file](docs/en/device-management.md#importing-many-devices-from-a-csv-file).
+
+![CSV import](docs/images/screenshots/screen-csv-import.png)
+
+### See live data
+
+Open a device to see its latest values and charts, fed over MQTT or HTTPS. Guide: [telemetry dashboard](docs/en/telemetry-dashboard.md).
+
+![Live telemetry](docs/images/screenshots/screen-telemetry.png)
+
+### Send commands, and see who sent them
+
+The device must subscribe to `device/<id>/commands/config`. The sample code on the Credentials tab in v1.4.0 names a different topic, so use this one. Send a small JSON command from the **Command** tab. The last five are listed with the time and the sender, and every command is kept in the audit log. Guide: [sending a command](docs/en/device-management.md#7-sending-a-command-to-a-device).
+
+![Send a command](docs/images/screenshots/screen-command.png)
+
+### Connect a TESAIoT Dev Kit
+
+Needs Dev Kit MicroPython firmware **2.8.9 or newer** ([releases](https://github.com/tesaiot/tesaiot-pse84-devkit-sdk/releases)).
+
+1. The server certificate must name the address the board calls. Set it once: `make set-domain DOMAIN=<name or IP>`, then `make init-pki`.
+2. Add a device, set its password with **Reset Password**, and take `ca-root.pem` from its Server-TLS bundle.
+3. Join the board to Wi-Fi and run:
+
+```python
+import json, time, mqtt        # join Wi-Fi first
+
+CA = """-----BEGIN CERTIFICATE-----
+paste ca-root.pem here
+-----END CERTIFICATE-----
+"""
+DEVICE_ID = "devkit-1"
+PASSWORD = "the device password"
+HOST = "the name or IP you set above"
+
+if not mqtt.connect(HOST, 8884, client_id=DEVICE_ID, username=DEVICE_ID,
+                    password=PASSWORD, tls=True, ca=CA, timeout_ms=8000):
+    raise SystemExit("not connected: read the [MQTT] lines above")
+
+mqtt.subscribe("device/%s/commands/config" % DEVICE_ID, 1)
+mqtt.publish("device/%s/telemetry" % DEVICE_ID, json.dumps({"temperature": 25.4}), qos=1)
+
+while mqtt.is_connected():
+    message = mqtt.get_message()
+    if message:
+        print("command:", message[1])
+    time.sleep_ms(100)
+```
+
+`timeout_ms` covers the whole connect call; use 5000 or more. The board checks who issued the server certificate and the server's name or IP, but **not yet the expiry date**.
+
+### Manage certificates
+
+Every install has its own two-tier private CA in Vault. Issue, renew and revoke a certificate per device, and download the CA bundle a board needs. Guides: [certificate life cycle](docs/en/certificate-lifecycle.md), [TLS and mTLS](docs/en/security-tls-mtls.md).
+
+![Certificates overview](docs/images/screenshots/screen-certificates.png)
+
+![A device certificate](docs/images/screenshots/screen-device-certificate.png)
+
+![CA bundle download](docs/images/screenshots/screen-ca-download.png)
+
+### Connect other systems
+
+Create an API key with only the scopes you need and read data from your own program. API keys cannot send commands. Guide: [API gateway](docs/en/api-gateway-apisix.md).
+
+![API keys](docs/images/screenshots/screen-api-keys.png)
+
+### Back up and restore
+
+One command writes one archive; another restores it, on the same machine or a new one. This is done on the host, so there is no screen for it. Guide: [backup and restore](docs/en/backup-restore.md).
+
+```console
+$ make backup
+...
+[ok] Backup written: backups/tesaiot-community-edition-20261219-163258.tar.gz
+[!] This archive contains SECRETS (.env, keys, the whole Vault CA). Store it securely.
+```
+
+---
+
 ## What's new in v1.4.0
 
 There are no data migrations. To upgrade from v1.3.9, check out `v1.4.0`, **then** run `make backup` (the backup in v1.3.9 does not work), `make secrets`, `make build` (or `make pull` for the pre-built images), `make up` and the init steps ([upgrade guide](docs/en/upgrade.md)).
@@ -35,6 +129,57 @@ There are no data migrations. To upgrade from v1.3.9, check out `v1.4.0`, **then
 - **Reading logs is stricter**, by organization and by role.
 
 Full details are in [`CHANGELOG.md`](CHANGELOG.md#140---2026-12-19) and on the [v1.4.0 release page](https://github.com/tesaiot/tesaiot-community-edition/releases/tag/v1.4.0). The previous release notes are on the [v1.3.9 release page](https://github.com/tesaiot/tesaiot-community-edition/releases/tag/v1.3.9).
+
+## What is supported
+
+Only what was actually run is marked as tested. Tested here means run against v1.4.0 unless a row says otherwise.
+
+| Boards and clients | Status |
+|---|---|
+| TESAIoT Dev Kit with MicroPython | Connects over TLS on port 8884 with username and password. Needs firmware **2.8.9 or newer** ([how](#connect-a-tesaiot-dev-kit)). Telemetry and commands were tested with a pre-release build of 2.8.9. Certificate expiry is not checked yet. |
+| Other TESAIoT kits (Eva) | Not tested |
+| ESP32 ([example](examples/embedded-devices/esp32-servertls)) | Topic and payload were checked with a simulator on a computer in an earlier release. Not run on an ESP32 board. |
+| Raspberry Pi ([Python example](examples/embedded-devices/rpi-servertls)) | The example was verified in an earlier release. Not tested on a Raspberry Pi with v1.4.0. |
+
+| Connection | Port | Status |
+|---|---|---|
+| Admin UI and REST API, HTTPS | 443 | Tested |
+| MQTT over TLS (username and password) | 8884 | Tested |
+| MQTT with mutual TLS (client certificate, plus device id and API key) | 8883 | Tested |
+| MQTT over secure WebSocket | 8084 | Tested |
+| HTTPS telemetry with a client certificate | 9444 | Tested |
+| WebSocket without TLS, and plain MQTT (local use) | 8083, 1883 | Not tested with v1.4.0 |
+
+| Certificates | |
+|---|---|
+| Private CA | Two tiers (root and intermediate) in HashiCorp Vault, created by each install |
+| Device certificate | ECC P-256 tested |
+| For boards that take one CA certificate | `ca-root.pem` in the Server-TLS bundles |
+
+| Installing | Status |
+|---|---|
+| Linux, x86-64 (Debian 12), pre-built images (`make install PREBUILT=1`) | Tested |
+| Linux, x86-64, build from source (`make install`) | Tested |
+| Upgrade from v1.3.9 | Tested |
+| macOS or Windows with Docker Desktop, and ARM64 | Not tested with v1.4.0 (images are built for amd64 and arm64) |
+
+## How it got here
+
+17 releases between 12 June and 19 December 2026. Every entry links to its [GitHub release](https://github.com/tesaiot/tesaiot-community-edition/releases).
+
+| Release | Date | What it brought |
+|---|---|---|
+| v1.0.0 | 12 Jun 2026 | First public release: users, devices, server TLS and mutual TLS, Vault PKI, EMQX, APISIX, telemetry dashboard |
+| v1.1.0 to v1.1.8 | 21 Jun 2026 | Organization API keys, `make smoke`, telemetry stored in TimescaleDB, device certificates issuing again, pre-built multi-arch images, published open-source principles, dashboard fixes |
+| v1.2.0 | 2 Jul 2026 | First-run setup wizard in the browser |
+| v1.2.1 | 2 Jul 2026 | Security hardening |
+| v1.3.0 | 9 Jul 2026 | A set of examples checked against a live install |
+| v1.3.7 | 6 Sep 2026 | Certificate identity and session handling, examples that run |
+| v1.3.8 | 19 Nov 2026 | API key and fleet-read fixes, nginx CVE, dependency advisories cleared |
+| v1.3.9 | 17 Dec 2026 | Server certificate chain, installs by a non-root Linux user, OTP email |
+| v1.4.0 | 19 Dec 2026 | Commands to a device, backup and restore that work, CSV import works again |
+
+---
 
 ## Security hardening
 
@@ -77,9 +222,7 @@ sites, analytics module, and the Grafana/Prometheus monitoring stack. See the
 
 ---
 
-## Screens
-
-A quick tour of the admin UI (single-organization Community Edition).
+## More screens
 
 ### First-run Setup Wizard
 Claim a fresh install from the browser — no default credentials, ever. Install
@@ -111,30 +254,11 @@ MQTTS / MQTT-over-WS / HTTPS ingest rates, and an aggregated security score.
 
 ![Dashboard](docs/images/screenshots/screen-dashboard.png)
 
-### Devices & Identity
-Register devices and bind them to real X.509 identities; choose **serverTLS** or
-**mTLS**, track certificate status, and view each device's live telemetry.
-
-![Devices & Identity](docs/images/screenshots/screen-devices.png)
-
 ### Users
 Local user accounts, roles and JWT authentication for the single organization
 (bcrypt password hashing, optional email/OTP).
 
 ![Users](docs/images/screenshots/screen-users.png)
-
-### Certificates
-Issue, renew and revoke device & service certificates from the two-tier
-HashiCorp Vault PKI (root → intermediate).
-
-![Certificates](docs/images/screenshots/screen-certificates.png)
-
-### API Keys — Developer Access
-Issue, scope, rotate and revoke organization API keys for the REST API / gateway,
-with per-key rate limits and usage. Keys are stored as a hash + prefix and shown
-in full exactly once.
-
-![API Keys](docs/images/screenshots/screen-api-keys.png)
 
 ### Compliance
 The deployment's standards posture — ETSI EN 303 645 and ISO/IEC 27402 — about
