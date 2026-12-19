@@ -125,9 +125,6 @@ export function useDeviceData() {
             certificate_generation_method: device.metadata?.certificate_generation_method || null
           },
           telemetry: {
-            messagesPerMinute: Math.floor(Math.random() * 100),
-            dataUsage: Math.floor(Math.random() * 100),
-            uptime: Math.floor(Math.random() * 1000000),
             signalStrength: device.signal_strength,
             batteryLevel: device.battery_level
           },
