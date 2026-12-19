@@ -457,7 +457,10 @@ class LoggingService:
                         # Org admin trying to access different org data - denied
                         logger.warning(f"ACL: Organization Admin {user_org_id} denied access to org {filters['organization_id']}")
                         return []
-                    where_clauses.append("organization_id = %s")
+                    if filters.get('or_unowned'):
+                        where_clauses.append("(organization_id = %s OR organization_id IS NULL)")
+                    else:
+                        where_clauses.append("organization_id = %s")
                     params.append(filters['organization_id'])
                 
                 if 'user_id' in filters:

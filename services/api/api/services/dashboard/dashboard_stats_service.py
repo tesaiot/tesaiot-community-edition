@@ -247,7 +247,9 @@ class DashboardStatsService:
             'active_devices': db.devices.count_documents({**device_filter, 'status': 'active'}) if db is not None else 0,
             'total_users': db.users.count_documents(user_filter) if db is not None else 0,
             'total_organizations': db.organizations.count_documents({}) if user_role in ['super_admin', 'platform_admin'] and db is not None else (1 if device_filter else (db.organizations.count_documents({}) if db is not None else 0)),
-            'total_certificates': db.certificates.count_documents({}) if db is not None else 0,
+            'total_certificates': db.certificates.count_documents(
+                {'device_id': {'$in': db.devices.distinct('device_id', device_filter)}} if device_filter else {}
+            ) if db is not None else 0,
             'alerts': 0,
             'data_points_today': 0
         }
@@ -326,9 +328,12 @@ class DashboardStatsService:
             'error_breakdown': []
         }
 
+        # counted within one organization when the caller belongs to one
+        scope = {'organization_id': organization_id} if organization_id else {}
+
         # Device & Telemetry Analytics
         device_analytics = {
-            'active_devices': db.devices.count_documents({'status': 'active'}) if db is not None else None,
+            'active_devices': db.devices.count_documents({'status': 'active', **scope}) if db is not None else None,
             'total_telemetry_messages': None,
             'telemetry_rate_per_second': None,
             'average_message_size_bytes': None,
@@ -341,7 +346,7 @@ class DashboardStatsService:
         # User Activity Analytics
         user_analytics = {
             'total_sessions': None,
-            'unique_users': db.users.count_documents({}) if db is not None else None,
+            'unique_users': db.users.count_documents(scope) if db is not None else None,
             'average_session_duration_minutes': None,
             'login_success_rate': None,
             'most_active_users': [],

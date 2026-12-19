@@ -21,6 +21,7 @@ import json
 from typing import Dict, List
 
 from ..core.auth import require_auth, require_role
+from ..core.config import Config
 from ..core.record_scope import organisation_filter, hide_origin, own_devices
 from ..core.rbac import RBAC, Permission
 from ..services.logging_service import logging_service, LogType, LogLevel
@@ -58,6 +59,22 @@ logs_bp = Blueprint('logs', __name__)
 # Phase 1 log categories
 PHASE1_CATEGORIES = ['USER_CRITICAL', 'DEVICE_ISSUES', 'API_PROBLEMS']
 
+def _log_scope(user):
+    """
+    What to add to a log query for this user, or None when nothing may be read.
+
+    Everyone reads their own organisation. The administrator of the
+    installation's own organisation also reads the rows that belong to none,
+    which is where the platform writes about itself.
+    """
+    if user.get('role') == 'super_admin':
+        return {}
+    scope = organisation_filter(user)
+    if scope and user.get('role') == 'admin' and scope['organization_id'] == Config.DEFAULT_ORG_ID:
+        return {**scope, 'or_unowned': True}
+    return scope
+
+
 @logs_bp.route('/', methods=['GET'])
 @require_auth
 def get_logs():
@@ -92,12 +109,12 @@ def get_logs():
         if request.args.get('source'):
             filters['source'] = request.args.get('source')
         
-        # Filter by organization for non-TESA admins
-        # Both 'admin' and 'super_admin' are TESA admins and can see all logs
-        if g.current_user.get('role') not in ['admin', 'super_admin']:
-            filters['organization_id'] = g.current_user.get('organization_id')
-        elif request.args.get('organization_id'):
+        scope = _log_scope(g.current_user)
+        if scope is None:
+            return jsonify({'error': 'Insufficient permissions'}), 403
+        if request.args.get('organization_id'):
             filters['organization_id'] = request.args.get('organization_id')
+        filters.update(scope)
         
         if request.args.get('user_id'):
             filters['user_id'] = request.args.get('user_id')
@@ -414,10 +431,10 @@ def stream_logs():
         if request.args.get('source'):
             filters['source'] = request.args.get('source')
         
-        # Filter by organization for non-TESA admins
-        # Both 'admin' and 'super_admin' are TESA admins and can see all logs
-        if g.current_user.get('role') not in ['admin', 'super_admin']:
-            filters['organization_id'] = g.current_user.get('organization_id')
+        scope = _log_scope(g.current_user)
+        if scope is None:
+            return jsonify({'error': 'Insufficient permissions'}), 403
+        filters.update(scope)
         
         # Phase 1 specific stream filters
         if request.args.get('phase1_only', '').lower() == 'true':
@@ -617,6 +634,11 @@ def export_logs():
         
         if request.args.get('level'):
             filters['level'] = request.args.get('level')
+        
+        scope = _log_scope(g.current_user)
+        if scope is None:
+            return jsonify({'error': 'Insufficient permissions'}), 403
+        filters.update(scope)
         
         # ✅ CRITICAL: ACL enforcement for export
         user_role = g.current_user.get('role')
@@ -1129,6 +1151,16 @@ def get_security_logs():
                 # Build query
                 where_clauses = []
                 params = []
+                
+                scope = _log_scope(g.current_user)
+                if scope is None:
+                    return jsonify({'error': 'Insufficient permissions'}), 403
+                if 'organization_id' in scope:
+                    clause = 'organization_id = %s'
+                    if scope.get('or_unowned'):
+                        clause = f'({clause} OR organization_id IS NULL)'
+                    where_clauses.append(clause)
+                    params.append(scope['organization_id'])
                 
                 if request.args.get('event_type'):
                     where_clauses.append("event_type = %s")
