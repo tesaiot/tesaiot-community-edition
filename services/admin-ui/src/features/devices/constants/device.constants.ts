@@ -100,17 +100,3 @@ export const TOAST_MESSAGES = {
   CERTIFICATE_GENERATED: 'Certificate generated successfully',
   CERTIFICATE_ERROR: 'Failed to generate certificate'
 } as const;
-
-/**
- * Telemetry chart configuration
- */
-export const TELEMETRY_CHART_DATA = {
-  labels: ['00:00', '04:00', '08:00', '12:00', '16:00', '20:00', '24:00'],
-  datasets: [{
-    label: 'Messages/min',
-    data: [100, 120, 115, 125, 130, 120, 125],
-    borderColor: 'rgb(59, 130, 246)',
-    backgroundColor: 'rgba(59, 130, 246, 0.1)',
-    fill: true
-  }]
-};

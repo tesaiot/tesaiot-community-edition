@@ -23,9 +23,8 @@ describe('DeviceStatsCards', () => {
     expect(figure('Errors')).toBe('1');
   });
 
-  it('shows no message rate that nothing measured', () => {
-    const unmeasured = { status: 'active', lastSeen: new Date(), telemetry: {} } as unknown as Device;
-    render(<DeviceStatsCards devices={[unmeasured]} />);
-    expect(screen.getAllByText('Not measured per device').length).toBeGreaterThan(0);
+  it('shows no message rate card, since none is measured per device', () => {
+    render(<DeviceStatsCards devices={[device('active', 10)]} />);
+    expect(screen.queryByText('Messages/min')).toBeNull();
   });
 });

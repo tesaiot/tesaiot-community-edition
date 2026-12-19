@@ -40,10 +40,6 @@ interface Device {
   type: string;
   status: string;
   lastSeen: Date;
-  telemetry?: {
-    messagesPerMinute: number;
-    totalMessages: number;
-  };
 }
 
 interface WidgetTemplate {
@@ -153,10 +149,6 @@ export const DeviceDataDashboard: React.FC = () => {
   // the list's status is a lifecycle state: being online is being seen lately
   const onlineDevices = devices.filter(d => countOnline([d]) === 1);
   const totalDevices = devices.length;
-  const counted = devices.map(d => d.telemetry?.totalMessages).filter((n): n is number => typeof n === 'number');
-  const totalMessages = counted.length ? counted.reduce((sum, n) => sum + n, 0).toLocaleString() : '-';
-  const rates = devices.map(d => d.telemetry?.messagesPerMinute).filter((r): r is number => typeof r === 'number');
-  const avgMessagesPerMin = rates.length ? Math.round(rates.reduce((sum, r) => sum + r, 0) / rates.length) : '-';
 
   if (loading) {
     return (
@@ -208,7 +200,7 @@ export const DeviceDataDashboard: React.FC = () => {
       </div>
 
       {/* Quick Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center justify-between">
@@ -220,36 +212,6 @@ export const DeviceDataDashboard: React.FC = () => {
             </div>
             <p className="text-xs text-muted-foreground mt-1">
               of {totalDevices} total devices
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-muted-foreground">Data Rate</p>
-                <p className="text-2xl font-bold">{avgMessagesPerMin}</p>
-              </div>
-              <TrendingUp className="h-8 w-8 text-blue-600" />
-            </div>
-            <p className="text-xs text-muted-foreground mt-1">
-              messages per minute
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-muted-foreground">Total Messages</p>
-                <p className="text-2xl font-bold">{totalMessages}</p>
-              </div>
-              <Zap className="h-8 w-8 text-yellow-600" />
-            </div>
-            <p className="text-xs text-muted-foreground mt-1">
-              lifetime processed
             </p>
           </CardContent>
         </Card>
@@ -358,11 +320,6 @@ export const DeviceDataDashboard: React.FC = () => {
                         <span className="font-medium text-sm">{device.name}</span>
                       </div>
                       <p className="text-xs text-muted-foreground">{device.type}</p>
-                      {device.telemetry?.messagesPerMinute !== undefined && (
-                        <p className="text-xs mt-1">
-                          {device.telemetry.messagesPerMinute} msg/min
-                        </p>
-                      )}
                     </div>
                   ))}
                 </div>

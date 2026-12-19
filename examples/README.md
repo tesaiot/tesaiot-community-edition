@@ -148,8 +148,8 @@ Vault-issued certificates the mTLS examples enrolled.
 
 ### Platform view
 
-Operational Dashboard: secure ingest across MQTTS / MQTT-over-WS / HTTPS, here carrying
-example telemetry sent over MQTTS and HTTPS to a test install.
+Operational Dashboard: ingest over MQTT (TLS or WebSocket) and HTTPS, here carrying
+example telemetry sent to a test install.
 
 ![CE Operational Dashboard — example telemetry](images/screenshots/admin-dashboard.png)
 

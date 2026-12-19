@@ -167,7 +167,6 @@ export function ApiKeyTable({
             <TableHead>Name</TableHead>
             <TableHead>API Key</TableHead>
             <TableHead>Scopes</TableHead>
-            <TableHead>Rate Limit</TableHead>
             <TableHead>Created</TableHead>
             <TableHead>Expires</TableHead>
             <TableHead>Status</TableHead>
@@ -209,11 +208,6 @@ export function ApiKeyTable({
                       +{apiKey.scopes.length - 2}
                     </Badge>
                   )}
-                </div>
-              </TableCell>
-              <TableCell>
-                <div className="text-sm">
-                  {apiKey.usage_limits?.requests_per_minute ? `${apiKey.usage_limits.requests_per_minute} req/min` : '-'}
                 </div>
               </TableCell>
               <TableCell>

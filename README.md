@@ -250,7 +250,7 @@ admin is created by the setup wizard (or seeded from `ADMIN_EMAIL` /
 ### Dashboard — Operational Overview
 Real-time snapshot of telemetry throughput, platform reliability and security
 posture: platform health score, active alerts, devices holding a valid certificate,
-MQTTS / MQTT-over-WS / HTTPS ingest rates, and certificate counts.
+MQTT (TLS or WebSocket) and HTTPS ingest rates, and certificate counts.
 
 ![Dashboard](docs/images/screenshots/screen-dashboard.png)
 
@@ -261,9 +261,9 @@ Local user accounts, roles and JWT authentication for the single organization
 ![Users](docs/images/screenshots/screen-users.png)
 
 ### Compliance
-The deployment's standards posture — ETSI EN 303 645 and ISO/IEC 27402 — about
-the **70% baseline** the Community Edition ships at the platform layer, with the
-remaining operator/roadmap items published as openly as the strengths.
+A self-assessment against ETSI EN 303 645 and the NCSA consumer IoT guidelines:
+what the Community Edition source implements, where to check it, and what it does
+not provide. It is not a certification.
 
 ![Compliance](docs/images/screenshots/screen-compliance.png)
 

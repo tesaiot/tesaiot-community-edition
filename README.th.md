@@ -280,8 +280,8 @@ Claim เครื่องที่ติดตั้งใหม่ผ่า�
 ![Dashboard](docs/images/screenshots/screen-dashboard.png)
 
 ### Compliance
-สถานะมาตรฐานความปลอดภัยของระบบ — ETSI EN 303 645 และ ISO/IEC 27402 (~70% baseline
-ที่ CE ครอบคลุมในชั้นแพลตฟอร์ม) พร้อมเปิดเผยส่วนที่เป็นความรับผิดชอบของผู้ดูแล/แผนงานอย่างตรงไปตรงมา
+การประเมินตนเองเทียบกับ ETSI EN 303 645 และแนวทาง IoT สำหรับผู้บริโภคของ สกมช.:
+สิ่งที่มีอยู่ในซอร์สของ Community Edition พร้อมตำแหน่งให้ตรวจ และสิ่งที่ยังไม่มี ไม่ใช่ใบรับรอง
 
 ![Compliance](docs/images/screenshots/screen-compliance.png)
 
