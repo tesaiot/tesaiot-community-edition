@@ -1720,9 +1720,8 @@ def download_certificate_file(device_id, file_type, user, skip_audit=False, auto
             pol = (db.org_policies.find_one({'organization_id': organization_id}) or {}).get('certificate', {}) if (db is not None and organization_id) else {}
         except Exception:
             pol = {}
-        require_csr_pol = pol.get('require_csr', os.environ.get('REQUIRE_CSR', 'true').lower() in ('1','true','yes'))
-        allow_svr_keygen_pol = pol.get('allow_server_side_key_gen', os.environ.get('ALLOW_SERVER_SIDE_KEY_GEN','false').lower() in ('1','true','yes'))
-        retain_key_at_rest_pol = pol.get('retain_private_key_at_rest', os.environ.get('RETAIN_PRIVATE_KEY_AT_REST','false').lower() in ('1','true','yes'))
+        from .public_key import key_policy
+        allow_svr_keygen_pol, retain_key_at_rest_pol = key_policy(db, organization_id)
         if file_type == 'device-cert':
             if not stored_cert:
                 return ({'error': 'Certificate not available'}, 404)

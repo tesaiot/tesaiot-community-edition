@@ -99,6 +99,25 @@ docker exec -e VAULT_ADDR=http://127.0.0.1:8200 -e VAULT_TOKEN="$VAULT_ROOT_TOKE
 
 ---
 
+### 4.3 Certificate policy
+
+The certificate settings of an organization (require a CSR, allow server-side
+key generation, keep the key, require encrypted delivery) apply to certificate
+issue, renewal and private key delivery **once an administrator has enforced
+them** with *Save and enforce* on the settings page
+(`"enforced": true` on `PUT /api/v1/certificates/policies/certificates`).
+Saving without enforcing keeps the values and refuses nothing. A setting nobody
+has made allows the action, and a policy that cannot be read refuses it. A
+value set in the API's environment (`REQUIRE_CSR`,
+`ALLOW_SERVER_SIDE_KEY_GEN`, `RETAIN_PRIVATE_KEY_AT_REST`) applies as it
+stands.
+
+A key pair the platform creates by itself when a device is added is not used to
+encrypt downloads, because its private half is not kept. Register the device's
+own public key for encrypted delivery.
+
+---
+
 ## 5. Renew a certificate
 
 Vault PKI certificates are **short-lived and re-issued**, not renewed in place.
