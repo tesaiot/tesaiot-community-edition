@@ -434,6 +434,8 @@ class DeviceAuthService:
                 try:
                     self.db.telemetry.insert_one(telemetry_record)
                     invalidate_telemetry_cache_on_ingest(device_uuid)  # reads must not hide this row
+                    from ..controllers.telemetry import record_https_sample
+                    record_https_sample(device_uuid, telemetry)
                     processed += 1
                     
                     # Update last seen
