@@ -3395,7 +3395,7 @@ def get_certificate_analytics(user):
             'expiring_soon': expiring_soon,
             'issuance_trend': issuance_trend,
             'algorithm_distribution': algorithm_dist,
-            'renewal_success_rate': 95.5,  # Placeholder
+            'renewal_success_rate': None,  # Placeholder
             'average_validity_days': 365,
             'last_updated': datetime.now().isoformat()
         }

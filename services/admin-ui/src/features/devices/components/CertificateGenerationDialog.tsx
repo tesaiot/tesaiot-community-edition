@@ -423,7 +423,7 @@ export const CertificateGenerationDialog: React.FC<CertificateGenerationDialogPr
       badge: 'Edge Computing',
       color: 'text-purple-600',
       description: 'Enhanced security for gateway and edge devices',
-      benefits: ['Stronger security', 'Future-proof', 'Good performance', 'Supports post-quantum transition'],
+      benefits: ['Stronger security', 'Future-proof', 'Good performance'],
       specs: { keySize: '384 bits', signatureSize: '96 bytes', processingTime: '< 200ms', powerUsage: '< 100mW' }
     },
     'rsa-3072': {
@@ -2080,32 +2080,11 @@ export const CertificateGenerationDialog: React.FC<CertificateGenerationDialogPr
               <CardHeader>
                 <CardTitle>Security Information</CardTitle>
                 <CardDescription>
-                  Certificate security features and best practices
+                  Certificate best practices
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-6">
-                <div className="grid grid-cols-2 gap-6">
-                  <div className="space-y-3">
-                    <h4 className="font-semibold text-sm flex items-center gap-2">
-                      <Shield className="h-4 w-4" />
-                      Security Features
-                    </h4>
-                    <div className="space-y-2">
-                      {[
-                        'Hardware Security Module (HSM) protected',
-                        'Perfect Forward Secrecy (PFS)',
-                        'Certificate Transparency (CT) logging',
-                        'OCSP stapling support',
-                        'Post-quantum ready infrastructure'
-                      ].map((feature, idx) => (
-                        <div key={idx} className="flex items-center gap-2 text-sm">
-                          <CheckCircle className="h-3 w-3 text-green-500" />
-                          <span>{feature}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                  
+                <div className="grid grid-cols-1 gap-6">
                   <div className="space-y-3">
                     <h4 className="font-semibold text-sm flex items-center gap-2">
                       <Lock className="h-4 w-4" />

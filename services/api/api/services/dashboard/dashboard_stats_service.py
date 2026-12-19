@@ -314,103 +314,60 @@ class DashboardStatsService:
 
         # API Usage Analytics
         api_analytics = {
-            'total_requests': 45230,
-            'successful_requests': 43891,
-            'error_requests': 1339,
-            'average_response_time_ms': 142,
-            'requests_per_minute': 31.4,
-            'peak_rps': 127,
-            'data_transferred_gb': 2.8,
-            'unique_api_keys': 12,
-            'top_endpoints': [
-                {'endpoint': '/api/v1/devices', 'requests': 8450, 'avg_response_ms': 89},
-                {'endpoint': '/api/v1/telemetry/ingest', 'requests': 6720, 'avg_response_ms': 45},
-                {'endpoint': '/api/v1/certificates', 'requests': 3210, 'avg_response_ms': 234},
-                {'endpoint': '/api/v1/organizations', 'requests': 2890, 'avg_response_ms': 156},
-                {'endpoint': '/api/v1/users', 'requests': 1980, 'avg_response_ms': 98}
-            ],
-            'error_breakdown': [
-                {'status': 404, 'count': 678, 'percentage': 50.6},
-                {'status': 500, 'count': 345, 'percentage': 25.8},
-                {'status': 403, 'count': 201, 'percentage': 15.0},
-                {'status': 429, 'count': 115, 'percentage': 8.6}
-            ]
+            'total_requests': None,
+            'successful_requests': None,
+            'error_requests': None,
+            'average_response_time_ms': None,
+            'requests_per_minute': None,
+            'peak_rps': None,
+            'data_transferred_gb': None,
+            'unique_api_keys': None,
+            'top_endpoints': [],
+            'error_breakdown': []
         }
 
         # Device & Telemetry Analytics
         device_analytics = {
-            'active_devices': db.devices.count_documents({'status': 'active'}) if db is not None else 8,
-            'total_telemetry_messages': 125430,
-            'telemetry_rate_per_second': 1.45,
-            'average_message_size_bytes': 342,
-            'data_points_processed': 892340,
-            'device_uptime_avg': 98.7,
-            'top_sending_devices': [
-                {'device_id': 'BDH-MINIPC-EDGE-001', 'messages': 18420, 'last_seen': '2025-06-19T11:45:30Z'},
-                {'device_id': 'dev-68499724a458c3f783450dff', 'messages': 15680, 'last_seen': '2025-06-19T11:44:15Z'},
-                {'device_id': 'dev-683bd7fa6782dde0a45bd7a2', 'messages': 12340, 'last_seen': '2025-06-19T11:43:22Z'},
-                {'device_id': 'BDH-Test-Device-001', 'messages': 9870, 'last_seen': '2025-06-19T11:42:58Z'}
-            ],
-            'telemetry_types': [
-                {'type': 'temperature', 'count': 28450, 'avg_value': 24.8},
-                {'type': 'humidity', 'count': 28450, 'avg_value': 62.3},
-                {'type': 'pressure', 'count': 28450, 'avg_value': 1013.2},
-                {'type': 'battery_level', 'count': 8520, 'avg_value': 78.5},
-                {'type': 'signal_strength', 'count': 8520, 'avg_value': -67.2}
-            ]
+            'active_devices': db.devices.count_documents({'status': 'active'}) if db is not None else None,
+            'total_telemetry_messages': None,
+            'telemetry_rate_per_second': None,
+            'average_message_size_bytes': None,
+            'data_points_processed': None,
+            'device_uptime_avg': None,
+            'top_sending_devices': [],
+            'telemetry_types': []
         }
 
         # User Activity Analytics
         user_analytics = {
-            'total_sessions': 156,
-            'unique_users': db.users.count_documents({}) if db is not None else 12,
-            'average_session_duration_minutes': 23.4,
-            'login_success_rate': 96.8,
-            'most_active_users': [
-                {'email': 'admin@tesa.local', 'sessions': 45, 'last_login': '2025-06-19T11:30:00Z'},
-                {'email': 'user@example.com', 'sessions': 38, 'last_login': '2025-06-19T10:15:22Z'},
-                {'email': 'org.admin@bdh.co.th', 'sessions': 25, 'last_login': '2025-06-19T09:45:10Z'}
-            ],
-            'feature_usage': [
-                {'feature': 'Device Management', 'usage_count': 892, 'unique_users': 8},
-                {'feature': 'Certificate Management', 'usage_count': 445, 'unique_users': 6},
-                {'feature': 'API Key Management', 'usage_count': 234, 'unique_users': 4},
-                {'feature': 'Organization Management', 'usage_count': 156, 'unique_users': 3},
-                {'feature': 'AI Assistant', 'usage_count': 89, 'unique_users': 5}
-            ]
+            'total_sessions': None,
+            'unique_users': db.users.count_documents({}) if db is not None else None,
+            'average_session_duration_minutes': None,
+            'login_success_rate': None,
+            'most_active_users': [],
+            'feature_usage': []
         }
 
         # System Resource Analytics
         system_analytics = {
-            'cpu_usage_avg': 24.5,
-            'memory_usage_avg': 68.2,
-            'disk_usage_gb': 15.8,
-            'network_in_mbps': 2.4,
-            'network_out_mbps': 3.1,
-            'database_connections': 15,
-            'cache_hit_ratio': 94.2,
-            'vault_operations': 234,
-            'container_stats': [
-                {'service': 'tesa-api', 'cpu': 18.5, 'memory': 245, 'status': 'healthy'},
-                {'service': 'tesa-admin-ui', 'cpu': 5.2, 'memory': 89, 'status': 'healthy'},
-                {'service': 'mongodb', 'cpu': 12.8, 'memory': 512, 'status': 'healthy'},
-                {'service': 'redis', 'cpu': 3.1, 'memory': 128, 'status': 'healthy'},
-                {'service': 'vault', 'cpu': 8.4, 'memory': 156, 'status': 'healthy'}
-            ]
+            'cpu_usage_avg': None,
+            'memory_usage_avg': None,
+            'disk_usage_gb': None,
+            'network_in_mbps': None,
+            'network_out_mbps': None,
+            'database_connections': None,
+            'cache_hit_ratio': None,
+            'vault_operations': None,
+            'container_stats': []
         }
 
         # Security Analytics
         security_analytics = {
-            'failed_auth_attempts': 23,
-            'suspicious_ips': 2,
+            'failed_auth_attempts': None,
+            'suspicious_ips': None,
             'certificate_expires_soon': 1,
             'rate_limit_violations': 15,
-            'security_events': [
-                {'type': 'failed_login', 'count': 18, 'severity': 'medium'},
-                {'type': 'rate_limit_hit', 'count': 15, 'severity': 'low'},
-                {'type': 'cert_expiry_warning', 'count': 1, 'severity': 'high'},
-                {'type': 'invalid_api_key', 'count': 8, 'severity': 'medium'}
-            ]
+            'security_events': []
         }
 
         usage_overview = {
@@ -451,81 +408,20 @@ class DashboardStatsService:
         Returns:
             Usage trends data with forecasting
         """
-        # Generate trend data based on period
-        trends_data = []
-        now = datetime.now()
-
-        for i in range(days):
-            date = now - timedelta(days=days-i-1)
-
-            if metric == 'requests':
-                value = 1200 + (i * 50) + (i % 7 * 200)  # Simulate growth with weekly patterns
-            elif metric == 'devices':
-                value = 8 + (i // 5)  # Gradual device growth
-            elif metric == 'users':
-                value = 12 + (i // 10)  # Slower user growth
-            elif metric == 'data_volume':
-                value = 2.5 + (i * 0.1) + (i % 7 * 0.5)  # Data volume in GB
-            else:
-                value = 100 + (i * 10)
-
-            trends_data.append({
-                'date': date.strftime('%Y-%m-%d'),
-                'value': round(value, 2),
-                'period': period
-            })
-
-        # Calculate growth metrics
-        if len(trends_data) >= 2:
-            current_value = float(trends_data[-1]['value'])
-            previous_value = float(trends_data[-2]['value'])
-            growth_rate = ((current_value - previous_value) / previous_value) * 100 if previous_value > 0 else 0
-        else:
-            growth_rate = 0
-
-        # Seasonal patterns analysis
-        seasonal_patterns = {
-            'peak_hours': [9, 10, 14, 15, 16],
-            'peak_days': ['Monday', 'Tuesday', 'Wednesday'],
-            'lowest_activity': ['Saturday', 'Sunday'],
-            'monthly_pattern': 'Steady growth with weekend dips'
-        }
-
-        # Forecasting (simple linear projection)
-        forecast_data = []
-        if len(trends_data) >= 7:
-            # Calculate average growth rate over last 7 days
-            recent_values = [float(item['value']) for item in trends_data[-7:]]
-            avg_growth = (recent_values[-1] - recent_values[0]) / 7
-
-            for i in range(1, 8):  # Forecast next 7 days
-                forecast_date = now + timedelta(days=i)
-                forecast_value = float(trends_data[-1]['value']) + (avg_growth * i)
-                forecast_data.append({
-                    'date': forecast_date.strftime('%Y-%m-%d'),
-                    'value': round(forecast_value, 2),
-                    'is_forecast': True
-                })
-
-        usage_trends = {
+        # no usage history is kept, so there is no trend and nothing to forecast
+        return {
             'metric': metric,
             'period': period,
             'days_included': days,
-            'historical_data': trends_data,
-            'forecast': forecast_data,
-            'growth_rate_percent': round(growth_rate, 2),
-            'seasonal_patterns': seasonal_patterns,
-            'summary': {
-                'total_change': round(float(trends_data[-1]['value']) - float(trends_data[0]['value']), 2) if trends_data else 0,
-                'average_daily_change': round(growth_rate / days, 2) if days > 0 else 0,
-                'peak_value': max([float(item['value']) for item in trends_data]) if trends_data else 0,
-                'lowest_value': min([float(item['value']) for item in trends_data]) if trends_data else 0
-            },
+            'historical_data': [],
+            'forecast': [],
+            'growth_rate_percent': None,
+            'seasonal_patterns': {},
+            'summary': {'total_change': None, 'average_daily_change': None,
+                        'peak_value': None, 'lowest_value': None},
+            'measured': False,
             'generated_at': datetime.now().isoformat()
         }
-
-        self.logger.info(f"Usage trends generated for metric: {metric}, period: {period}, days: {days}")
-        return usage_trends
 
     def get_api_key_usage_analytics(
         self,
@@ -550,70 +446,30 @@ class DashboardStatsService:
         """
         # API Keys Overview
         api_keys_stats = {
-            'total_keys': 12,
-            'active_keys': 9,
-            'suspended_keys': 2,
-            'revoked_keys': 1,
+            'total_keys': None,
+            'active_keys': None,
+            'suspended_keys': None,
+            'revoked_keys': None,
             'keys_created_this_period': 2,
-            'most_used_keys': [
-                {
-                    'key_id': 'tesa_ak_7f8a9b2c3d4e5f6789abcdef',
-                    'name': 'Production Integration',
-                    'organization': 'BDH Corporation',
-                    'requests_count': 15420,
-                    'last_used': '2025-06-19T11:45:30Z',
-                    'rate_limit_hits': 5
-                },
-                {
-                    'key_id': 'tesa_ak_1a2b3c4d5e6f7890abcdef12',
-                    'name': 'Mobile App Backend',
-                    'organization': 'Smart City Solutions',
-                    'requests_count': 8960,
-                    'last_used': '2025-06-19T11:43:15Z',
-                    'rate_limit_hits': 0
-                },
-                {
-                    'key_id': 'tesa_ak_9f8e7d6c5b4a39281726354',
-                    'name': 'Analytics Dashboard',
-                    'organization': 'Industrial IoT Corp',
-                    'requests_count': 6780,
-                    'last_used': '2025-06-19T11:41:22Z',
-                    'rate_limit_hits': 12
-                }
-            ]
+            'most_used_keys': []
         }
 
         # Rate Limiting Analytics
         rate_limit_analytics = {
-            'total_violations': 32,
+            'total_violations': None,
             'keys_hitting_limits': 4,
             'most_violated_limits': [
                 {'limit_type': 'requests_per_minute', 'violations': 18},
                 {'limit_type': 'requests_per_day', 'violations': 8},
                 {'limit_type': 'concurrent_connections', 'violations': 6}
             ],
-            'peak_usage_times': [
-                {'hour': '09:00', 'violations': 8},
-                {'hour': '14:00', 'violations': 6},
-                {'hour': '16:00', 'violations': 5}
-            ]
+            'peak_usage_times': []
         }
 
         # Geographic Distribution
         geographic_analytics = {
-            'requests_by_country': [
-                {'country': 'Thailand', 'requests': 28450, 'percentage': 62.9},
-                {'country': 'Singapore', 'requests': 8920, 'percentage': 19.7},
-                {'country': 'Japan', 'requests': 4560, 'percentage': 10.1},
-                {'country': 'Malaysia', 'requests': 2890, 'percentage': 6.4},
-                {'country': 'Others', 'requests': 410, 'percentage': 0.9}
-            ],
-            'top_cities': [
-                {'city': 'Bangkok, Thailand', 'requests': 18920},
-                {'city': 'Singapore, Singapore', 'requests': 8920},
-                {'city': 'Tokyo, Japan', 'requests': 4560},
-                {'city': 'Kuala Lumpur, Malaysia', 'requests': 2890}
-            ]
+            'requests_by_country': [],
+            'top_cities': []
         }
 
         api_usage_analytics = {
@@ -741,25 +597,25 @@ class DashboardStatsService:
         # Build services status
         services = {
             'api_server': {
-                'status': 'healthy',
+                'status': 'not_measured',
                 'uptime': '2h 45m',
-                'requests_per_minute': 45,
-                'error_rate': 0.2
+                'requests_per_minute': None,
+                'error_rate': None
             },
             'database': {
                 'status': 'healthy' if db is not None else 'disconnected',
-                'connections': 15 if db is not None else 0,
+                'connections': 15 if db is not None else None,
                 'response_time': '12ms' if db is not None else 'N/A'
             },
             'vault': {
                 'status': 'healthy' if vault else 'disconnected',
-                'sealed': False if vault else True,
+                'sealed': False if vault else None,
                 'auth_methods': ['userpass', 'approle'] if vault else []
             },
             'redis': {
                 'status': 'healthy' if redis else 'disconnected',
                 'memory_usage': '45MB' if redis else 'N/A',
-                'connected_clients': 8 if redis else 0
+                'connected_clients': 8 if redis else None
             }
         }
 
@@ -776,25 +632,14 @@ class DashboardStatsService:
             external_links.update(env_config)
 
         # Recent alerts (sample data)
-        recent_alerts = [
-            {
-                'level': 'warning',
-                'message': 'High CPU usage on device dev-683bd7fa6782dde0a45bd7a2',
-                'timestamp': (datetime.now() - timedelta(minutes=15)).isoformat()
-            },
-            {
-                'level': 'info',
-                'message': 'Certificate renewed for BDH-Test-Device-001',
-                'timestamp': (datetime.now() - timedelta(hours=2)).isoformat()
-            }
-        ]
+        recent_alerts = []
 
         # System metrics summary
         system_metrics = {
-            'total_requests_24h': 12450,
+            'total_requests_24h': None,
             'avg_response_time': '85ms',
-            'error_rate_24h': 0.15,
-            'active_sessions': 23
+            'error_rate_24h': None,
+            'active_sessions': None
         }
 
         monitoring_data = {
@@ -1124,7 +969,6 @@ class DashboardStatsService:
         Returns:
             Real-time security analytics
         """
-        import random
         from datetime import timedelta
 
         security_data = {
@@ -1132,40 +976,31 @@ class DashboardStatsService:
             'organization_id': organization_id,
             'time_range': time_range,
             'threat_detection': {
-                'total_threats': 2818,
-                'blocked_threats': 2795,
-                'active_threats': 23,
+                'total_threats': None,
+                'blocked_threats': None,
+                'active_threats': None,
                 'threat_severity': {
-                    'critical': 3,
-                    'high': 45,
-                    'medium': 189,
-                    'low': 2581
+                    'critical': None,
+                    'high': None,
+                    'medium': None,
+                    'low': None
                 }
             },
-            'security_events': [
-                {
-                    'timestamp': (datetime.now() - timedelta(minutes=i*10)).isoformat(),
-                    'type': random.choice(['intrusion_attempt', 'malware_detected', 'ddos_attack', 'suspicious_activity']),
-                    'severity': random.choice(['critical', 'high', 'medium', 'low']),
-                    'source_ip': f"192.168.{random.randint(1,255)}.{random.randint(1,255)}",
-                    'status': random.choice(['blocked', 'mitigated', 'investigating'])
-                }
-                for i in range(10)
-            ],
+            'security_events': [],
             'compliance_status': {
-                'etsi_en_303_645': True,
-                'iso_27402': True,
-                'gdpr': True,
-                'pci_dss': False
+                'etsi_en_303_645': None,
+                'iso_27402': None,
+                'gdpr': None,
+                'pci_dss': None
             },
-            'security_score': 94.8,
+            'security_score': None,
             'vulnerability_scan': {
                 'last_scan': (datetime.now() - timedelta(hours=2)).isoformat(),
-                'vulnerabilities_found': 0,
-                'critical': 0,
-                'high': 0,
-                'medium': 0,
-                'low': 0
+                'vulnerabilities_found': None,
+                'critical': None,
+                'high': None,
+                'medium': None,
+                'low': None
             }
         }
 
@@ -1246,8 +1081,8 @@ class DashboardStatsService:
                 'resource_usage': {
                     'cpu_percent': round(cpu_percent, 1),
                     'memory_percent': round(memory_percent, 1),
-                    'disk_percent': 75,
-                    'network_usage': 50
+                    'disk_percent': None,
+                    'network_usage': None
                 },
                 'trends': {
                     'cpu_trend': 'increasing' if cpu_percent > 70 else 'stable' if cpu_percent > 30 else 'decreasing',
@@ -1279,7 +1114,7 @@ class DashboardStatsService:
             'system_metrics': health_data.get('system_metrics', {
                 'total_cpu_usage': sum(c['resource_usage']['cpu_percent'] for c in container_predictions) / total_containers if total_containers > 0 else 0,
                 'total_memory_usage': sum(c['resource_usage']['memory_percent'] for c in container_predictions) / total_containers if total_containers > 0 else 0,
-                'total_disk_usage': 75,
+                'total_disk_usage': None,
                 'active_connections': health_data.get('databases', {}).get('mongodb', {}).get('connected_clients', 0)
             }),
             'alerts': [],
@@ -1940,9 +1775,9 @@ class DashboardStatsService:
                 },
                 'alerts': [],
                 'uptime_metrics': {
-                    'api_uptime_percent': 99.9,
-                    'database_uptime_percent': 99.95,
-                    'total_uptime_hours': 720  # 30 days
+                    'api_uptime_percent': None,
+                    'database_uptime_percent': None,
+                    'total_uptime_hours': None  # 30 days
                 }
             }
 

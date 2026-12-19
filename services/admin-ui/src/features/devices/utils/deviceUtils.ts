@@ -54,23 +54,6 @@ export function createFetchRealTelemetryData(setRealTelemetryData: any, setTelem
 }
 
 /**
- * Generate fallback mock data for demo purposes (when no real data available)
- */
-export function generateFallbackData() {
-  const data = [];
-  const now = new Date();
-  for (let i = 30; i >= 0; i--) {
-    const time = new Date(now.getTime() - i * 60000);
-    data.push({
-      time: time.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
-      temperature: 23 + Math.random() * 4 + Math.sin(i / 5) * 2,
-      humidity: 45 + Math.random() * 3 + Math.cos(i / 5) * 2,
-    });
-  }
-  return data;
-}
-
-/**
  * Smart chart helper - Dynamic min-max detection for flexible sensor data
  */
 export function getSmartChartDomain(data: any[], dataKey: string, padding = 0.1): [number, number] {
@@ -88,22 +71,6 @@ export function getSmartChartDomain(data: any[], dataKey: string, padding = 0.1)
     Math.max(0, min - paddingAmount), // Don't go below 0 for sensor data
     max + paddingAmount
   ];
-}
-
-/**
- * Generate signal strength data for demo purposes
- */
-export function generateSignalData() {
-  const data = [];
-  const now = new Date();
-  for (let i = 20; i >= 0; i--) {
-    const time = new Date(now.getTime() - i * 300000); // 5-minute intervals
-    data.push({
-      time: time.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
-      signal: -45 - Math.random() * 15 - (i % 5) * 2,
-    });
-  }
-  return data;
 }
 
 /**

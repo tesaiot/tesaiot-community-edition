@@ -735,8 +735,8 @@ def get_realtime_system_health_detail() -> Tuple[Response, int]:
 
             metrics = service_entry.pop('metrics')
             count = metrics.get('count') or 0
-            avg_cpu = metrics['cpu_total'] / count if count else None
-            avg_memory = metrics['memory_total'] / count if count else None
+            avg_cpu = None  # CPU and memory per service are not measured
+            avg_memory = None
 
             services_payload.append(
                 {
@@ -975,104 +975,9 @@ def get_all_realtime_metrics() -> Tuple[Response, int]:
 # dashboard resource cards). No AI/ML inference involved.
 def generate_resource_forecast_data(system_health: Dict[str, Any]) -> Dict[str, Any]:
     """Generate comprehensive resource forecast data from system health metrics"""
-    try:
-        containers = system_health.get('containers', [])
-        databases = system_health.get('databases', {})
-        current_time = datetime.now()
-        
-        # Calculate current resource usage
-        total_cpu = sum(c.get('cpu_percent', 0) for c in containers) / len(containers) if containers else 25
-        total_memory = sum(c.get('memory_percent', 0) for c in containers) / len(containers) if containers else 45
-        
-        # Estimate storage and network (simplified)
-        storage_usage = sum(db.get('database_size_gb', 1) for db in databases.values()) * 10  # Convert to percentage estimate
-        network_usage = min(80, total_cpu + total_memory) / 2  # Estimate network based on system load
-        
-        # Generate time series data for the last 24 hours and next 24 hours
-        time_series = []
-        for i in range(-24, 25):  # 24 hours back, current, 24 hours forward
-            timestamp = current_time + timedelta(hours=i)
-            
-            # Simulate realistic patterns with business hours and daily cycles
-            hour = timestamp.hour
-            business_factor = 1.5 if 8 <= hour <= 18 else 0.7
-            noise = (hash(str(i)) % 20 - 10) / 10  # ±10% noise
-            
-            cpu_value = max(0, min(100, total_cpu * business_factor + noise))
-            memory_value = max(0, min(100, total_memory * business_factor + noise * 0.5))
-            storage_value = max(0, min(100, storage_usage + i * 0.1))  # Gradual growth
-            network_value = max(0, min(100, network_usage * business_factor + noise))
-            
-            point = {
-                'timestamp': timestamp.isoformat(),
-                'cpu_usage': round(cpu_value, 1),
-                'memory_usage': round(memory_value, 1),
-                'storage_usage': round(storage_value, 1),
-                'network_usage': round(network_value, 1)
-            }
-            
-            # Add predictions for future points
-            if i > 0:
-                point['cpu_predicted'] = point['cpu_usage']
-                point['memory_predicted'] = point['memory_usage']
-                point['storage_predicted'] = point['storage_usage']
-                point['network_predicted'] = point['network_usage']
-            
-            time_series.append(point)
-        
-        # Generate system metrics with predictions
-        def create_resource_metric(current, resource_name):
-            return {
-                'current_usage': round(current, 1),
-                'capacity': 100,
-                'predictions': {
-                    'next_1h': round(max(0, min(100, current + (hash(resource_name) % 10 - 5))), 1),
-                    'next_6h': round(max(0, min(100, current + (hash(resource_name + '6h') % 20 - 10))), 1),
-                    'next_24h': round(max(0, min(100, current + (hash(resource_name + '24h') % 30 - 15))), 1),
-                    'next_7d': round(max(0, min(100, current + (hash(resource_name + '7d') % 40 - 20))), 1)
-                },
-                'confidence': 85 + (hash(resource_name) % 15),
-                'trend': ['increasing', 'decreasing', 'stable'][hash(resource_name) % 3],
-                'thresholds': {
-                    'warning': 70 if resource_name != 'storage' else 80,
-                    'critical': 85 if resource_name != 'storage' else 95
-                },
-                'recommendations': get_resource_recommendations(resource_name, current)
-            }
-        
-        # Generate alerts based on thresholds
-        alerts = []
-        resources = [
-            ('cpu', total_cpu), ('memory', total_memory), 
-            ('storage', storage_usage), ('network', network_usage)
-        ]
-        
-        for resource_type, usage in resources:
-            thresholds = {'cpu': 85, 'memory': 90, 'storage': 95, 'network': 90}
-            if usage >= thresholds[resource_type]:
-                alerts.append({
-                    'resource_type': resource_type,
-                    'alert_level': 'critical' if usage >= thresholds[resource_type] else 'warning',
-                    'message': f'{resource_type.title()} usage at {usage:.1f}% - immediate attention required',
-                    'threshold_exceeded': True,
-                    'predicted_breach_time': (current_time + timedelta(hours=2)).isoformat()
-                })
-        
-        return {
-            'system_metrics': {
-                'cpu': create_resource_metric(total_cpu, 'cpu'),
-                'memory': create_resource_metric(total_memory, 'memory'),
-                'storage': create_resource_metric(storage_usage, 'storage'),
-                'network': create_resource_metric(network_usage, 'network')
-            },
-            'time_series': time_series,
-            'alerts': alerts,
-            'last_updated': current_time.isoformat()
-        }
-        
-    except Exception as e:
-        logger.error(f"Error generating resource forecast data: {e}")
-        return generate_fallback_forecast_data()
+    # nothing here measures resource use, so there is nothing to forecast from
+    return {'system_metrics': {}, 'time_series': [], 'alerts': [], 'measured': False,
+            'last_updated': datetime.now().isoformat()}
 
 def generate_fallback_forecast_data() -> Dict[str, Any]:
     """Generate fallback resource forecast data when real data is unavailable"""
@@ -2053,7 +1958,7 @@ def get_compliance_summary() -> Tuple[Response, int]:
             # Data Encryption Check
             encryption_status = loop.run_until_complete(
                 security_service.check_encryption_compliance(org_id)
-            ) if security_service else {'compliant': True}
+            ) if security_service else {'compliant': None}
             
             compliance_items.append({
                 'name': 'Data Encryption',
@@ -2064,7 +1969,7 @@ def get_compliance_summary() -> Tuple[Response, int]:
             # Certificate Management Check
             cert_status = loop.run_until_complete(
                 security_service.check_certificate_compliance(org_id)
-            ) if security_service else {'compliant': True, 'expiring_soon': 0}
+            ) if security_service else {'compliant': None, 'expiring_soon': None}
             
             compliance_items.append({
                 'name': 'Certificate Management',
@@ -2083,7 +1988,7 @@ def get_compliance_summary() -> Tuple[Response, int]:
             # Audit Logging Check
             audit_coverage = loop.run_until_complete(
                 security_service.get_audit_coverage(org_id)
-            ) if security_service else {'coverage_percentage': 85}
+            ) if security_service else {'coverage_percentage': None}
             
             audit_coverage_pct = audit_coverage.get('coverage_percentage', 85)
             compliance_items.append({
@@ -2094,7 +1999,7 @@ def get_compliance_summary() -> Tuple[Response, int]:
             
             # Security Updates Check
             security_updates = {
-                'up_to_date': True,
+                'up_to_date': None,
                 'last_update': datetime.utcnow() - timedelta(days=2)
             }
             
@@ -2107,7 +2012,7 @@ def get_compliance_summary() -> Tuple[Response, int]:
             # API Security Check
             api_security = loop.run_until_complete(
                 security_service.check_api_security(org_id)
-            ) if security_service else {'rate_limiting': True, 'authentication': True}
+            ) if security_service else {'rate_limiting': True, 'authentication': None}
             
             compliance_items.append({
                 'name': 'API Security',
@@ -2144,34 +2049,8 @@ def get_compliance_summary() -> Tuple[Response, int]:
         logger.error(f"Compliance summary error: {e}", exc_info=True)
         return jsonify({
             'data': {
-                'compliance_items': [
-                    {
-                        'name': 'ETSI EN 303 645',
-                        'status': 'compliant',
-                        'description': 'IoT Security Standard Compliance'
-                    },
-                    {
-                        'name': 'Data Encryption',
-                        'status': 'compliant',
-                        'description': 'All data encrypted in transit and at rest'
-                    },
-                    {
-                        'name': 'Certificate Management',
-                        'status': 'compliant',
-                        'description': 'Automated PKI with HashiCorp Vault'
-                    },
-                    {
-                        'name': 'Access Control',
-                        'status': 'compliant',
-                        'description': 'Role-based access control enabled'
-                    },
-                    {
-                        'name': 'Audit Logging',
-                        'status': 'warning',
-                        'description': 'Partial logging coverage'
-                    }
-                ],
-                'compliance_score': 80,
+                'compliance_items': [],
+                'compliance_score': None,
                 'last_audit': datetime.utcnow().isoformat(),
                 'error': 'Using default compliance data'
             }

@@ -145,29 +145,6 @@ const {
 } = useApiExplorer();
 ```
 
-### `useCertificateAnalytics`
-Provides certificate analytics and insights.
-
-**Features:**
-- Calculate certificate statistics
-- Track algorithm usage distribution
-- Monitor performance metrics
-- Generate health and compliance scores
-- Analyze certificate trends
-
-**Usage:**
-```typescript
-const {
-  certStats,
-  distribution,
-  performanceMetrics,
-  getHealthScore,
-  getHealthStatus,
-  getComplianceScore,
-  getTrends
-} = useCertificateAnalytics(certificates);
-```
-
 ## Best Practices
 
 1. **Error Handling**: All hooks include built-in error handling with toast notifications

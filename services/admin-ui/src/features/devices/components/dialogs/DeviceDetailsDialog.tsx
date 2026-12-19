@@ -22,8 +22,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Terminal, Play, Key, Shield, AlertTriangle, Database, RefreshCw, Pause, Heart, Building, Factory, Zap, Leaf, CheckCircle2, XCircle, QrCode, Package } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Device } from '../../types/device.types';
-import { TelemetryChart } from '../charts/TelemetryChart';
-import { AnalyticsCharts } from '../charts/AnalyticsCharts';
 import { TelemetryDashboard } from '../TelemetryDashboard';
 import { DeviceCredentialsSection } from '../DeviceCredentialsSection';
 import { DeviceQRCode } from '../DeviceQRCode';
