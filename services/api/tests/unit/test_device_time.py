@@ -6,7 +6,6 @@ time at all. Both now follow one rule, and every row records when it arrived.
 
 import ast
 import importlib.util
-import os
 import re
 import sys
 import types
