@@ -72,7 +72,7 @@ import { Badge } from '@/components/ui/badge';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { authFetch } from '@/utils/auth-fetch';
 import { toast } from 'sonner';
-import { Copy, Key, Shield, Clock, Globe, Plus, X } from 'lucide-react';
+import { Copy, Key, Shield, Clock } from 'lucide-react';
 
 interface CreateApiKeyDialogProps {
   open: boolean;
@@ -111,11 +111,9 @@ export function CreateApiKeyDialog({
     description: '',
     scopes: ['devices:read', 'telemetry:read', 'organizations:read'], // Read-only by default
     expires_in_days: 90, // Shorter default expiry for security
-    ip_whitelist: [] as string[], // Optional IP whitelist
   });
   const [loading, setLoading] = useState(false);
   const [createdKey, setCreatedKey] = useState<string | null>(null);
-  const [ipInput, setIpInput] = useState(''); // For IP address input
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -177,64 +175,6 @@ export function CreateApiKeyDialog({
     }));
   };
 
-  // IP Whitelist Management Functions
-  const validateIPAddress = (ip: string): boolean => {
-    // Validate IPv4 address format
-    const ipv4Regex = /^(\d{1,3}\.){3}\d{1,3}$/;
-    if (!ipv4Regex.test(ip)) return false;
-    
-    // Check each octet is <= 255
-    const octets = ip.split('.');
-    return octets.every(octet => parseInt(octet) <= 255);
-  };
-
-  const validateCIDR = (cidr: string): boolean => {
-    // Validate CIDR notation (e.g., 192.168.1.0/24)
-    const cidrRegex = /^(\d{1,3}\.){3}\d{1,3}\/\d{1,2}$/;
-    if (!cidrRegex.test(cidr)) return false;
-    
-    const [ip, prefix] = cidr.split('/');
-    if (!validateIPAddress(ip)) return false;
-    
-    const prefixNum = parseInt(prefix);
-    return prefixNum >= 0 && prefixNum <= 32;
-  };
-
-  const handleAddIP = () => {
-    const trimmedIP = ipInput.trim();
-    
-    if (!trimmedIP) {
-      toast.error('Please enter an IP address or CIDR block');
-      return;
-    }
-
-    // Validate IP or CIDR format
-    if (!validateIPAddress(trimmedIP) && !validateCIDR(trimmedIP)) {
-      toast.error('Invalid IP address or CIDR format. Use format like 192.168.1.1 or 192.168.1.0/24');
-      return;
-    }
-
-    // Check for duplicates
-    if (formData.ip_whitelist.includes(trimmedIP)) {
-      toast.error('This IP address is already in the whitelist');
-      return;
-    }
-
-    setFormData(prev => ({
-      ...prev,
-      ip_whitelist: [...prev.ip_whitelist, trimmedIP]
-    }));
-    setIpInput('');
-    toast.success('IP address added to whitelist');
-  };
-
-  const handleRemoveIP = (ip: string) => {
-    setFormData(prev => ({
-      ...prev,
-      ip_whitelist: prev.ip_whitelist.filter(item => item !== ip)
-    }));
-  };
-
   const copyToClipboard = () => {
     if (createdKey) {
       navigator.clipboard.writeText(createdKey);
@@ -248,10 +188,8 @@ export function CreateApiKeyDialog({
       description: '',
       scopes: ['devices:read', 'telemetry:read', 'organizations:read'], // Read-only by default
       expires_in_days: 90, // Shorter default expiry for security
-      ip_whitelist: [], // Reset IP whitelist
     });
     setCreatedKey(null);
-    setIpInput(''); // Reset IP input field
     onOpenChange(false);
   };
 
@@ -339,76 +277,6 @@ export function CreateApiKeyDialog({
                   </Select>
                 </div>
               </div>
-
-              {/* IP Whitelist Section */}
-              <div className="space-y-2">
-                <Label className="flex items-center gap-2">
-                  <Globe className="h-4 w-4" />
-                  IP Whitelist (Optional)
-                </Label>
-                <p className="text-xs text-muted-foreground">
-                  Restrict API key usage to specific IP addresses or CIDR blocks. Leave empty to allow access from any IP.
-                </p>
-                
-                <div className="flex gap-2">
-                  <Input
-                    placeholder="e.g., 203.0.113.45 or 198.51.100.0/24"
-                    value={ipInput}
-                    onChange={(e) => setIpInput(e.target.value)}
-                    onKeyPress={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleAddIP();
-                      }
-                    }}
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon"
-                    onClick={handleAddIP}
-                  >
-                    <Plus className="h-4 w-4" />
-                  </Button>
-                </div>
-
-                {formData.ip_whitelist.length > 0 && (
-                  <div className="rounded-lg border p-3 space-y-2">
-                    <p className="text-xs font-medium text-muted-foreground">
-                      Allowed IP Addresses ({formData.ip_whitelist.length})
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      {formData.ip_whitelist.map((ip) => (
-                        <Badge
-                          key={ip}
-                          variant="secondary"
-                          className="flex items-center gap-1 pr-1"
-                        >
-                          <span className="font-mono text-xs">{ip}</span>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="h-4 w-4 p-0 hover:bg-transparent"
-                            onClick={() => handleRemoveIP(ip)}
-                          >
-                            <X className="h-3 w-3" />
-                          </Button>
-                        </Badge>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {formData.ip_whitelist.length === 0 && (
-                  <Alert>
-                    <Globe className="h-4 w-4" />
-                    <AlertDescription>
-                      No IP restrictions configured. This API key will be accessible from any IP address.
-                    </AlertDescription>
-                  </Alert>
-                )}
-              </div>
             </div>
 
             <DialogFooter>
@@ -466,20 +334,6 @@ export function CreateApiKeyDialog({
                   ))}
                 </div>
               </div>
-
-              {formData.ip_whitelist.length > 0 && (
-                <div className="space-y-2">
-                  <Label>IP Whitelist</Label>
-                  <div className="flex flex-wrap gap-2">
-                    {formData.ip_whitelist.map((ip) => (
-                      <Badge key={ip} variant="outline">
-                        <Globe className="h-3 w-3 mr-1" />
-                        {ip}
-                      </Badge>
-                    ))}
-                  </div>
-                </div>
-              )}
             </div>
 
             <DialogFooter>
