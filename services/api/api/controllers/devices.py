@@ -2759,7 +2759,9 @@ def register_device_public_key(device_id):
         
         from ..services.device_service import register_device_public_key as register_key_service
 
-        result = register_key_service(device_id, public_key_pem, g.current_user)
+        # downloads are encrypted to a registered key unless the caller opts out
+        result = register_key_service(device_id, public_key_pem, g.current_user,
+                                      enable_encryption=bool(data.get('enable_encryption', True)))
         if not result.get('success'):
             return jsonify({
                 'error': 'REGISTRATION_REJECTED',
