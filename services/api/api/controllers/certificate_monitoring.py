@@ -19,16 +19,23 @@ Build Date: 2025-06-14
 Compliance: ETSI EN 303 645, ISO/IEC 27402
 """
 
-from flask import Blueprint, jsonify, request
+from flask import g, Blueprint, jsonify, request
 import logging
 
 from ..core.auth import require_auth
+from ..core.record_scope import organisation_filter
 from ..services.certificate_monitoring_service import certificate_monitoring_service
 
 logger = logging.getLogger(__name__)
 
 # Create Blueprint
 cert_monitoring_bp = Blueprint('certificate_monitoring', __name__, url_prefix='/api/v1/certificates')
+
+
+def _own_scope():
+    """Device filter for the caller's organisation; matches nothing if they may read none."""
+    scope = organisation_filter(getattr(g, 'current_user', None) or {})
+    return {'organization_id': {'$in': []}} if scope is None else scope
 
 @cert_monitoring_bp.route('/health', methods=['GET'])
 @require_auth
@@ -47,7 +54,7 @@ def get_certificate_health():
     """
     try:
         # Get health overview
-        health_data = certificate_monitoring_service.get_certificate_health_overview()
+        health_data = certificate_monitoring_service.get_certificate_health_overview(_own_scope())
         
         return jsonify({
             'success': True,
@@ -80,7 +87,7 @@ def get_expiring_certificates():
         limit = request.args.get('limit', 100, type=int)
         
         # Get expiring certificates
-        expiring_certs = certificate_monitoring_service.check_expiring_certificates()
+        expiring_certs = certificate_monitoring_service.check_expiring_certificates(_own_scope())
         
         # Filter by days if specified
         if days:
@@ -126,7 +133,7 @@ def get_certificate_alerts():
         limit = request.args.get('limit', 50, type=int)
         
         # Generate alerts
-        alerts = certificate_monitoring_service.generate_certificate_alerts()
+        alerts = certificate_monitoring_service.generate_certificate_alerts(_own_scope())
         
         # Filter by severity if specified
         if severity:
@@ -161,7 +168,7 @@ def get_renewal_candidates():
     """
     try:
         # Get renewal candidates
-        candidates = certificate_monitoring_service.get_certificate_renewal_candidates()
+        candidates = certificate_monitoring_service.get_certificate_renewal_candidates(_own_scope())
         
         return jsonify({
             'success': True,
@@ -191,6 +198,8 @@ def get_organization_certificate_stats(org_id):
         JSON response with organization certificate statistics
     """
     try:
+        if _own_scope() not in ({}, {'organization_id': org_id}):
+            return jsonify({'success': False, 'error': 'Organization not found or no data available'}), 404
         # Get organization stats
         stats = certificate_monitoring_service.get_certificate_statistics_by_organization(org_id)
         
@@ -229,7 +238,7 @@ def get_device_certificate_status(device_id):
         db = get_db()
         
         # Find device
-        device = db.devices.find_one({'device_id': device_id})
+        device = db.devices.find_one({'device_id': device_id, **_own_scope()})
         if not device:
             return jsonify({
                 'success': False,
