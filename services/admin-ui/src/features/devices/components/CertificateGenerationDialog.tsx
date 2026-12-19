@@ -69,6 +69,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { toast } from 'sonner';
+import { privateKeyNotice } from '@/features/certificates/utils/privateKeyNotice';
 import { getFeatureFlags } from '@/config/features.config';
 import authFetch from '@/utils/auth-fetch';
 import { AuthTokenManager } from '@/utils/auth-token-manager';
@@ -906,13 +907,10 @@ export const CertificateGenerationDialog: React.FC<CertificateGenerationDialogPr
       // Show success with file size and key inclusion/omission info
       const fileSize = (blob.size / 1024).toFixed(2);
       const isEncrypted = willEncrypt;
-      const keyIncluded = type === 'device-key' || (['bundle','https-mtls-bundle','mqtt-quic-bundle'].includes(type) && willIncludePrivateKey());
-      const policyNote = ['bundle','https-mtls-bundle','mqtt-quic-bundle'].includes(type)
-        ? (keyIncluded ? 'Private key included per policy.' : 'Private key omitted per policy/CSR.')
-        : (isEncrypted ? 'Private key delivered encrypted.' : '');
+      const keyNotice = privateKeyNotice(response.headers);
 
       toast.success(`${type} downloaded successfully`, {
-        description: `File size: ${fileSize} KB${isEncrypted ? ' (Encrypted with device public key)' : ''}${policyNote ? ' — ' + policyNote : ''}`,
+        description: `File size: ${fileSize} KB${keyNotice ? ' — ' + keyNotice : ''}`,
         duration: 3500
       });
       
@@ -1782,6 +1780,11 @@ export const CertificateGenerationDialog: React.FC<CertificateGenerationDialogPr
                             </>
                           )}
                         </Button>
+                        {!isCSRDevice() && (
+                          <p className="text-xs text-muted-foreground">
+                            For a certificate made on this platform, the bundle contains the device private key. Keep the file private.
+                          </p>
+                        )}
 
                         {/* HTTPS + mTLS Bundle: includes HTTPS server CA (if available) + device cert/key per policy */}
                         <Button
