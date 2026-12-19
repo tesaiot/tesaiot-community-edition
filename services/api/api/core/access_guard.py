@@ -23,9 +23,9 @@ READS = ('GET', 'HEAD', 'OPTIONS')
 
 # what anyone may do to their own account, and reads that are sent as a POST
 OPEN_TO_ALL = frozenset({
-    'auth.logout', 'auth.refresh_token', 'auth.refresh', 'auth.verify', 'auth.change_password',
-    'auth_profile.update_profile', 'auth_profile.change_password', 'users.update_current_user_profile',
-    'users.update_user_preferences', 'users.change_password',
+    'auth.logout', 'auth.refresh_token', 'auth_profile.update_profile', 'auth_profile.change_password',
+    'users.update_current_user_profile', 'users.update_user_preferences', 'users.change_own_password',
+    'certificates.validate_certificate_ttl',
 })
 OPEN_PREFIXES = ('otp_auth.',)
 # routes that already answer only within the caller's organization, in their own
