@@ -60,6 +60,7 @@ from ..services.device_logs_service import device_logs_service
 from ..services.notification_acl_service import notification_acl_service
 # from ..services.auto_device_registration_service import auto_device_registration_service
 auto_device_registration_service = None  # Placeholder
+from ..utils.bulk_create import create_each
 from ..utils.data_fixes import fix_device_data
 from ..utils.timefmt import iso_from_utc_naive
 
@@ -2325,28 +2326,20 @@ def bulk_import_devices():
         organization_id = g.current_user.get('organization_id')
         created_by = g.current_user.get('email')
 
-        created_devices = []
-        failed_devices = []
+        db = get_db()
 
-        for device_data in devices_data:
-            try:
-                # Add organization and creator info
-                device_data['organization_id'] = organization_id
-                device_data['created_by'] = created_by
+        def create_row(device_data):
+            # Add organization and creator info
+            device_data['organization_id'] = organization_id
+            device_data['created_by'] = created_by
+            return create_device(device_data, g.current_user)
 
-                # Create device
-                device = create_device(device_data, g.current_user)
-                created_devices.append({
-                    'device_id': device.get('device_id'),
-                    'status': 'created'
-                })
-            except Exception as device_error:
-                if options.get('skip_duplicates') and 'already exists' in str(device_error).lower():
-                    continue
-                failed_devices.append({
-                    'device_id': device_data.get('device_id', 'unknown'),
-                    'error': str(device_error)
-                })
+        created_devices, failed_devices = create_each(
+            devices_data,
+            create_row,
+            lambda device_id: db.devices.find_one({'device_id': device_id}, {'_id': 1}) is not None,
+            options.get('skip_duplicates'),
+        )
 
         result = {
             'success': len(failed_devices) == 0,

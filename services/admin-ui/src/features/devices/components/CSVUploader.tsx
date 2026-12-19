@@ -11,13 +11,13 @@
  */
 
 import React, { useState, useCallback } from 'react';
+import { toast } from 'sonner';
 import { Upload, AlertTriangle, CheckCircle, X, FileUp } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Progress } from '@/components/ui/progress';
 import { Badge } from '@/components/ui/badge';
-import { useToast } from '@/hooks/use-toast';
 import { tesaApi } from '@/services/api/tesaApi';
 
 interface CSVUploaderProps {
@@ -32,13 +32,19 @@ interface ValidationResult {
   preview: any[];
 }
 
+interface ImportResult {
+  created_count: number;
+  failed_count: number;
+  failed_devices: { device_id: string; error: string }[];
+}
+
 export const CSVUploader: React.FC<CSVUploaderProps> = ({ onDevicesImported }) => {
-  const { toast } = useToast();
   const [file, setFile] = useState<File | null>(null);
   const [csvContent, setCSVContent] = useState<string>('');
   const [validationResult, setValidationResult] = useState<ValidationResult | null>(null);
   const [isValidating, setIsValidating] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
+  const [failures, setFailures] = useState<ImportResult['failed_devices']>([]);
   const [dragActive, setDragActive] = useState(false);
 
   const handleDrag = useCallback((e: React.DragEvent) => {
@@ -69,16 +75,13 @@ export const CSVUploader: React.FC<CSVUploaderProps> = ({ onDevicesImported }) =
 
   const handleFile = async (selectedFile: File) => {
     if (!selectedFile.name.endsWith('.csv')) {
-      toast({
-        title: 'Invalid File Type',
-        description: 'Please upload a CSV file (.csv)',
-        variant: 'destructive',
-      });
+      toast.error('Invalid File Type', { description: 'Please upload a CSV file (.csv)' });
       return;
     }
 
     setFile(selectedFile);
     setValidationResult(null);
+    setFailures([]);
 
     // Read file content
     const reader = new FileReader();
@@ -103,24 +106,13 @@ export const CSVUploader: React.FC<CSVUploaderProps> = ({ onDevicesImported }) =
       setValidationResult(result);
 
       if (result.valid) {
-        toast({
-          title: 'Validation Successful',
-          description: `${result.device_count} devices ready for import`,
-        });
+        toast.success('Validation Successful', { description: `${result.device_count} devices ready for import` });
       } else {
-        toast({
-          title: 'Validation Failed',
-          description: `Found ${result.errors.length} errors`,
-          variant: 'destructive',
-        });
+        toast.error('Validation Failed', { description: `Found ${result.errors.length} errors` });
       }
     } catch (error: any) {
       console.error('Validation error:', error);
-      toast({
-        title: 'Validation Error',
-        description: error.response?.data?.error || 'Failed to validate CSV',
-        variant: 'destructive',
-      });
+      toast.error('Validation Error', { description: error.response?.data?.error || 'Failed to validate CSV' });
       setValidationResult({
         valid: false,
         errors: [error.response?.data?.error || 'Validation failed'],
@@ -138,24 +130,27 @@ export const CSVUploader: React.FC<CSVUploaderProps> = ({ onDevicesImported }) =
 
     setIsImporting(true);
     try {
-      await tesaApi.post('/devices/bulk-import', {
+      const result: ImportResult = await tesaApi.post('/devices/bulk-import', {
         file_format: 'csv',
         csv_content: csvContent,
         options: {
           auto_activate: true,
           generate_certificates: false,
-          skip_duplicates: true,
+          // a row whose ID already exists is reported, not dropped
+          skip_duplicates: false,
         },
       });
 
-      toast({
-        title: 'Import Started',
-        description: `Importing ${validationResult.device_count} devices...`,
+      const { created_count, failed_count, failed_devices } = result;
+      setFailures(failed_devices);
+      const report = failed_count ? toast.error : toast.success;
+      report(failed_count ? 'Import finished with errors' : 'Import complete', {
+        description: `${created_count} of ${created_count + failed_count} devices created`,
       });
 
       // Refresh device list
       if (onDevicesImported) {
-        onDevicesImported(validationResult.device_count);
+        onDevicesImported(created_count);
       }
 
       // Reset
@@ -164,17 +159,14 @@ export const CSVUploader: React.FC<CSVUploaderProps> = ({ onDevicesImported }) =
       setValidationResult(null);
     } catch (error: any) {
       console.error('Import error:', error);
-      toast({
-        title: 'Import Failed',
-        description: error.response?.data?.error || 'Failed to import devices',
-        variant: 'destructive',
-      });
+      toast.error('Import Failed', { description: error.response?.data?.error || 'Failed to import devices' });
     } finally {
       setIsImporting(false);
     }
   };
 
   const clearFile = () => {
+    setFailures([]);
     setFile(null);
     setCSVContent('');
     setValidationResult(null);
@@ -189,6 +181,21 @@ export const CSVUploader: React.FC<CSVUploaderProps> = ({ onDevicesImported }) =
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        {/* Rows the import did not create */}
+        {failures.length > 0 && (
+          <Alert variant="destructive">
+            <AlertTriangle className="h-4 w-4" />
+            <AlertTitle>Not imported ({failures.length})</AlertTitle>
+            <AlertDescription>
+              <ul className="list-disc list-inside space-y-1">
+                {failures.map((failure, idx) => (
+                  <li key={idx} className="text-sm">{`${failure.device_id}: ${failure.error}`}</li>
+                ))}
+              </ul>
+            </AlertDescription>
+          </Alert>
+        )}
+
         {/* File Upload Area */}
         {!file && (
           <div

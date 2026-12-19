@@ -9,13 +9,25 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { Toaster } from '@/components/ui/sonner';
 import { CSVUploader } from './CSVUploader';
 
-const { post, toast } = vi.hoisted(() => ({ post: vi.fn(), toast: vi.fn() }));
+const { post } = vi.hoisted(() => ({ post: vi.fn() }));
 vi.mock('@/services/api/tesaApi', () => ({ tesaApi: { post } }));
-vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast }) }));
 
 const csv = 'device_id,name\ntiny-pump,Tiny pump\ntiny-tank,Tiny tank\n';
+
+// sonner asks for this and jsdom does not have it
+window.matchMedia ??= (query: string) =>
+  ({ matches: false, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }) as unknown as MediaQueryList;
+
+const renderInApp = (imported: (count: number) => void) =>
+  render(
+    <>
+      <CSVUploader onDevicesImported={imported} />
+      <Toaster />
+    </>,
+  );
 
 function upload(container: HTMLElement) {
   const input = container.querySelector('#csv-upload') as HTMLInputElement;
@@ -27,9 +39,11 @@ describe('CSVUploader', () => {
   afterEach(cleanup);
 
   it('accepts the validation body that tesaApi.post returns, then imports', async () => {
-    post.mockResolvedValue({ valid: true, errors: [], warnings: [], device_count: 2, preview: [] });
+    post
+      .mockResolvedValueOnce({ valid: true, errors: [], warnings: [], device_count: 2, preview: [] })
+      .mockResolvedValueOnce({ created_count: 2, failed_count: 0, failed_devices: [] });
     const imported = vi.fn();
-    const view = render(<CSVUploader onDevicesImported={imported} />);
+    const view = renderInApp(imported);
 
     upload(view.container);
     await view.findByText('Validation Passed');
@@ -39,6 +53,28 @@ describe('CSVUploader', () => {
     expect(post).toHaveBeenLastCalledWith(
       '/devices/bulk-import',
       expect.objectContaining({ file_format: 'csv', csv_content: csv }),
+    );
+  });
+
+  it('reports what was created and lists what was not', async () => {
+    const reason = 'A device with this ID already exists';
+    post
+      .mockResolvedValueOnce({ valid: true, errors: [], warnings: [], device_count: 2, preview: [] })
+      .mockResolvedValueOnce({ created_count: 1, failed_count: 1, failed_devices: [{ device_id: 'tiny-tank', error: reason }] });
+    const imported = vi.fn();
+    const view = renderInApp(imported);
+
+    upload(view.container);
+    await view.findByText('Validation Passed');
+    fireEvent.click(view.getByRole('button', { name: /import/i }));
+
+    await view.findByText(`tiny-tank: ${reason}`);
+    expect(imported).toHaveBeenCalledWith(1);
+    // through the toaster the app mounts, so a toast nobody can see fails here
+    expect(await view.findByText('1 of 2 devices created')).toBeTruthy();
+    expect(post).toHaveBeenLastCalledWith(
+      '/devices/bulk-import',
+      expect.objectContaining({ options: expect.objectContaining({ skip_duplicates: false }) }),
     );
   });
 
