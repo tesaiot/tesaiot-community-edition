@@ -365,8 +365,8 @@ class DashboardStatsService:
         security_analytics = {
             'failed_auth_attempts': None,
             'suspicious_ips': None,
-            'certificate_expires_soon': 1,
-            'rate_limit_violations': 15,
+            'certificate_expires_soon': None,
+            'rate_limit_violations': None,
             'security_events': []
         }
 
@@ -450,19 +450,15 @@ class DashboardStatsService:
             'active_keys': None,
             'suspended_keys': None,
             'revoked_keys': None,
-            'keys_created_this_period': 2,
+            'keys_created_this_period': None,
             'most_used_keys': []
         }
 
         # Rate Limiting Analytics
         rate_limit_analytics = {
             'total_violations': None,
-            'keys_hitting_limits': 4,
-            'most_violated_limits': [
-                {'limit_type': 'requests_per_minute', 'violations': 18},
-                {'limit_type': 'requests_per_day', 'violations': 8},
-                {'limit_type': 'concurrent_connections', 'violations': 6}
-            ],
+            'keys_hitting_limits': None,
+            'most_violated_limits': [],
             'peak_usage_times': []
         }
 
@@ -598,14 +594,14 @@ class DashboardStatsService:
         services = {
             'api_server': {
                 'status': 'not_measured',
-                'uptime': '2h 45m',
+                'uptime': None,
                 'requests_per_minute': None,
                 'error_rate': None
             },
             'database': {
                 'status': 'healthy' if db is not None else 'disconnected',
-                'connections': 15 if db is not None else None,
-                'response_time': '12ms' if db is not None else 'N/A'
+                'connections': None,
+                'response_time': None
             },
             'vault': {
                 'status': 'healthy' if vault else 'disconnected',
@@ -614,8 +610,8 @@ class DashboardStatsService:
             },
             'redis': {
                 'status': 'healthy' if redis else 'disconnected',
-                'memory_usage': '45MB' if redis else 'N/A',
-                'connected_clients': 8 if redis else None
+                'memory_usage': None,
+                'connected_clients': None
             }
         }
 
@@ -1045,8 +1041,10 @@ class DashboardStatsService:
         container_predictions = []
         for container in containers:
             # Calculate health score based on CPU and memory usage
-            cpu_percent = container.get('cpu_percent', 0)
-            memory_percent = container.get('memory_percent', 0)
+            cpu_percent = container.get('cpu_percent')
+            memory_percent = container.get('memory_percent')
+            if cpu_percent is None or memory_percent is None:
+                continue  # nothing measured, nothing to predict
             health_score = max(0, 100 - (cpu_percent * 0.5 + memory_percent * 0.5))
 
             # Determine status based on health score
@@ -1097,7 +1095,7 @@ class DashboardStatsService:
         at_risk_containers = len([c for c in container_predictions if c['status'] == 'at_risk'])
         critical_containers = len([c for c in container_predictions if c['status'] == 'critical'])
 
-        overall_health_score = int(sum(c['health_score'] for c in container_predictions) / total_containers) if total_containers > 0 else 75
+        overall_health_score = int(sum(c['health_score'] for c in container_predictions) / total_containers) if total_containers > 0 else None
 
         # Transform to expected format
         transformed_response = {
@@ -1112,10 +1110,10 @@ class DashboardStatsService:
             },
             'container_predictions': container_predictions,
             'system_metrics': health_data.get('system_metrics', {
-                'total_cpu_usage': sum(c['resource_usage']['cpu_percent'] for c in container_predictions) / total_containers if total_containers > 0 else 0,
-                'total_memory_usage': sum(c['resource_usage']['memory_percent'] for c in container_predictions) / total_containers if total_containers > 0 else 0,
+                'total_cpu_usage': sum(c['resource_usage']['cpu_percent'] for c in container_predictions) / total_containers if total_containers > 0 else None,
+                'total_memory_usage': sum(c['resource_usage']['memory_percent'] for c in container_predictions) / total_containers if total_containers > 0 else None,
                 'total_disk_usage': None,
-                'active_connections': health_data.get('databases', {}).get('mongodb', {}).get('connected_clients', 0)
+                'active_connections': None
             }),
             'alerts': [],
             'last_updated': datetime.now().isoformat()
@@ -1813,21 +1811,5 @@ class DashboardStatsService:
         except Exception as e:
             self.logger.error(f"Platform admin monitoring error: {e}", exc_info=True)
             raise
-
-    def get_compliance_summary(
-        self,
-        organization_id: str,
-        db
-    ) -> Dict[str, Any]:
-        """
-        Get compliance summary for organization.
-
-        Note: Wrapper method - full extraction pending.
-        """
-        self.logger.info(f"Compliance summary requested for org: {organization_id}")
-        return {
-            'status': 'wrapper',
-            'message': 'Compliance summary - full extraction pending'
-        }
 
     # Mark: Total methods = 29 (original) + 5 (new) = 34

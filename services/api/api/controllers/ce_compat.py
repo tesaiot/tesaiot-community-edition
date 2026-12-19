@@ -73,25 +73,3 @@ def platform_admin_org_configuration(org_id):
         'lastModified': '2026-01-01T00:00:00Z',
         'lastModifiedBy': 'system',
     }), 200
-
-
-@ce_compat_bp.route('/api/v1/dashboard/compliance/summary', methods=['GET'])
-def compliance_summary():
-    """Baseline compliance posture for the Community Edition.
-
-    The UI's compliance indicator falls back to its built-in baseline if this is
-    absent; serving it keeps the console clean and reflects the controls CE ships
-    (ETSI EN 303 645 alignment, TLS/mTLS, Vault PKI, audit logging)."""
-    items = [
-        {'name': 'ETSI EN 303 645', 'standard': 'IoT baseline',
-         'status': 'compliant', 'category': 'standards'},
-        {'name': 'Data Encryption', 'standard': 'TLS 1.2/1.3 + mTLS',
-         'status': 'compliant', 'category': 'transport'},
-        {'name': 'Certificate Management', 'standard': 'Vault PKI',
-         'status': 'compliant', 'category': 'identity'},
-        {'name': 'Access Control', 'standard': 'RBAC + JWT',
-         'status': 'compliant', 'category': 'access'},
-        {'name': 'Audit Logging', 'standard': 'audit trail',
-         'status': 'compliant', 'category': 'governance'},
-    ]
-    return jsonify({'data': {'compliance_items': items}}), 200

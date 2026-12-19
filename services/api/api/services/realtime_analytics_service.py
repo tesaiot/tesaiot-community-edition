@@ -37,16 +37,22 @@ except ImportError:
     docker = None
 import json
 from collections import defaultdict
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Any
 
 # Import database connections
 from ..core.database import get_db, get_redis, db_manager
 from .telemetry_transport import transport_of
-from ..core.database import get_vault
 from ..core.connection_pool import pool_manager
 
+from .service_probe import probe_services
 logger = logging.getLogger(__name__)
+
+def _average(values) -> Optional[float]:
+    """Mean of the measured values; None when nothing was measured."""
+    measured = [value for value in values if isinstance(value, (int, float))]
+    return sum(measured) / len(measured) if measured else None
+
 
 class RealTimeAnalyticsService:
     """
@@ -549,28 +555,14 @@ class RealTimeAnalyticsService:
                 set(daily_totals[1]) if daily_totals and daily_totals[1] else set()
             )
 
-            # Process hourly breakdown for sparkline
-            hourly_breakdown = []
-            for row in hourly_data:
-                hourly_breakdown.append({
-                    "hour": row[0].strftime("%H:00") if row[0] else "00:00",
-                    "timestamp": row[0].isoformat() if row[0] else None,
-                    "messages": row[1] if row[1] else 0
-                })
-
-            # Fill missing hours with 0
-            if len(hourly_breakdown) < 24:
-                existing_hours = {h["hour"] for h in hourly_breakdown}
-                now = datetime.now()
-                for i in range(24):
-                    hour_str = f"{(now.hour - 23 + i) % 24:02d}:00"
-                    if hour_str not in existing_hours:
-                        hourly_breakdown.append({
-                            "hour": hour_str,
-                            "timestamp": None,
-                            "messages": 0
-                        })
-                hourly_breakdown.sort(key=lambda x: x["hour"])
+            # 24 hourly buckets, oldest first; times carry their offset so
+            # the browser shows them in its own zone
+            counts = {row[0].astimezone(timezone.utc): row[1] or 0 for row in hourly_data if row[0]}
+            this_hour = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+            hourly_breakdown = [
+                {"timestamp": at.isoformat(), "messages": counts.get(at, 0)}
+                for at in (this_hour - timedelta(hours=23 - i) for i in range(24))
+            ]
 
             # Process rolling 15-min
             messages_15min = rolling_15min[0] if rolling_15min and rolling_15min[0] else 0
@@ -599,7 +591,7 @@ class RealTimeAnalyticsService:
 
             # Peak hour stats
             peak_hour_messages = peak_hour[1] if peak_hour and peak_hour[1] else 0
-            peak_hour_label = peak_hour[0].strftime("%H:00") if peak_hour and peak_hour[0] else None
+            peak_hour_at = peak_hour[0].isoformat() if peak_hour and peak_hour[0] else None
 
             # Calculate averages
             avg_per_hour = round(total_messages_24h / 24, 1) if total_messages_24h else 0
@@ -611,7 +603,7 @@ class RealTimeAnalyticsService:
                     "total_devices": total_devices_24h,
                     "avg_per_hour": avg_per_hour,
                     "peak_hour": {
-                        "hour": peak_hour_label,
+                        "timestamp": peak_hour_at,
                         "messages": peak_hour_messages
                     }
                 },
@@ -684,19 +676,19 @@ class RealTimeAnalyticsService:
 
             hourly_breakdown = []
             peak_hour_messages = 0
-            peak_hour_label = None
+            peak_hour_at = None
             for entry in hourly_data:
                 hour_dt = entry.get("_id")
                 messages = entry.get("messages", 0)
-                hour_str = hour_dt.strftime("%H:00") if isinstance(hour_dt, datetime) else "00:00"
+                if isinstance(hour_dt, datetime) and hour_dt.tzinfo is None:
+                    hour_dt = hour_dt.replace(tzinfo=timezone.utc)
                 hourly_breakdown.append({
-                    "hour": hour_str,
                     "timestamp": hour_dt.isoformat() if isinstance(hour_dt, datetime) else None,
                     "messages": messages
                 })
                 if messages > peak_hour_messages:
                     peak_hour_messages = messages
-                    peak_hour_label = hour_str
+                    peak_hour_at = hour_dt.isoformat() if isinstance(hour_dt, datetime) else None
 
             # Get protocol mix
             protocol_pipeline = [
@@ -739,7 +731,7 @@ class RealTimeAnalyticsService:
                     "total_devices": total_devices_24h,
                     "avg_per_hour": avg_per_hour,
                     "peak_hour": {
-                        "hour": peak_hour_label,
+                        "timestamp": peak_hour_at,
                         "messages": peak_hour_messages
                     }
                 },
@@ -773,7 +765,7 @@ class RealTimeAnalyticsService:
                 "total_devices": 0,
                 "avg_per_hour": 0,
                 "peak_hour": {
-                    "hour": None,
+                    "timestamp": None,
                     "messages": 0
                 }
             },
@@ -824,40 +816,10 @@ class RealTimeAnalyticsService:
             def _uptime_from_container(entry: Optional[Dict[str, Any]]) -> str:
                 return entry.get('uptime') if entry and entry.get('uptime') else 'Unknown'
 
-            # Check only essential services with minimal overhead
-            try:
-                if self.mongodb_client is not None:
-                    databases['mongodb'] = {
-                        'status': 'healthy',
-                        'connections': 5,
-                        'response_time': '10ms'
-                    }
-                else:
-                    databases['mongodb'] = {'status': 'disconnected', 'connections': 0, 'response_time': 'N/A'}
-            except Exception:
-                databases['mongodb'] = {'status': 'error', 'connections': 0, 'response_time': 'N/A'}
-
-            try:
-                if self.redis_client is not None:
-                    databases['redis'] = {
-                        'status': 'healthy',
-                        'memory_usage': '128MB',
-                        'connected_clients': 3
-                    }
-                else:
-                    databases['redis'] = {'status': 'disconnected', 'memory_usage': 'N/A', 'connected_clients': 0}
-            except Exception:
-                databases['redis'] = {'status': 'error', 'memory_usage': 'N/A', 'connected_clients': 0}
-
-            # Vault health (lightweight -- avoids expensive calls)
-            try:
-                vault = get_vault()
-                if vault:
-                    databases['vault'] = {'status': 'healthy', 'response_time': '15ms'}
-                else:
-                    databases['vault'] = {'status': 'disconnected'}
-            except Exception:
-                databases['vault'] = {'status': 'error'}
+            # What answers, checked from here (see service_probe)
+            probes = await asyncio.get_event_loop().run_in_executor(None, probe_services)
+            for name in ('mongodb', 'redis', 'vault', 'timescaledb'):
+                databases[name] = dict(probes[name])
 
             # Quick container status (no expensive stats)
             target_names = {
@@ -917,88 +879,51 @@ class RealTimeAnalyticsService:
             redis_container = container_lookup.get('tesa-redis')
             mongo_container = container_lookup.get('tesa-mongodb')
             vault_container = container_lookup.get('tesa-vault')
-            monitoring_container = container_lookup.get('tesa-prometheus')
             timescaledb_container = container_lookup.get('tesa-timescaledb')
 
-            fallback_service_status = {
-                'api': 'healthy',
-                'mqtt': 'healthy',
-                'telemetry': 'healthy',
-                'redis': 'healthy',
-                'mongodb': 'healthy',
-                'vault': 'healthy',
-                'monitoring': 'healthy',
-                'timescaledb': 'healthy',
-            }
-
-            # If direct DB checks fail, fall back to container state
-            if redis_container and databases.get('redis', {}).get('status') in {'disconnected', 'error'}:
-                databases['redis'] = {
-                    'status': _status_from_container(redis_container),
-                    'connected_clients': databases.get('redis', {}).get('connected_clients', 0),
-                    'memory_usage': databases.get('redis', {}).get('memory_usage', 'N/A'),
-                }
-
-            if mongo_container and databases.get('mongodb', {}).get('status') in {'disconnected', 'error'}:
-                databases['mongodb'] = {
-                    'status': _status_from_container(mongo_container),
-                    'connections': databases.get('mongodb', {}).get('connections', 5),
-                    'response_time': databases.get('mongodb', {}).get('response_time', '10ms'),
-                }
-
-            if vault_container and databases.get('vault', {}).get('status') in {'disconnected', 'error'}:
-                databases['vault'] = {
-                    'status': _status_from_container(vault_container),
-                    'response_time': databases.get('vault', {}).get('response_time', '15ms'),
-                }
+            def _status(name: str, entry: Optional[Dict[str, Any]]) -> str:
+                # A container entry wins; otherwise the probe; otherwise unknown
+                return _status_from_container(entry, probes.get(name, {}).get('status', 'unknown'))
 
             # Basic services status aligned with dashboard cards
             services = {
                 'api_gateway': {
-                    'status': _status_from_container(api_container, fallback_service_status['api']),
+                    'status': _status('api_gateway', api_container),
                     'uptime': _uptime_from_container(api_container),
                     'requests_per_minute': None,
                     'display_name': 'API Gateway',
                 },
                 'mqtt_broker': {
-                    'status': _status_from_container(mqtt_container, fallback_service_status['mqtt']),
+                    'status': _status('mqtt_broker', mqtt_container),
                     'uptime': _uptime_from_container(mqtt_container),
-                    'connected_clients': 12,
                     'messages_per_second': None,
                     'display_name': 'MQTTS Broker',
                 },
-                'monitoring': {
-                    'status': _status_from_container(monitoring_container, fallback_service_status['monitoring']),
-                    'uptime': _uptime_from_container(monitoring_container),
-                    'alerts_active': 0,
-                    'metrics_collected': True,
-                    'display_name': 'Monitoring',
-                },
                 'telemetry': {
-                    'status': _status_from_container(bridge_container, fallback_service_status['telemetry']),
+                    'status': _status('telemetry', bridge_container),
                     'uptime': _uptime_from_container(bridge_container),
                     'streams_active': 1 if bridge_container else 0,
                     'display_name': 'Telemetry Ingest',
                 },
                 'redis': {
-                    'status': _status_from_container(redis_container, fallback_service_status['redis']),
+                    'status': _status('redis', redis_container),
                     'uptime': _uptime_from_container(redis_container),
                     'connected_clients': databases.get('redis', {}).get('connected_clients'),
                     'display_name': 'TESAIoT Caches',
                 },
                 'mongodb': {
-                    'status': _status_from_container(mongo_container, fallback_service_status['mongodb']),
+                    'status': _status('mongodb', mongo_container),
                     'uptime': _uptime_from_container(mongo_container),
                     'connections': databases.get('mongodb', {}).get('connections'),
                     'display_name': 'Databases',
                 },
                 'vault': {
-                    'status': _status_from_container(vault_container, fallback_service_status['vault']),
+                    'status': _status('vault', vault_container),
                     'uptime': _uptime_from_container(vault_container),
                     'display_name': 'PKI Server',
                 },
                 'timescaledb': {
-                    'status': _status_from_container(timescaledb_container, fallback_service_status['timescaledb']),
+                    'status': _status('timescaledb', timescaledb_container),
                     'uptime': _uptime_from_container(timescaledb_container),
                     'display_name': 'TimescaleDB',
                 },
@@ -1009,14 +934,16 @@ class RealTimeAnalyticsService:
                 'databases': databases,
                 'containers': containers,
                 'system_metrics': {
-                    'overall_health': 'healthy',
+                    'overall_health': (
+                        'down' if any(x['status'] == 'down' for x in services.values()) else 'healthy'
+                    ),
                     'total_containers': len(containers),
                     'healthy_containers': len([c for c in containers if c['health'] == 'healthy']),
                     # None (not 0) when there are no container stats to read
                     # (Community Edition runs without a Docker socket); the UI
                     # then hides CPU/MEM instead of showing a misleading 0%.
-                    'avg_cpu_usage': sum(c['cpu_percent'] for c in containers) / len(containers) if containers else None,
-                    'avg_memory_usage': sum(c['memory_percent'] for c in containers) / len(containers) if containers else None
+                    'avg_cpu_usage': _average(c['cpu_percent'] for c in containers),
+                    'avg_memory_usage': _average(c['memory_percent'] for c in containers)
                 },
                 'generated_at': datetime.now().isoformat(),
                 'response_time': 'fast'

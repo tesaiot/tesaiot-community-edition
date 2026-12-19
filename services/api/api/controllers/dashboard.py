@@ -30,8 +30,8 @@ from ..services.realtime_analytics_service import realtime_analytics_service
 from ..services import StatsService, SecurityAnalyticsService
 from ..services.dashboard_modular_bridge import dashboard_bridge
 from ..services.dashboard import DashboardStatsService
+from ..services.service_probe import health_counts
 from ..core.database import get_postgres_conn
-from bson import ObjectId
 
 logger = logging.getLogger(__name__)
 
@@ -753,9 +753,8 @@ def get_realtime_system_health_detail() -> Tuple[Response, int]:
         # Compute a real platform health score from the resolved service
         # statuses. Community Edition has no metrics aggregator, so CPU/MEM are
         # reported as null and the UI hides them rather than showing a 0%.
-        healthy_count = sum(1 for s in services_payload if s.get('status') == 'healthy')
-        total_count = len(services_payload)
-        health_score = round(healthy_count / total_count * 100) if total_count else None
+        counts = health_counts(s.get('status') for s in services_payload)
+        healthy_count, total_count, health_score = counts['healthy'], counts['checked'], counts['score']
 
         base_metrics = dict(detailed_data.get('system_metrics') or {})
         overall_health = base_metrics.get('overall_health') or detailed_data.get('overall_health')
@@ -980,84 +979,10 @@ def generate_resource_forecast_data(system_health: Dict[str, Any]) -> Dict[str, 
             'last_updated': datetime.now().isoformat()}
 
 def generate_fallback_forecast_data() -> Dict[str, Any]:
-    """Generate fallback resource forecast data when real data is unavailable"""
-    current_time = datetime.now()
-    
-    # Provide realistic fallback data
-    def create_fallback_metric(base_usage, resource_name):
-        return {
-            'current_usage': base_usage,
-            'capacity': 100,
-            'predictions': {
-                'next_1h': base_usage + 2,
-                'next_6h': base_usage + 5,
-                'next_24h': base_usage + 8,
-                'next_7d': base_usage + 15
-            },
-            'confidence': 75,
-            'trend': 'stable',
-            'thresholds': {
-                'warning': 70 if resource_name != 'storage' else 80,
-                'critical': 85 if resource_name != 'storage' else 95
-            },
-            'recommendations': get_resource_recommendations(resource_name, base_usage)
-        }
-    
-    # Generate time series for fallback
-    time_series = []
-    for i in range(-12, 13):  # 12 hours back and forward
-        timestamp = current_time + timedelta(hours=i)
-        time_series.append({
-            'timestamp': timestamp.isoformat(),
-            'cpu_usage': 35 + (i % 3) * 5,
-            'memory_usage': 55 + (i % 4) * 3,
-            'storage_usage': 65 + i * 0.5,
-            'network_usage': 40 + (i % 5) * 4
-        })
-    
-    return {
-        'system_metrics': {
-            'cpu': create_fallback_metric(35, 'cpu'),
-            'memory': create_fallback_metric(55, 'memory'),
-            'storage': create_fallback_metric(65, 'storage'),
-            'network': create_fallback_metric(40, 'network')
-        },
-        'time_series': time_series,
-        'alerts': [],
-        'last_updated': current_time.isoformat()
-    }
-
-def get_resource_recommendations(resource_type: str, current_usage: float) -> List[str]:
-    """Get context-specific recommendations for each resource type"""
-    recommendations = {
-        'cpu': [
-            'Consider auto-scaling during peak hours' if current_usage > 70 else 'CPU utilization is optimal',
-            'Optimize CPU-intensive processes' if current_usage > 80 else 'Review container resource limits',
-            'Monitor for CPU spikes during deployments'
-        ],
-        'memory': [
-            'Implement memory caching strategies' if current_usage > 75 else 'Memory usage is healthy',
-            'Review memory leaks in applications' if current_usage > 85 else 'Consider memory optimization',
-            'Monitor garbage collection patterns'
-        ],
-        'storage': [
-            'Schedule cleanup of old log files' if current_usage > 80 else 'Storage levels are normal',
-            'Implement data archiving policies' if current_usage > 90 else 'Monitor database growth',
-            'Review backup storage efficiency'
-        ],
-        'network': [
-            'Optimize API response sizes' if current_usage > 70 else 'Network performance is good',
-            'Implement request rate limiting' if current_usage > 80 else 'Consider CDN for static assets',
-            'Monitor bandwidth usage patterns'
-        ]
-    }
-    return recommendations.get(resource_type, ['Monitor resource usage patterns'])
+    """What to send when the forecast cannot be built: nothing is measured either way"""
+    return generate_resource_forecast_data({})
 
 
-# [MODULARIZE:START] - SecurityHealthService# Description: Security health monitoring and threat detection
-# Dependencies: datetime, redis, cryptography
-# Estimated Size: 300 lines
-# Priority: HIGH
 @dashboard_bp.route('/security-health', methods=['GET'])
 @require_auth
 def get_security_health() -> Tuple[Response, int]:
@@ -1274,40 +1199,14 @@ def get_realtime_security_analytics() -> Tuple[Response, int]:
                 'suspicious_patterns': []
             }
         
-        # 3. Get compliance scores from security health service
-        try:
-            compliance_data = security_metrics.get('compliance', {})
-            standards = compliance_data.get('standards', {})
-            
-            security_analytics['compliance_scores'] = {
-                'etsi_compliance': 100 if standards.get('ETSI_EN_303_645', False) else 85,
-                'gdpr_compliance': 100 if standards.get('GDPR', False) else 90,
-                'iso27402_compliance': 100 if standards.get('ISO_IEC_27402', False) else 88,
-                'overall_compliance': compliance_data.get('score', 0),
-                'compliance_checks': compliance_data.get('checks', {}),
-                'last_audit': datetime.now().isoformat()
-            }
-        except Exception as e:
-            logger.error(f"Error getting compliance scores: {e}")
-            security_analytics['compliance_scores'] = {
-                'etsi_compliance': 0,
-                'gdpr_compliance': 0,
-                'iso27402_compliance': 0,
-                'overall_compliance': 0
-            }
-        
-        
         # 5. Get certificate expiry warnings from certificate monitoring
         try:
-            # only this caller's devices; platform administrators see all
-            own = ({} if auth_user.get('role') in ('platform_admin', 'super_admin')
-                   else {'organization_id': organization_id} if organization_id else None)
+            own = organisation_filter(auth_user)  # None: may read nothing
             cert_health = (certificate_monitoring_service.get_certificate_health_overview(own)
                            if own is not None else {})
             if 'total_certificates' in cert_health:
                 security_analytics['certificates'] = {
-                    'active': (cert_health['total_certificates'] - cert_health['expired']
-                               - cert_health['revoked']),
+                    'active': cert_health['active'],
                     'expiring_soon': cert_health['expiring_soon'],
                     'expired': cert_health['expired'],
                     'revoked': cert_health['revoked'],
@@ -1391,19 +1290,6 @@ def get_realtime_security_analytics() -> Tuple[Response, int]:
                     'category': 'threat_detection'
                 })
             
-            # Compliance alert
-            overall_compliance = security_analytics['compliance_scores'].get('overall_compliance', 0)
-            if overall_compliance < 90:
-                security_analytics['alerts'].append({
-                    'id': f'compliance-{datetime.now().timestamp()}',
-                    'type': 'compliance_warning',
-                    'severity': 'medium',
-                    'title': 'Compliance score below threshold',
-                    'description': f"Overall compliance score: {overall_compliance}% - Review security configurations",
-                    'timestamp': datetime.now().isoformat(),
-                    'category': 'compliance'
-                })
-            
         except Exception as e:
             logger.error(f"Error generating security alerts: {e}")
         
@@ -1452,38 +1338,17 @@ def get_realtime_security_analytics() -> Tuple[Response, int]:
             'risk_level': threat_data.get('threat_level', 'low')
         }
 
-        # 3. Convert compliance_scores to compliance_alerts array
-        compliance_alerts = []
-        compliance_data = security_analytics.get('compliance_scores', {})
-
-        # Check compliance thresholds and generate alerts
-        if compliance_data.get('etsi_compliance', 100) < 90:
-            compliance_alerts.append({
-                'id': f'compliance-etsi-{datetime.now().timestamp()}',
-                'type': 'ETSI_EN_303_645',
-                'title': 'ETSI EN 303 645 Compliance Below Threshold',
-                'description': f"ETSI compliance score: {compliance_data.get('etsi_compliance', 0)}%",
-                'severity': 'medium',
-                'timestamp': datetime.now().isoformat(),
-                'action_required': 'Review IoT security baseline requirements'
-            })
-        if compliance_data.get('gdpr_compliance', 100) < 90:
-            compliance_alerts.append({
-                'id': f'compliance-gdpr-{datetime.now().timestamp()}',
-                'type': 'GDPR',
-                'title': 'GDPR Compliance Below Threshold',
-                'description': f"GDPR compliance score: {compliance_data.get('gdpr_compliance', 0)}%",
-                'severity': 'high',
-                'timestamp': datetime.now().isoformat(),
-                'action_required': 'Review data protection settings'
-            })
-        security_analytics['compliance_alerts'] = compliance_alerts
+        security_analytics['compliance_alerts'] = []  # no standard is assessed here
 
         # 4. Get certificate_warnings from certificate monitoring service
         certificate_warnings = []
         try:
             # Get expiring certificates with device details
-            expiring_certs = certificate_monitoring_service.check_expiring_certificates(days=30)
+            own = organisation_filter(auth_user)
+            expiring_certs = [] if own is None else [
+                cert for cert in certificate_monitoring_service.check_expiring_certificates(own)
+                if (cert.get('days_until_expiry') or 0) <= 30
+            ]
             for cert in expiring_certs:
                 days_left = cert.get('days_until_expiry', 30)
                 severity = 'critical' if days_left <= 1 else 'high' if days_left <= 7 else 'medium' if days_left <= 14 else 'low'
@@ -1913,154 +1778,6 @@ def get_realtime_security_analytics_simple() -> Tuple[Response, int]:
         logger.error(f"Real-time security analytics error: {e}")
         return jsonify({'error': 'Failed to retrieve security analytics'}), 500
 
-
-@dashboard_bp.route('/compliance/summary', methods=['GET'])
-@require_auth
-def get_compliance_summary() -> Tuple[Response, int]:
-    """
-    Get compliance summary data with real-time compliance status.
-    
-    Returns:
-        200: Compliance summary data
-        401: Unauthorized
-        500: Server error
-    """
-    try:
-        # Get user's organization
-        user_id = g.current_user_id
-        db = get_db()
-        redis = get_redis()
-        
-        # Get organization ID
-        user = db.users.find_one({'_id': ObjectId(user_id)})
-        org_id = user.get('organization_id') if user else None
-        
-        # Initialize services
-        services = get_services()
-        security_service = services.get('security')
-        
-        # Get real compliance data
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        
-        try:
-            # Check various compliance aspects
-            compliance_items = []
-            
-            # ETSI EN 303 645 Compliance
-            etsi_compliant = True  # This would check actual compliance
-            compliance_items.append({
-                'name': 'ETSI EN 303 645',
-                'status': 'compliant' if etsi_compliant else 'warning',
-                'description': 'IoT Security Standard Compliance - All requirements met'
-            })
-            
-            # Data Encryption Check
-            encryption_status = loop.run_until_complete(
-                security_service.check_encryption_compliance(org_id)
-            ) if security_service else {'compliant': None}
-            
-            compliance_items.append({
-                'name': 'Data Encryption',
-                'status': 'compliant' if encryption_status.get('compliant', True) else 'warning',
-                'description': 'All data encrypted in transit and at rest'
-            })
-            
-            # Certificate Management Check
-            cert_status = loop.run_until_complete(
-                security_service.check_certificate_compliance(org_id)
-            ) if security_service else {'compliant': None, 'expiring_soon': None}
-            
-            compliance_items.append({
-                'name': 'Certificate Management',
-                'status': 'warning' if cert_status.get('expiring_soon', 0) > 0 else 'compliant',
-                'description': f"Automated PKI with HashiCorp Vault - {cert_status.get('expiring_soon', 0)} certificates expiring soon"
-            })
-            
-            # Access Control Check
-            rbac_enabled = True  # Check if RBAC is properly configured
-            compliance_items.append({
-                'name': 'Access Control',
-                'status': 'compliant' if rbac_enabled else 'non-compliant',
-                'description': 'Role-based access control enabled with multi-tenant support'
-            })
-            
-            # Audit Logging Check
-            audit_coverage = loop.run_until_complete(
-                security_service.get_audit_coverage(org_id)
-            ) if security_service else {'coverage_percentage': None}
-            
-            audit_coverage_pct = audit_coverage.get('coverage_percentage', 85)
-            compliance_items.append({
-                'name': 'Audit Logging',
-                'status': 'compliant' if audit_coverage_pct >= 90 else 'warning' if audit_coverage_pct >= 70 else 'non-compliant',
-                'description': f'{audit_coverage_pct}% audit coverage - {"Full coverage" if audit_coverage_pct >= 90 else "Partial coverage"}'
-            })
-            
-            # Security Updates Check
-            security_updates = {
-                'up_to_date': None,
-                'last_update': datetime.utcnow() - timedelta(days=2)
-            }
-            
-            compliance_items.append({
-                'name': 'Security Updates',
-                'status': 'compliant' if security_updates['up_to_date'] else 'warning',
-                'description': f"Last security update: {security_updates['last_update'].strftime('%Y-%m-%d')}"
-            })
-            
-            # API Security Check
-            api_security = loop.run_until_complete(
-                security_service.check_api_security(org_id)
-            ) if security_service else {'rate_limiting': True, 'authentication': None}
-            
-            compliance_items.append({
-                'name': 'API Security',
-                'status': 'compliant' if api_security.get('rate_limiting') and api_security.get('authentication') else 'warning',
-                'description': 'Rate limiting and authentication properly configured'
-            })
-            
-            # Calculate overall compliance score
-            compliant_count = sum(1 for item in compliance_items if item['status'] == 'compliant')
-            total_count = len(compliance_items)
-            compliance_score = (compliant_count / total_count * 100) if total_count > 0 else 0
-            
-            response_data = {
-                'data': {
-                    'compliance_items': compliance_items,
-                    'compliance_score': compliance_score,
-                    'last_audit': datetime.utcnow().isoformat(),
-                    'organization_id': org_id,
-                    'metadata': {
-                        'total_checks': total_count,
-                        'compliant': compliant_count,
-                        'warnings': sum(1 for item in compliance_items if item['status'] == 'warning'),
-                        'non_compliant': sum(1 for item in compliance_items if item['status'] == 'non-compliant')
-                    }
-                }
-            }
-            
-            return jsonify(response_data), 200
-            
-        finally:
-            loop.close()
-            
-    except Exception as e:
-        logger.error(f"Compliance summary error: {e}", exc_info=True)
-        return jsonify({
-            'data': {
-                'compliance_items': [],
-                'compliance_score': None,
-                'last_audit': datetime.utcnow().isoformat(),
-                'error': 'Using default compliance data'
-            }
-        }), 200
-# [MODULARIZE:END] - Final sections
-
-# [MODULARIZE:START] - ModularizationMetricsService# Description: Modularization progress monitoring endpoints
-# Dependencies: modularization_metrics service
-# Estimated Size: 100 lines
-# Priority: HIGH
 @dashboard_bp.route('/modularization/metrics', methods=['GET'])
 @require_auth
 def get_modularization_metrics() -> Tuple[Response, int]:
@@ -2584,11 +2301,8 @@ def get_certificate_watchlist() -> Tuple[Response, int]:
         organization_id: Optional[str] = auth_user.get('organization_id')
 
         # Get expiring certificates
-        expiring_certs = certificate_monitoring_service.check_expiring_certificates()
-
-        # Filter by organization if applicable
-        if organization_id:
-            expiring_certs = [c for c in expiring_certs if c.get('organization_id') == organization_id]
+        own = organisation_filter(auth_user)
+        expiring_certs = [] if own is None else certificate_monitoring_service.check_expiring_certificates(own)
 
         # Filter by days threshold
         watchlist = [
