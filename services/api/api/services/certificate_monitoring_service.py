@@ -253,7 +253,8 @@ class CertificateMonitoringService:
                     expiring_certs.append(cert_status)
             
             # Sort by urgency
-            expiring_certs.sort(key=lambda x: x.get('days_until_expiry', float('inf')))
+            expiring_certs.sort(key=lambda x: float('inf') if x.get('days_until_expiry') is None
+                                else x['days_until_expiry'])
             
             return expiring_certs
             
