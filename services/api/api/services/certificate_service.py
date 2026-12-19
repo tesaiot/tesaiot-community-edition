@@ -234,7 +234,7 @@ def _build_mqtt_client_config_header(device_id: str,
     broker_host = os.getenv('TESA_MQTT_DOMAIN', 'localhost')
     port = 8883
     pub = f"device/{device_id}/telemetry"
-    sub = f"device/{device_id}/commands"
+    sub = f"device/{device_id}/commands/config"
     pub_sensor = f"device/{device_id}/telemetry/sensor"
 
     # Build PEM macro blocks (trim to avoid trailing whitespace issues)
@@ -2282,7 +2282,7 @@ Username: {device_id}
 Password: (leave empty or use device-specific password if configured)
 Topics:
   - Telemetry: device/{device_id}/telemetry
-  - Commands: device/{device_id}/commands
+  - Commands: device/{device_id}/commands/config
 
 ==========================================
 SECURITY NOTES

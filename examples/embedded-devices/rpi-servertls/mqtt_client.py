@@ -90,7 +90,7 @@ class MQTTClient:
             ) else client._client_id
 
             topics = [
-                (f"device/{device_id}/commands", 1),
+                (f"device/{device_id}/commands/config", 1),
                 (f"device/{device_id}/config", 1),
             ]
             client.subscribe(topics)

@@ -128,7 +128,7 @@ The ESP32 sends JSON telemetry every 10 seconds:
 | Topic | Direction | Description |
 |-------|-----------|-------------|
 | `device/{device_id}/telemetry` | Publish | Send sensor data |
-| `device/{device_id}/commands` | Subscribe | Receive commands |
+| `device/{device_id}/commands/config` | Subscribe | Receive commands |
 | `device/{device_id}/config` | Subscribe | Receive configuration |
 
 ## Memory Considerations

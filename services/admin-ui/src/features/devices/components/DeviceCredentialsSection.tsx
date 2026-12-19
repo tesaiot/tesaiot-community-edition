@@ -657,7 +657,7 @@ void connectMQTT() {
   while (!client.connected()) {
     if (client.connect("${deviceId}", mqtt_username, mqtt_password)) {
       Serial.println("Connected to MQTT broker");
-      client.subscribe("devices/${deviceId}/commands");
+      client.subscribe("device/${deviceId}/commands/config");
     } else {
       Serial.print("Failed, rc=");
       Serial.println(client.state());
@@ -683,7 +683,7 @@ CA_CERT_PATH = "./ca-certificate.pem"
 def on_connect(client, userdata, flags, rc):
     if rc == 0:
         print("Connected to MQTT broker")
-        client.subscribe(f"devices/${deviceId}/commands")
+        client.subscribe(f"device/${deviceId}/commands/config")
     else:
         print(f"Connection failed with code {rc}")
 
@@ -727,7 +727,7 @@ const client = mqtt.connect(options);
 
 client.on('connect', () => {
   console.log('Connected to MQTT broker');
-  client.subscribe('devices/${deviceId}/commands');
+  client.subscribe('device/${deviceId}/commands/config');
 });
 
 client.on('message', (topic, message) => {
@@ -793,7 +793,7 @@ void connectMQTT() {
   while (!client.connected()) {
     if (client.connect("${deviceId}")) {
       Serial.println("Connected with mTLS");
-      client.subscribe("devices/${deviceId}/commands");
+      client.subscribe("device/${deviceId}/commands/config");
     } else {
       Serial.print("Failed, rc=");
       Serial.println(client.state());
@@ -819,7 +819,7 @@ CLIENT_KEY_PATH = "./device-private-key.pem"
 def on_connect(client, userdata, flags, rc):
     if rc == 0:
         print("Connected with mTLS")
-        client.subscribe(f"devices/${deviceId}/commands")
+        client.subscribe(f"device/${deviceId}/commands/config")
     else:
         print(f"Connection failed with code {rc}")
 
@@ -864,7 +864,7 @@ const client = mqtt.connect(options);
 
 client.on('connect', () => {
   console.log('Connected with mTLS');
-  client.subscribe('devices/${deviceId}/commands');
+  client.subscribe('device/${deviceId}/commands/config');
 });
 
 client.on('message', (topic, message) => {

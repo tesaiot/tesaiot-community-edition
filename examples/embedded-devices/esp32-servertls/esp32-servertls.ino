@@ -148,7 +148,7 @@ bool connectMQTT() {
         Serial.println(" connected!");
 
         // Subscribe to command and config topics
-        String commandTopic = String("device/") + DEVICE_ID + "/commands";
+        String commandTopic = String("device/") + DEVICE_ID + "/commands/config";
         String configTopic = String("device/") + DEVICE_ID + "/config";
 
         mqttClient.subscribe(commandTopic.c_str());

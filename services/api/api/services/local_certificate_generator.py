@@ -426,11 +426,11 @@ class LocalCertificateGenerator:
 #define MQTT_CLIENT_ID       "{device_id}"
 
 /* MQTT Topics */
-#define TELEMETRY_TOPIC      "telemetry/{device_id}"
-#define COMMAND_TOPIC        "commands/{device_id}"
-#define STATUS_TOPIC         "status/{device_id}"
-#define CONFIG_TOPIC         "config/{device_id}"
-#define OTA_TOPIC            "ota/{device_id}"
+#define TELEMETRY_TOPIC      "device/{device_id}/telemetry"
+#define COMMAND_TOPIC        "device/{device_id}/commands/config"
+#define STATUS_TOPIC         "device/{device_id}/status"
+#define CONFIG_TOPIC         "device/{device_id}/config"
+#define OTA_TOPIC            "device/{device_id}/ota"
 
 /* TLS Configuration */
 #define TLS_VERSION          "{config['tls_version']}"
