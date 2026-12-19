@@ -263,59 +263,44 @@ export function CertificateRenewalDialog({
         setProgress(step.progress);
       }
 
-      // Call backend to perform renewal with justification when needed
-      try {
-        const payload: any = {
-          justification: certificate.daysUntilExpiry != null && certificate.daysUntilExpiry > thresholdDays ? justification : undefined,
-          requested_algorithm: renewalOptions.algorithm,
-          requested_validity_years: parseInt(renewalOptions.validityPeriod)
-        };
-        // If user provided SANs, include in both camelCase and snake_case for backend compatibility
-        if (altNames && typeof altNames === 'string') {
-          const arr = altNames.split(',').map(s => s.trim()).filter(Boolean);
-          if (arr.length) {
-            (payload as any).altNames = arr;
-            (payload as any).alt_names = arr;
-          }
+      // Call backend to perform renewal with justification when needed.
+      // A refusal ends in the error step: nothing here stands in for the server.
+      const payload: any = {
+        justification: certificate.daysUntilExpiry != null && certificate.daysUntilExpiry > thresholdDays ? justification : undefined,
+        requested_algorithm: renewalOptions.algorithm,
+        requested_validity_years: parseInt(renewalOptions.validityPeriod)
+      };
+      // If user provided SANs, include in both camelCase and snake_case for backend compatibility
+      if (altNames && typeof altNames === 'string') {
+        const arr = altNames.split(',').map(s => s.trim()).filter(Boolean);
+        if (arr.length) {
+          (payload as any).altNames = arr;
+          (payload as any).alt_names = arr;
         }
-        const token = localStorage.getItem('jwt_token');
-        const res = await fetch(`/api/v1/devices/${certificate.deviceId}/certificate/renew`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
-          body: JSON.stringify(payload)
-        });
-        if (!res.ok) {
-          const data = await res.json().catch(() => ({}));
-          throw new Error(data.message || data.error || `Renewal failed (${res.status})`);
-        }
-        const data = await res.json();
-        if (data?.certificate) {
-          setNewCertificate({
-            serialNumber: data.certificate.serial_number || data.certificate.serialNumber || 'New',
-            issuedAt: data.certificate.issued_at || new Date().toISOString(),
-            expiresAt: data.certificate.expires_at || new Date().toISOString(),
-            algorithm: data.certificate.algorithm || renewalOptions.algorithm,
-            status: 'active' as const
-          });
-        }
-      } catch (apiErr: any) {
-        // Fall back to mock success if API path not yet wired in environment
-        console.warn('Renew API error or unavailable, falling back to simulated flow:', apiErr?.message);
       }
-
-      const mockNewCertificate = newCertificate || {
-        id: `cert-renewed-${Date.now()}`,
-        serialNumber: `NEW${Math.random().toString(36).substr(2, 12).toUpperCase()}`,
-        issuedAt: new Date().toISOString(),
-        expiresAt: calculateNewExpiryDate().toISOString(),
-        algorithm: renewalOptions.algorithm,
+      const token = localStorage.getItem('jwt_token');
+      const res = await fetch(`/api/v1/devices/${certificate.deviceId}/certificate/renew`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.message || data.error || `Renewal failed (${res.status})`);
+      }
+      const data = await res.json();
+      const serverCertificate = data?.certificate || {};
+      const issued = {
+        serialNumber: serverCertificate.serialNumber || serverCertificate.serial_number || '-',
+        issuedAt: serverCertificate.validFrom || serverCertificate.issued_at,
+        expiresAt: serverCertificate.validTo || serverCertificate.expires_at,
+        algorithm: serverCertificate.algorithm || '-',
         status: 'active' as const,
       };
-
-      setNewCertificate(mockNewCertificate);
+      setNewCertificate(issued);
 
       // Optionally revoke old certificate
       if (renewalOptions.revokeOld) {
@@ -326,7 +311,7 @@ export function CertificateRenewalDialog({
       toast.success('Certificate renewed successfully!');
 
       if (onRenewalComplete) {
-        onRenewalComplete(certificate, mockNewCertificate);
+        onRenewalComplete(certificate, issued);
       }
 
     } catch (err) {
@@ -659,11 +644,11 @@ export function CertificateRenewalDialog({
             </div>
             <div className="flex justify-between">
               <span className="text-sm font-medium">Issued:</span>
-              <span className="text-sm">{formatDate(newCertificate.issuedAt, 'MMM dd, yyyy HH:mm')}</span>
+              <span className="text-sm">{newCertificate.issuedAt ? formatDate(newCertificate.issuedAt, 'MMM dd, yyyy HH:mm') : '-'}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-sm font-medium">Expires:</span>
-              <span className="text-sm">{formatDate(newCertificate.expiresAt)}</span>
+              <span className="text-sm">{newCertificate.expiresAt ? formatDate(newCertificate.expiresAt) : '-'}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-sm font-medium">Algorithm:</span>
