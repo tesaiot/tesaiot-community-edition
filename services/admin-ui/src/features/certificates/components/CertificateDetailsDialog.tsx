@@ -24,6 +24,8 @@ import {
   Download,
   RefreshCw
 } from 'lucide-react';
+import { toast } from 'sonner';
+import { privateKeyNotice } from '../utils/privateKeyNotice';
 
 interface CertificateDetailsDialogProps {
   open: boolean;
@@ -208,7 +210,8 @@ export const CertificateDetailsDialog: React.FC<CertificateDetailsDialogProps> =
                   document.body.removeChild(a);
                   window.URL.revokeObjectURL(downloadUrl);
                   
-                  // Optionally surface a toast here in production
+                  const keyNotice = privateKeyNotice(response.headers);
+                  if (keyNotice) toast.warning(keyNotice);
                 } catch (error) {
                   console.error('Download failed:', error);
                   alert('Failed to download certificate bundle');

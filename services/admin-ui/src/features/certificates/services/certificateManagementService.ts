@@ -6,6 +6,7 @@
  */
 
 import { toast } from 'sonner';
+import { privateKeyNotice } from '../utils/privateKeyNotice';
 import authFetch from '@/utils/auth-fetch';
 
 export interface Certificate {
@@ -215,7 +216,7 @@ export class CertificateManagementService {
         window.open(url, '_blank');
       }
 
-      toast.success(`${fileType} downloaded successfully`);
+      toast.success(`${fileType} downloaded successfully`, { description: privateKeyNotice(response.headers) || undefined });
       return { success: true };
     } catch (error) {
       console.error('Certificate download error:', error);

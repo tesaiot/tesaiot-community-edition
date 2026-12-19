@@ -8,6 +8,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { tesaApi, Certificate } from '@/services/api/tesaApi';
 import { toast } from 'sonner';
+import { privateKeyNotice } from '../utils/privateKeyNotice';
 
 export const useCertificates = () => {
   const [certificates, setCertificates] = useState<Certificate[]>([]);
@@ -97,6 +98,8 @@ export const useCertificates = () => {
         const ts = new Date().toISOString().replace(/:/g, '-').split('.')[0];
         filename = `${cert.deviceId}-mqtts-mtls-bundle-${ts}.zip`;
       }
+      const keyNotice = privateKeyNotice(response.headers);
+      if (keyNotice) toast.warning(keyNotice);
       a.download = filename;
       document.body.appendChild(a);
       a.click();

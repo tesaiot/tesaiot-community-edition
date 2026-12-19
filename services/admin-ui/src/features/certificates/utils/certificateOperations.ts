@@ -5,6 +5,8 @@
  * Origin: TESAIoT Secure IoT Platform (relicensed subset for the Community Edition).
  */
 
+import { toast } from 'sonner';
+import { privateKeyNotice } from './privateKeyNotice';
 import { AuthTokenManager } from '@/utils/auth-token-manager';
 
 export const downloadCertificateBundle = async (
@@ -45,6 +47,8 @@ export const downloadCertificateBundle = async (
   const downloadUrl = window.URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = downloadUrl;
+  const keyNotice = privateKeyNotice(response.headers);
+  if (keyNotice) toast.warning(keyNotice);
   a.download = fileName || `${deviceId}-certificates.zip`;
   document.body.appendChild(a);
   a.click();
