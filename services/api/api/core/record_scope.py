@@ -45,3 +45,20 @@ def own_devices(db, scope):
 def reads_device(db, device_id, scope):
     """Whether this device's records are inside the scope."""
     return not scope or db.devices.find_one({'device_id': device_id, **scope}) is not None
+
+
+def reaches_device(db, ref, user):
+    """Whether the user may act on the device that ``ref`` (a device id, or its
+    database id) names. It looks the device up in the order issuance does."""
+    scope = organisation_filter(user)
+    if scope is None:
+        return False
+    if not scope:
+        return True
+    from bson import ObjectId
+
+    device = None
+    if len(ref) == 24 and ObjectId.is_valid(ref):
+        device = db.devices.find_one({'_id': ObjectId(ref)})
+    device = device or db.devices.find_one({'device_id': ref})
+    return bool(device) and device.get('organization_id') == scope['organization_id']
