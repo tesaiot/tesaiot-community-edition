@@ -395,6 +395,12 @@ class DeviceAuthService:
                 "status": "registered"
             }
             
+            # the child belongs where its gateway does
+            gateway = self.db.devices.find_one({"device_id": gateway_id}) or {}
+            for key in ("organization_id", "organization"):
+                if gateway.get(key):
+                    device[key] = gateway[key]
+            
             result = self.db.devices.insert_one(device)
             
             # Cache device-gateway mapping
