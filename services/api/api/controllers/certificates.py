@@ -25,6 +25,7 @@ from cryptography.hazmat.primitives import padding, hashes
 from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
+from ..core import access_guard
 from ..core.record_scope import reaches_device
 from ..core.auth import require_auth, require_role
 from ..core.database import get_db, get_vault
@@ -243,6 +244,13 @@ def issue_certificate(device_id):
         if not reaches_device(get_db(), device_id, g.current_user):
             return jsonify({'error': 'Device not found or access denied'}), 404
 
+        from ..services.public_key import generation_refusal
+        named = access_guard.devices_named(get_db(), device_id)
+        refused = generation_refusal(get_db(), named[0].get('organization_id') if named
+                                     else g.current_user.get('organization_id'))
+        if refused:
+            return jsonify({'error': refused[0], 'message': refused[1]}), 403
+
         # Optional client-specified algorithm; persist before issuance so services can use it
         try:
             payload = request.get_json(silent=True) or {}
@@ -268,22 +276,6 @@ def issue_certificate(device_id):
                         }})
         except Exception as e_set:
             logger.warning(f"Failed to persist requested algorithm for {device_id}: {e_set}")
-
-        # Policy gate: default CSR-first; allow auto-generate only if policy permits
-        try:
-            db = get_db()
-            org_id = (g.current_user or {}).get('organization_id')
-            pol = (db.org_policies.find_one({'organization_id': org_id}) or {}).get('certificate', {}) if (db and org_id) else {}
-            require_csr = pol.get('require_csr', os.environ.get('REQUIRE_CSR', 'true').lower() in ('1','true','yes'))
-            allow_server_side_key_gen = pol.get('allow_server_side_key_gen', os.environ.get('ALLOW_SERVER_SIDE_KEY_GEN','false').lower() in ('1','true','yes'))
-            retain_private_key_at_rest = pol.get('retain_private_key_at_rest', os.environ.get('RETAIN_PRIVATE_KEY_AT_REST','false').lower() in ('1','true','yes'))
-            if require_csr and not allow_server_side_key_gen:
-                return jsonify({'error': 'AUTO_GEN_DISABLED', 'message': 'Auto-generate is disabled by policy. Please use CSR (Upload & Sign).'}), 403
-            if allow_server_side_key_gen and not retain_private_key_at_rest:
-                # Ephemeral one-time delivery is not implemented here; disallow to avoid at-rest key retention
-                return jsonify({'error': 'PRIVATE_KEY_RETENTION_DISABLED', 'message': 'Server-side key generation is disallowed by policy (no key-at-rest). Use CSR.'}), 403
-        except Exception as _pol_e:
-            logger.warning(f"Policy evaluation failed for issue_certificate: {_pol_e}")
 
         # Prefer legacy implementation first
         result = issue_device_certificate(device_id, g.current_user)
@@ -1322,10 +1314,12 @@ def get_org_certificate_policy():
             'per_device_type': {},
             'auto_revoke_on_renew': os.environ.get('AUTO_REVOKE_ON_RENEW', 'false').lower() in ('1','true','yes'),
             # New security gates (defaults favor CSR in production)
-            'require_csr': os.environ.get('REQUIRE_CSR', 'true').lower() in ('1','true','yes'),
-            'allow_server_side_key_gen': os.environ.get('ALLOW_SERVER_SIDE_KEY_GEN', 'false').lower() in ('1','true','yes'),
-            'one_time_encrypted_key_delivery': os.environ.get('ONE_TIME_ENCRYPTED_KEY_DELIVERY', 'true').lower() in ('1','true','yes'),
-            'retain_private_key_at_rest': os.environ.get('RETAIN_PRIVATE_KEY_AT_REST', 'false').lower() in ('1','true','yes'),
+            'require_csr': os.environ.get('REQUIRE_CSR', 'false').lower() in ('1','true','yes'),
+            'allow_server_side_key_gen': os.environ.get('ALLOW_SERVER_SIDE_KEY_GEN', 'true').lower() in ('1','true','yes'),
+            'one_time_encrypted_key_delivery': os.environ.get('ONE_TIME_ENCRYPTED_KEY_DELIVERY', 'false').lower() in ('1','true','yes'),
+            'retain_private_key_at_rest': os.environ.get('RETAIN_PRIVATE_KEY_AT_REST', 'true').lower() in ('1','true','yes'),
+            # whether an administrator has chosen to enforce the saved key settings
+            'enforced': False,
             # Bundle inclusion policy (org-level): default deny
             'allow_bundle_include_password': os.environ.get('ALLOW_BUNDLE_INCLUDE_PASSWORD', 'false').lower() in ('1','true','yes'),
             'allow_bundle_include_api_key': os.environ.get('ALLOW_BUNDLE_INCLUDE_API_KEY', 'false').lower() in ('1','true','yes')
@@ -1336,6 +1330,7 @@ def get_org_certificate_policy():
             sources['allow_bundle_include_password'] = 'env'
         if 'ALLOW_BUNDLE_INCLUDE_API_KEY' in os.environ:
             sources['allow_bundle_include_api_key'] = 'env'
+        saved = {}
         if db is not None and org_id:
             pol = db.org_policies.find_one({'organization_id': org_id})
             if pol and isinstance(pol.get('certificate'), dict):
@@ -1348,21 +1343,22 @@ def get_org_certificate_policy():
                     policy['per_device_type'] = cp['per_device_type']
                 if 'auto_revoke_on_renew' in cp:
                     policy['auto_revoke_on_renew'] = bool(cp.get('auto_revoke_on_renew'))
-                if 'require_csr' in cp:
-                    policy['require_csr'] = bool(cp.get('require_csr'))
-                if 'allow_server_side_key_gen' in cp:
-                    policy['allow_server_side_key_gen'] = bool(cp.get('allow_server_side_key_gen'))
-                if 'one_time_encrypted_key_delivery' in cp:
-                    policy['one_time_encrypted_key_delivery'] = bool(cp.get('one_time_encrypted_key_delivery'))
-                if 'retain_private_key_at_rest' in cp:
-                    policy['retain_private_key_at_rest'] = bool(cp.get('retain_private_key_at_rest'))
+                # 'policy' is what applies now; 'saved' is what the settings page
+                # edits, which applies to keys once an administrator enforces it
+                policy['enforced'] = cp.get('enforced') is True
+                for name in ('require_csr', 'allow_server_side_key_gen',
+                             'one_time_encrypted_key_delivery', 'retain_private_key_at_rest'):
+                    if name in cp:
+                        saved[name] = bool(cp.get(name))
+                if policy['enforced']:
+                    policy.update(saved)
                 if 'allow_bundle_include_password' in cp:
                     policy['allow_bundle_include_password'] = bool(cp.get('allow_bundle_include_password'))
                     sources['allow_bundle_include_password'] = 'org'
                 if 'allow_bundle_include_api_key' in cp:
                     policy['allow_bundle_include_api_key'] = bool(cp.get('allow_bundle_include_api_key'))
                     sources['allow_bundle_include_api_key'] = 'org'
-        return jsonify({'policy': policy, 'sources': sources}), 200
+        return jsonify({'policy': policy, 'saved': saved, 'sources': sources}), 200
     except Exception as e:
         logger.error(f"Error getting certificate policy: {e}")
         return jsonify({'error': 'Failed to get policy'}), 500
@@ -1408,7 +1404,7 @@ def update_org_certificate_policy():
             update_doc['certificate.per_device_type'] = per_device_type
         # New security gates (booleans)
         for fld in ['require_csr','allow_server_side_key_gen','one_time_encrypted_key_delivery','retain_private_key_at_rest','auto_revoke_on_renew',
-                    'allow_bundle_include_password','allow_bundle_include_api_key']:
+                    'allow_bundle_include_password','allow_bundle_include_api_key','enforced']:
             if fld in data:
                 if not isinstance(data[fld], bool):
                     return jsonify({'error': f'{fld} must be boolean'}), 400
@@ -1419,6 +1415,8 @@ def update_org_certificate_policy():
         org_id = (g.current_user or {}).get('organization_id')
         if not org_id:
             return jsonify({'error': 'Organization not found'}), 400
+        if 'enforced' in data:
+            update_doc['certificate.enforced'] = data['enforced']
         # Optional toggles
         if 'auto_revoke_on_renew' in data:
             update_doc['certificate.auto_revoke_on_renew'] = bool(data['auto_revoke_on_renew'])
@@ -1544,6 +1542,11 @@ def generate_bulk_keys_endpoint():
             if not device.get('device_id'):
                 return jsonify({'error': 'device_id is required for all devices'}), 400
         
+        from ..services.public_key import generation_refusal
+        refused = generation_refusal(get_db(), g.current_user.get('organization_id'))
+        if refused:
+            return jsonify({'error': refused[0], 'message': refused[1]}), 403
+
         result = generate_bulk_keys(
             devices=devices,
             default_algorithm=data.get('algorithm', 'ECC-P256'),

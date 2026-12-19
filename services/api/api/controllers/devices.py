@@ -20,6 +20,7 @@ from datetime import datetime
 from flask import Blueprint, request, jsonify, g
 from bson import ObjectId
 
+from ..core import access_guard
 from ..core.record_scope import reaches_device
 from ..core.auth import require_auth, require_role, require_auth_or_api_key
 from ..core.database import get_db, get_redis
@@ -1415,6 +1416,14 @@ def renew_device_certificate(device_id):
                     'error': 'CSR_RENEWAL_FAILED',
                     'message': str(csr_error)
                 }), 500
+
+        # From here the key is made on the server
+        from ..services.public_key import generation_refusal
+        named = access_guard.devices_named(get_db(), device_id)
+        refused = generation_refusal(get_db(), named[0].get('organization_id') if named
+                                     else g.current_user.get('organization_id'))
+        if refused:
+            return jsonify({'error': refused[0], 'message': refused[1]}), 403
 
         # If client requested a specific algorithm/validity, persist intent first
         try:

@@ -776,6 +776,7 @@ function OrgCertificatePolicyCard() {
   const [allowBundleIncludePassword, setAllowBundleIncludePassword] = React.useState<boolean>(false);
   const [allowBundleIncludeApiKey, setAllowBundleIncludeApiKey] = React.useState<boolean>(false);
   const [source, setSource] = React.useState<string>('default');
+  const [enforced, setEnforced] = React.useState<boolean>(false);
   const [saving, setSaving] = React.useState(false);
   const isAdmin = ['org_admin', 'organization_admin', 'admin', 'super_admin'].includes(currentUser?.role || '');
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
@@ -790,7 +791,9 @@ function OrgCertificatePolicyCard() {
         });
         if (res.ok) {
           const data = await res.json();
-          const pol = data?.policy || {};
+          // what applies now, with the saved key settings on top for editing
+          const pol = { ...(data?.policy || {}), ...(data?.saved || {}) };
+          setEnforced(pol.enforced === true);
           if (typeof pol?.early_renewal_threshold_days === 'number') setThreshold(pol.early_renewal_threshold_days);
           if (typeof pol?.auto_revoke_on_renew === 'boolean') setAutoRevoke(pol.auto_revoke_on_renew);
           if (typeof pol?.require_csr === 'boolean') setRequireCSR(pol.require_csr);
@@ -809,7 +812,7 @@ function OrgCertificatePolicyCard() {
     load();
   }, []);
 
-  const save = async () => {
+  const save = async (enforce?: boolean) => {
     // Validate before saving
     if (threshold < 1 || threshold > 3650) {
       setErrorMsg('Threshold must be between 1 and 3650 days.');
@@ -833,7 +836,8 @@ function OrgCertificatePolicyCard() {
           retain_private_key_at_rest: allowServerKeyGen,
           one_time_encrypted_key_delivery: oneTimeEncrypted,
           allow_bundle_include_password: allowBundleIncludePassword,
-          allow_bundle_include_api_key: allowBundleIncludeApiKey
+          allow_bundle_include_api_key: allowBundleIncludeApiKey,
+          ...(enforce === undefined ? {} : { enforced: enforce })
         })
       });
       if (!res.ok) {
@@ -841,19 +845,14 @@ function OrgCertificatePolicyCard() {
         throw new Error(data.error || `Save failed (${res.status})`);
       }
       setSource('org');
-      // Broadcast policy update so open dialogs can sync immediately
+      if (enforce !== undefined) setEnforced(enforce);
+      // Tell open dialogs what applies now
       try {
-        const newPolicy = {
-          early_renewal_threshold_days: threshold,
-          auto_revoke_on_renew: autoRevoke,
-          require_csr: requireCSR,
-          allow_server_side_key_gen: allowServerKeyGen,
-          retain_private_key_at_rest: allowServerKeyGen,
-          one_time_encrypted_key_delivery: oneTimeEncrypted,
-          allow_bundle_include_password: allowBundleIncludePassword,
-          allow_bundle_include_api_key: allowBundleIncludeApiKey
-        } as any;
-        window.dispatchEvent(new CustomEvent('org-policy-updated', { detail: newPolicy }));
+        const now = await fetch('/api/v1/certificates/policies/certificates', {
+          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        });
+        const applies = (await now.json())?.policy || {};
+        window.dispatchEvent(new CustomEvent('org-policy-updated', { detail: applies }));
         window.dispatchEvent(new CustomEvent('certificate-dialog-soft-refresh', { detail: { reason: 'policy-updated' } }));
       } catch {}
       toast.success('Certificate policy updated');
@@ -1018,7 +1017,27 @@ function OrgCertificatePolicyCard() {
             <Switch id="allow-bundle-apikey" checked={allowBundleIncludeApiKey} onCheckedChange={setAllowBundleIncludeApiKey} disabled={!isAdmin} />
           </div>
 
-          <Button onClick={save} disabled={!isAdmin || saving || !!errorMsg}>Save</Button>
+          <Alert>
+            <AlertDescription className="text-sm">
+              {enforced
+                ? 'The key settings above are enforced for certificate issue, renewal and private key delivery.'
+                : 'The key settings above are not enforced: saving keeps them, and nothing is refused until you enforce them.'}
+            </AlertDescription>
+          </Alert>
+          <div className="flex gap-2">
+            <Button onClick={() => save()} disabled={!isAdmin || saving || !!errorMsg}>Save</Button>
+            <Button
+              variant="outline"
+              disabled={!isAdmin || saving || !!errorMsg}
+              onClick={() => {
+                if (enforced || window.confirm('Enforce these key settings? Requests they do not allow will be refused.')) {
+                  save(!enforced);
+                }
+              }}
+            >
+              {enforced ? 'Stop enforcing' : 'Save and enforce'}
+            </Button>
+          </div>
         </div>
       </CardContent>
     </Card>

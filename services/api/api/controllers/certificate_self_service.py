@@ -217,6 +217,10 @@ def renew_certificate(device_id):
         
         # Perform renewal based on method
         if renewal_method == 'automatic':
+            from ..services.public_key import generation_refusal
+            refused = generation_refusal(get_db(), device.get('organization_id'))
+            if refused:
+                return jsonify({'success': False, 'error': refused[0], 'message': refused[1]}), 403
             result = _perform_automatic_renewal(device, validity_days, key_algorithm, g.current_user)
         else:  # CSR method
             csr_content = data.get('csr_content')

@@ -862,13 +862,7 @@ def get_certificate_info(device_id):
             }
         
         # Policy-aware gating for private key download option
-        pol = {}
-        try:
-            pol = (db.org_policies.find_one({'organization_id': device.get('organization_id')}) or {}).get('certificate', {})
-        except Exception:
-            pol = {}
-        allow_svr_keygen = pol.get('allow_server_side_key_gen', os.environ.get('ALLOW_SERVER_SIDE_KEY_GEN','false').lower() in ('1','true','yes'))
-        retain_key_at_rest = pol.get('retain_private_key_at_rest', os.environ.get('RETAIN_PRIVATE_KEY_AT_REST','false').lower() in ('1','true','yes'))
+        allow_svr_keygen, retain_key_at_rest = key_policy(db, device.get('organization_id'))
         if not is_csr_device and has_private_key and allow_svr_keygen and retain_key_at_rest:
             download_options['device-key'] = {
                 'description': 'Private key (platform-generated only)',

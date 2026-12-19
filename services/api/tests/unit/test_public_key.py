@@ -57,11 +57,13 @@ DEVICES = [
 
 # the private key is only kept, and so only downloadable, when the organization allows it
 KEPT = {'allow_server_side_key_gen': True, 'retain_private_key_at_rest': True}
+# the saved settings apply once an administrator has enforced them
+ENFORCED = {'enforced': True}
 
 
 class _Db:
     def __init__(self, policy=None):
-        policy = {**KEPT, **(policy or {})}
+        policy = {**ENFORCED, **KEPT, **(policy or {})}
         self.devices = Collection(*[dict(d, organization_id='org-1', certificate_serial='01',
                                          private_key=DEVICE_KEY) for d in DEVICES])
         self.org_policies = Collection({'organization_id': 'org-1', 'certificate': policy})
@@ -150,6 +152,11 @@ class TestWhatIsAccepted:
     def test_an_expired_key_is_no_key(self, api):
         assert api.keys.usable_public_key(registered(RSA_PUBLIC)) == RSA_PUBLIC
         assert api.keys.usable_public_key(registered(RSA_PUBLIC, datetime.datetime(2020, 1, 1))) is None
+
+    def test_a_pair_the_platform_made_and_did_not_keep_is_no_key(self, api):
+        device = registered(RSA_PUBLIC)
+        device['device_public_key']['auto_generated'] = True
+        assert api.keys.usable_public_key(device) is None
 
 
 class TestRegistration:
