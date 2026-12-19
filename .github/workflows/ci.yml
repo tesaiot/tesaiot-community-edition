@@ -199,7 +199,28 @@ jobs:
           if [ "$count" -lt "$baseline" ]; then
             echo "::notice::$count explicit-any uses, down from $baseline - lower .eslint-any-baseline to lock the gain in."
           fi
-      - name: Type-check & build
+      # `npm run build` does not type-check, and `tsc -p .` checks no files here,
+      # so name the app config. The count may fall, never rise.
+      - name: Type errors must not grow
+        run: |
+          baseline=$(tr -d '[:space:]' < .tsc-error-baseline)
+          npx tsc --noEmit -p tsconfig.app.json --pretty false > tsc.log && status=0 || status=$?
+          count=$(grep -c ': error TS' tsc.log || true)
+          echo "type errors: $count (baseline $baseline)"
+          if [ "$status" -ne 0 ] && [ "$count" -eq 0 ]; then
+            cat tsc.log
+            echo "::error::tsc did not run"
+            exit 1
+          fi
+          if [ "$count" -gt "$baseline" ]; then
+            cat tsc.log
+            echo "::error::$count type errors, up from $baseline. Fix the new ones; the list above includes the old."
+            exit 1
+          fi
+          if [ "$count" -lt "$baseline" ]; then
+            echo "::notice::$count type errors, down from $baseline - lower .tsc-error-baseline to lock the gain in."
+          fi
+      - name: Build
         run: npm run build
 
   admin-ui-tests:
