@@ -37,10 +37,6 @@ export const DeviceActivityChart: React.FC<DeviceActivityChartProps> = ({ classN
       const response = await tesaApi.get('/dashboard/stats');
       
       if (response.data?.data) {
-        const stats = response.data.data;
-        const devices = stats.devices || {};
-        const telemetry = stats.telemetry || {};
-        
         // Try to get hourly telemetry data if available
         let hourlyData = [];
         
@@ -54,43 +50,10 @@ export const DeviceActivityChart: React.FC<DeviceActivityChartProps> = ({ classN
             hourlyData = telemetryResponse.data.data.hourly_activity;
           }
         } catch (err) {
-          console.warn('Hourly telemetry not available, using calculated data');
+          console.warn('Hourly telemetry not available');
         }
         
-        // If no hourly data, generate based on current stats
-        if (hourlyData.length === 0) {
-          const now = new Date();
-          const totalDevices = devices.total_devices || 0;
-          const activeDevices = devices.active_devices || 0;
-          const messageRate = telemetry.message_rate_per_hour || 0;
-          
-          // Generate 24-hour activity pattern based on real metrics
-          hourlyData = Array.from({ length: 24 }, (_, i) => {
-            const hour = new Date(now.getTime() - (23 - i) * 3600000);
-            const hourOfDay = hour.getHours();
-            
-            // Simulate activity pattern (higher during business hours)
-            let activityFactor = 0.5; // Base activity
-            if (hourOfDay >= 8 && hourOfDay <= 18) {
-              activityFactor = 0.8 + (Math.sin((hourOfDay - 8) * Math.PI / 10) * 0.2);
-            } else if (hourOfDay >= 19 && hourOfDay <= 23) {
-              activityFactor = 0.6;
-            } else {
-              activityFactor = 0.3 + (Math.random() * 0.2);
-            }
-            
-            // Calculate active devices for this hour
-            const hourlyActive = Math.floor(activeDevices * activityFactor);
-            
-            return {
-              time: hour.toLocaleTimeString('en-US', { hour: '2-digit' }),
-              active: hourlyActive,
-              total: totalDevices,
-              messages: Math.floor(messageRate * activityFactor)
-            };
-          });
-        }
-        
+        // no hourly data means an empty chart: nothing is made up to fill it
         setData(hourlyData);
       } else {
         throw new Error('No data received from API');

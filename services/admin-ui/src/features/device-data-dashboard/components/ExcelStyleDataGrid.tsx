@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { authFetch } from '@/utils/auth-fetch';
 import { useTelemetryWebSocket } from '@/hooks/useTelemetryWebSocket';
+import { seedRow } from './telemetryRow';
 
 // Community-only AG Grid: the proprietary ag-grid-enterprise package was
 // removed (incompatible with this Apache-2.0 distribution). Enterprise-only
@@ -237,21 +238,7 @@ export const ExcelStyleDataGrid: React.FC<ExcelStyleDataGridProps> = ({
           const response = await authFetch(`/api/v1/devices/${device.id}/telemetry?limit=100`);
           if (response.ok) {
             const data = await response.json();
-            return data.telemetry?.map((t: any) => ({
-              id: `${device.id}-${t.timestamp}`,
-              deviceId: device.id,
-              deviceName: device.name,
-              timestamp: t.timestamp,
-              temperature: t.temperature,
-              humidity: t.humidity,
-              pressure: t.pressure,
-              voltage: t.voltage,
-              current: t.current,
-              status: device.status,
-              batteryLevel: Math.random() * 100, // Mock data
-              signalStrength: Math.random() * 100, // Mock data
-              location: device.location || 'Unknown'
-            })) || [];
+            return data.telemetry?.map((t: any) => seedRow(t, device)) || [];
           }
         } catch (error) {
           console.error(`Failed to fetch telemetry for device ${device.id}:`, error);
