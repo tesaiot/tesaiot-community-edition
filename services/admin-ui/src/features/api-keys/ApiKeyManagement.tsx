@@ -183,11 +183,6 @@ interface ApiKey {
   };
 }
 
-interface UsageSummaryState {
-  totalRequests: number | null; // null: not collected
-  maxRequestsPerMinute: number;
-}
-
 export function ApiKeyManagement() {
   const { user, loading: authLoading } = useAuth();
   const [apiKeys, setApiKeys] = useState<ApiKey[]>([]);
@@ -195,11 +190,6 @@ export function ApiKeyManagement() {
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [selectedKeyForUsage, setSelectedKeyForUsage] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [usageSummary, setUsageSummary] = useState<UsageSummaryState>({
-    totalRequests: 0,
-    maxRequestsPerMinute: 0,
-  });
-  const [usageSummaryLoading, setUsageSummaryLoading] = useState(false);
   const [activeCard, setActiveCard] = useState<AccessType>(null);
 
   // Get organization ID from user
@@ -213,67 +203,6 @@ export function ApiKeyManagement() {
     console.log('ApiKeyManagement - User full object:', JSON.stringify(user, null, 2));
   }, [authLoading, user, organizationId]);
 
-  const formatCompactNumber = (value: number): string => {
-    if (!Number.isFinite(value)) return '0';
-    if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
-    if (value >= 1_000) return `${(value / 1_000).toFixed(1)}K`;
-    return value.toLocaleString();
-  };
-
-  const updateUsageSummary = useCallback(
-    async (keys: ApiKey[]) => {
-      if (!organizationId || !keys.length) {
-        setUsageSummary({ totalRequests: 0, maxRequestsPerMinute: 0 });
-        return;
-      }
-
-      const activeKeys = keys.filter((key) => key.status === 'active');
-      const keysToProcess = activeKeys.length ? activeKeys : keys;
-      setUsageSummaryLoading(true);
-
-      try {
-        const metricsResponses = await Promise.all(
-          keysToProcess.map(async (key) => {
-            try {
-              const response = await authFetch(
-                `/api/v1/organizations/${organizationId}/api-keys/${key.id}/metrics?range=24h`,
-              );
-              if (!response.ok) {
-                console.warn(`Failed to fetch metrics for API key ${key.id}:`, response.statusText);
-                return null;
-              }
-              const data = await response.json();
-              return typeof data?.total_requests === 'number' ? data.total_requests : null;
-            } catch (error) {
-              console.error(`Error fetching metrics for API key ${key.id}:`, error);
-              return null;
-            }
-          }),
-        );
-
-        const totalRequests = metricsResponses.some((value) => value === null)
-          ? null
-          : metricsResponses.reduce<number>((sum, value) => sum + (value as number), 0);
-        const maxRequestsPerMinute = keysToProcess.reduce(
-          (max, key) => Math.max(max, key?.usage_limits?.requests_per_minute ?? 0),
-          0,
-        );
-
-        setUsageSummary({ totalRequests, maxRequestsPerMinute });
-      } catch (error) {
-        console.error('Error calculating usage summary:', error);
-        const fallbackRate = keysToProcess.reduce(
-          (max, key) => Math.max(max, key?.usage_limits?.requests_per_minute ?? 0),
-          0,
-        );
-        setUsageSummary({ totalRequests: null, maxRequestsPerMinute: fallbackRate });
-      } finally {
-        setUsageSummaryLoading(false);
-      }
-    },
-    [organizationId],
-  );
-
   const fetchApiKeys = useCallback(async () => {
     setLoading(true);
     // Don't show error if auth is still loading
@@ -283,7 +212,6 @@ export function ApiKeyManagement() {
         toast.error('No organization found for current user');
       }
       setLoading(false);
-      setUsageSummary({ totalRequests: null, maxRequestsPerMinute: 0 });
       return;
     }
 
@@ -295,15 +223,13 @@ export function ApiKeyManagement() {
       const data = await response.json();
       const keys = (data.api_keys as ApiKey[]) || [];
       setApiKeys(keys);
-      await updateUsageSummary(keys);
     } catch (error) {
       console.error('Error fetching API keys:', error);
       toast.error('Failed to load API keys');
-      setUsageSummary({ totalRequests: null, maxRequestsPerMinute: 0 });
     } finally {
       setLoading(false);
     }
-  }, [organizationId, authLoading, updateUsageSummary]);
+  }, [organizationId, authLoading]);
 
   useEffect(() => {
     // Only fetch if we have an organization ID or auth is done loading
@@ -520,36 +446,6 @@ export function ApiKeyManagement() {
                   </p>
                 </CardContent>
               </Card>
-
-              <Card>
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-sm font-medium">Usage Today</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold">
-                    {usageSummaryLoading ? '…' : usageSummary.totalRequests === null ? '-' : formatCompactNumber(usageSummary.totalRequests)}
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    {usageSummary.totalRequests === null ? 'Daily API calls are not collected' : 'API calls in the last 24 hours'}
-                  </p>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-sm font-medium">Rate Limits</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold">
-                    {usageSummaryLoading
-                      ? '…'
-                      : usageSummary.maxRequestsPerMinute > 0
-                        ? usageSummary.maxRequestsPerMinute.toLocaleString()
-                        : '—'}
-                  </div>
-                  <p className="text-xs text-muted-foreground">Highest requests/minute across active keys</p>
-                </CardContent>
-              </Card>
             </div>
           )}
 
@@ -639,6 +535,8 @@ export function ApiKeyManagement() {
         <ApiKeyUsageDialog
           keyId={selectedKeyForUsage}
           organizationId={organizationId}
+          keyName={apiKeys.find((key) => key.id === selectedKeyForUsage)?.name}
+          expiresAt={apiKeys.find((key) => key.id === selectedKeyForUsage)?.expires_at}
           onClose={() => setSelectedKeyForUsage(null)}
         />
       )}

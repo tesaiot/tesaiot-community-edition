@@ -134,7 +134,7 @@ import {
 import QRCode from 'qrcode'; // QR code functionality for device provisioning
 import { CertificateGenerationDialog } from './components/CertificateGenerationDialog';
 import { Device, DeviceGroup, FirmwareUpdate } from './types/device.types';
-import { DEVICE_STATUS_COLORS, DEVICE_TYPE_COLORS, DEFAULT_NEW_DEVICE, TOAST_MESSAGES, DEVICE_API_ENDPOINTS, TELEMETRY_CHART_DATA } from './constants/device.constants';
+import { DEVICE_STATUS_COLORS, DEVICE_TYPE_COLORS, DEFAULT_NEW_DEVICE, TOAST_MESSAGES, DEVICE_API_ENDPOINTS } from './constants/device.constants';
 import { createFetchRealTelemetryData, getSmartChartDomain, getStatusColor, getDeviceIcon } from './utils/deviceUtils';
 import { deviceService } from './services/deviceService';
 import { DeviceFilterForm } from './components/forms/DeviceFilterForm';

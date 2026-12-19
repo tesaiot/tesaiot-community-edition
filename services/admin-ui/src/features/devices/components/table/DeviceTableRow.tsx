@@ -14,8 +14,6 @@ import {
   formatRelativeTime, 
   formatRelativeTimeWithTimezone,
   getDateTooltipText, 
-  formatDataRate, 
-  getDataRateTooltip 
 } from '@/utils/dateFormatting';
 import { CertificateStatusBadge, getCertificateInfo } from '@/features/certificates/components/CertificateStatusBadge';
 import {
@@ -213,25 +211,6 @@ export function DeviceTableRow({
             </TooltipTrigger>
             <TooltipContent>
               <p>{getDateTooltipText(device.lastSeen)}</p>
-            </TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
-      </TableCell>
-      <TableCell>
-        <TooltipProvider>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span className={cn(
-                "text-sm cursor-help",
-                device.status === 'online' && (device.telemetry?.messagesPerMinute ?? 0) > 0 
-                  ? "font-medium" 
-                  : "text-muted-foreground"
-              )}>
-                {formatDataRate(device.telemetry?.messagesPerMinute, device.status === 'online')}
-              </span>
-            </TooltipTrigger>
-            <TooltipContent>
-              <p>{getDataRateTooltip(device.telemetry?.messagesPerMinute, device.status === 'online')}</p>
             </TooltipContent>
           </Tooltip>
         </TooltipProvider>

@@ -36,7 +36,6 @@ export function DeviceTableHeader({ isAllSelected, onSelectAll }: DeviceTableHea
         <TableHead>Organization</TableHead>
         <TableHead>Location</TableHead>
         <TableHead>Last Seen</TableHead>
-        <TableHead>Telemetry Rate</TableHead>
         <TableHead className="text-right">Actions</TableHead>
       </TableRow>
     </TableHeader>
