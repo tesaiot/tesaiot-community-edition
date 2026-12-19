@@ -605,8 +605,8 @@ class DashboardStatsService:
             },
             'vault': {
                 'status': 'healthy' if vault else 'disconnected',
-                'sealed': False if vault else None,
-                'auth_methods': ['userpass', 'approle'] if vault else []
+                'sealed': None,
+                'auth_methods': []
             },
             'redis': {
                 'status': 'healthy' if redis else 'disconnected',
@@ -633,7 +633,7 @@ class DashboardStatsService:
         # System metrics summary
         system_metrics = {
             'total_requests_24h': None,
-            'avg_response_time': '85ms',
+            'avg_response_time': None,
             'error_rate_24h': None,
             'active_sessions': None
         }
@@ -918,11 +918,11 @@ class DashboardStatsService:
             'totalDevicesAllOrgs': db.devices.count_documents({}) if db is not None else 0,
             'totalUsersAllOrgs': db.users.count_documents({}) if db is not None else 0,
             'activeDevicesAllOrgs': db.devices.count_documents({'status': 'active'}) if db is not None else 0,
-            'platformHealth': 'healthy',
+            'platformHealth': None,  # not measured
             'infrastructureMetrics': {
-                'apiResponseTime': '45ms',
-                'databaseConnections': 12,
-                'systemUptime': '99.9%',
+                'apiResponseTime': None,
+                'databaseConnections': None,
+                'systemUptime': None,
                 'totalDataPoints': db.telemetry.count_documents({}) if db is not None else 0
             },
             'organizationBreakdown': []
@@ -965,8 +965,6 @@ class DashboardStatsService:
         Returns:
             Real-time security analytics
         """
-        from datetime import timedelta
-
         security_data = {
             'timestamp': datetime.now().isoformat(),
             'organization_id': organization_id,
@@ -991,7 +989,7 @@ class DashboardStatsService:
             },
             'security_score': None,
             'vulnerability_scan': {
-                'last_scan': (datetime.now() - timedelta(hours=2)).isoformat(),
+                'last_scan': None,  # no scanner runs
                 'vulnerabilities_found': None,
                 'critical': None,
                 'high': None,
