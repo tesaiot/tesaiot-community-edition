@@ -25,18 +25,6 @@ from ..services.telemetry_cache_service import invalidate_telemetry_cache_on_ing
 logger = logging.getLogger(__name__)
 
 
-def _secrets_match(presented, stored) -> bool:
-    """Constant-time comparison of secrets (None-safe, fail-closed).
-
-    NOTE: device_auth_service still returns plaintext API keys; full
-    hash-at-rest migration for that store is handled by the tesa_dak_*
-    path in core/auth.py. At minimum all comparisons here are constant-time.
-    """
-    if not presented or not stored:
-        return False
-    return hmac.compare_digest(str(presented), str(stored))
-
-
 def get_device_for_user(device_id, user):
     """Get a single device if user has access"""
     db = get_db()
@@ -88,7 +76,7 @@ def authenticated_telemetry(device_id):
             return jsonify({'error': 'Device not registered for API key authentication'}), 401
         
         # Verify API key matches (constant-time)
-        if not _secrets_match(api_key, auth_info.get('api_key')):
+        if not device_auth_service.verify_device_api_key(device_id, api_key):
             return jsonify({'error': 'Invalid API key'}), 401
         
         # Verify signature
@@ -153,8 +141,7 @@ def register_gateway_device(gateway_id):
             return jsonify({'error': 'Missing gateway API key'}), 401
         
         # Verify gateway exists and API key matches (constant-time)
-        auth_info = device_auth_service.get_device_auth_info(gateway_id)
-        if not auth_info or not _secrets_match(gateway_api_key, auth_info.get('api_key')):
+        if not device_auth_service.verify_device_api_key(gateway_id, gateway_api_key):
             return jsonify({'error': 'Invalid gateway credentials'}), 401
 
         # Get registration data
@@ -206,8 +193,7 @@ def gateway_batch_telemetry(gateway_id):
             return jsonify({'error': 'Missing gateway API key'}), 401
         
         # Verify gateway credentials (constant-time)
-        auth_info = device_auth_service.get_device_auth_info(gateway_id)
-        if not auth_info or not _secrets_match(gateway_api_key, auth_info.get('api_key')):
+        if not device_auth_service.verify_device_api_key(gateway_id, gateway_api_key):
             return jsonify({'error': 'Invalid gateway credentials'}), 401
         
         # Get batch data
@@ -282,8 +268,7 @@ def uuid_authenticated_telemetry(device_uuid):
         
         # Get auth info
         device_id = device.get('device_id', device.get('_id'))
-        auth_info = device_auth_service.get_device_auth_info(str(device_id))
-        if not auth_info or not _secrets_match(api_key, auth_info.get('api_key')):
+        if not device_auth_service.verify_device_api_key(str(device_id), api_key):
             return jsonify({'error': 'Invalid credentials'}), 401
 
         # Verify signature (using UUID instead of device_id)
