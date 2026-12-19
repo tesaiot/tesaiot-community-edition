@@ -388,6 +388,9 @@ def update_user(user_id):
         current_user = g.current_user
         data = request.get_json()
         
+        if 'role' in data and not RBAC.may_assign(current_user, RBAC.canonicalize_role(data['role'])):
+            return jsonify({'error': user_service.ROLE_REFUSED}), 403
+        
         success = user_service.update_user(user_id, data, current_user)
         
         if not success:

@@ -577,6 +577,15 @@ def get_all_users(current_user):
         # Return empty list instead of raising exception
         return []
 
+ROLE_REFUSED = 'That role is above your own or is not one this platform knows'
+
+
+def _outranks(target, actor):
+    """Whether the target account holds a known role above the actor's."""
+    levels = RBAC.ROLE_LEVELS
+    return levels.get(RBAC.canonicalize_role(target.get('role')), 0) > levels.get(actor.get('role'), 0)
+
+
 def create_user(data, current_user):
     """
     Create new user with organization validation.
@@ -597,6 +606,8 @@ def create_user(data, current_user):
         
         email = data.get('email', '').lower()
         requested_role = RBAC.canonicalize_role(data.get('role', 'user'))
+        if not RBAC.may_assign(current_user, requested_role):
+            return None, ROLE_REFUSED
 
         # Check if user exists
         existing_user = db.users.find_one({'email': email})
@@ -738,6 +749,9 @@ def update_user(user_id, data, current_user):
         previous_role = RBAC.canonicalize_role(target_user.get('role'))
         new_role = RBAC.canonicalize_role(data.get('role', previous_role))
         role_changed = new_role != previous_role
+        if _outranks(target_user, current_user) or (role_changed and not RBAC.may_assign(current_user, new_role)):
+            logger.warning(f"Access denied: {current_user.get('email')} may not set that role")
+            return False
 
         if 'name' in data:
             update_data['name'] = data['name']
@@ -821,6 +835,8 @@ def reset_user_password(user_id, current_user):
         if not user:
             logger.warning(f"Access denied: {current_user.get('email')} tried to reset password for user in different org")
             return False, 'User not found or access denied'
+        if _outranks(user, current_user):
+            return False, ROLE_REFUSED
         
         # Generate new password
         new_password = secrets.token_urlsafe(12)
@@ -912,6 +928,9 @@ def delete_user(user_id, current_user):
         
         logger.info(f"User found: {user.get('email')}, proceeding with deletion")
         
+        if _outranks(user, current_user):
+            return False, ROLE_REFUSED
+        
         # Prevent deleting yourself
         if str(user['_id']) == current_user.get('user_id'):
             return False, 'Cannot delete your own account'
@@ -993,6 +1012,8 @@ def activate_user(user_id, current_user):
         
         if not user:
             return False, None
+        if _outranks(user, current_user):
+            return False, None
         
         # Update user status
         result = db.users.update_one(
@@ -1047,6 +1068,8 @@ def deactivate_user(user_id, current_user):
             user = db.users.find_one({'_id': user_id})
         
         if not user:
+            return False, None
+        if _outranks(user, current_user):
             return False, None
         
         # Update user status

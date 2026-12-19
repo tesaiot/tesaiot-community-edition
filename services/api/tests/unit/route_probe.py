@@ -47,6 +47,9 @@ def names_victim(value):
 # -- the database ------------------------------------------------------------
 
 EVENTS = []          # (kind, detail) for everything that touched the victim
+CALLER = {'org': None}
+# tables whose rows belong to an organisation and are listed to users
+LOG_TABLES = ('system_logs', 'security_logs', 'activity_logs', 'audit_logs', 'api_metrics')
 OWN_ORG = {'name': None}
 
 
@@ -142,7 +145,10 @@ class Collection:
         return Cursor(copy.deepcopy(found))
 
     def count_documents(self, query=None, *a, **k):
-        return len(self._hit(query))
+        found = self._hit(query)
+        if CALLER['org'] != VICTIM and any(d.get('organization_id') == VICTIM for d in found):
+            EVENTS.append(('count', self.name))
+        return len(found)
 
     def estimated_document_count(self):
         return len(self.docs)
@@ -237,7 +243,14 @@ PEOPLE = {
                        'organization_id': OTHER},
     'outsider-user': {'_id': oid(3), 'email': 'user@other.test', 'role': 'user', 'organization_id': OTHER},
     'viewer': {'_id': oid(4), 'email': 'viewer@victim.test', 'role': 'user', 'organization_id': VICTIM},
+    'own-admin': {'_id': oid(6), 'email': 'dept@victim.test', 'role': 'admin', 'organization_id': VICTIM},
+    'own-org-user': {'_id': oid(7), 'email': 'member@victim.test', 'role': 'org_user', 'organization_id': VICTIM},
+    'outsider-role-admin': {'_id': oid(8), 'email': 'dept@other.test', 'role': 'admin', 'organization_id': OTHER},
+    'outsider-org-user': {'_id': oid(9), 'email': 'member@other.test', 'role': 'org_user', 'organization_id': OTHER},
 }
+# organisation API keys, with every scope such a key can hold
+KEYS = {'own-key': (VICTIM, 'tesaiot_org_victim_' + 'a' * 32), 'outsider-key': (OTHER, 'tesaiot_org_other_' + 'b' * 32)}
+SCOPES = ['devices:read', 'telemetry:read', 'certificates:read', 'organizations:read']
 VICTIM_USER = {'_id': oid(5), 'email': 'victimdata-person@victim.test', 'role': 'user', 'organization_id': VICTIM,
                'name': MARK, 'is_active': True, 'status': 'active'}
 
@@ -252,7 +265,9 @@ def seed():
     base = {'organization_id': VICTIM, 'name': MARK, 'status': 'active', 'type': 'sensor', 'auth_type': 'server_tls',
             'certificate_serial': 'victim-serial', 'certificate': MARK, 'certificate_status': 'valid',
             'certificate_info': {'serial_number': 'victim-serial', 'note': MARK}, 'metadata': {'note': MARK},
-            'private_key': MARK, 'api_key_prefix': MARK, 'mqtt_username': MARK, 'created_by': VICTIM_USER['email']}
+            'private_key': MARK, 'api_key_prefix': MARK, 'mqtt_username': MARK, 'created_by': VICTIM_USER['email'],
+            # an org_user changes only devices that are theirs
+            'owner_email': 'member@victim.test'}
     DB['devices'].docs += [dict(base, _id=oid(100), device_id=DEVICE),
                            dict(base, _id=oid(101), device_id=GATEWAY, type='gateway'),
                            dict(base, _id=oid(102), device_id=CHILD, parent_gateway_id=GATEWAY)]
@@ -270,6 +285,11 @@ def seed():
             'request_id': 'victim-id', 'session_id': 'victim-id', 'escrow_id': 'victim-id', 'template_id': 'victim-id',
             'token': 'victim-id', 'key_id': 'victim-id', 'serial_number': 'victim-serial', 'device_ids': [DEVICE],
             'created_by': VICTIM_USER['email'], 'user_email': VICTIM_USER['email'], 'key_type': 'device_api_key'})
+    from api.services import org_api_key_service
+    for actor, (org, key) in KEYS.items():
+        DB[org_api_key_service.COLLECTION].docs.append(
+            {'id': actor, 'organization_id': org, 'key_hash': org_api_key_service._hash(key), 'status': 'active',
+             'scopes': SCOPES, 'name': actor})
 
 
 # -- everything else the application reaches ---------------------------------
@@ -304,14 +324,24 @@ class Cur:
     def __exit__(self, *a):
         return False
 
+    rows = ()
+
     def execute(self, sql, params=None):
         text = str(params) + str(sql)
+        # a listing not narrowed to the caller's organisation gets the victim's row
+        low = ' '.join(str(sql).lower().split())
+        self.rows = ()
+        if low.startswith('select') and 'count(' not in low and any(t in low for t in LOG_TABLES):
+            where = low.split(' where ', 1)[1] if ' where ' in low else ''
+            if 'organization_id' not in where or CALLER['org'] not in str(params) or VICTIM in str(params):
+                if CALLER['org'] != VICTIM:
+                    self.rows = ({'organization_id': VICTIM, 'message': MARK, 'device_id': DEVICE},)
         if names_victim(params) and OTHER not in text and \
                 not any(t in str(sql).lower() for t in ('activity_log', 'audit', 'api_metrics', 'system_logs', 'application_log')):
             EVENTS.append(('timeseries', ' '.join(str(sql).split())[:40]))
 
     def fetchall(self):
-        return []
+        return [dict(row) for row in self.rows]
 
     def fetchone(self):
         return None
@@ -444,10 +474,13 @@ signal.signal(signal.SIGALRM, alarm)
 def ask(client, method, path, actor, body, query=QUERY):
     seed()
     EVENTS.clear()
+    CALLER['org'] = KEYS[actor][0] if actor in KEYS else PEOPLE[actor]['organization_id']
     for stand_in in (VAULT, BROKER, GATEWAY_ADMIN):
         stand_in.mock_calls.clear()
         stand_in.method_calls.clear()
-    kwargs = {'headers': {'Authorization': 'Bearer ' + token(PEOPLE[actor])}, 'buffered': False}
+    headers = ({'X-API-KEY': KEYS[actor][1], 'X-Organization-API-Key': KEYS[actor][1]} if actor in KEYS
+               else {'Authorization': 'Bearer ' + token(PEOPLE[actor])})
+    kwargs = {'headers': headers, 'buffered': False}
     if method in ('POST', 'PUT', 'PATCH', 'DELETE'):
         kwargs['json'] = body
     url = path + ('?' + query if query else '')
@@ -502,14 +535,15 @@ def main(only=None):
             continue
         if only and only not in rule:
             continue
-        actors = ['owner', 'outsider-admin', 'outsider-user']
+        actors = ['owner', 'own-admin', 'own-org-user', 'own-key', 'outsider-admin', 'outsider-user',
+                  'outsider-role-admin', 'outsider-org-user', 'outsider-key']
         if method != 'GET' or 'download' in rule or 'bundle' in rule or 'credential' in rule or 'password' in rule:
             actors.append('viewer')
         entry = {'method': method, 'rule': rule, 'endpoint': endpoint, 'arguments': arguments}
         for actor in actors:
             entry[actor] = ask(client, method, fill(rule), actor, BODY)
             # again with nothing but the path, so a refusal of the body cannot hide an unchecked path id
-            if arguments and actor != 'owner':
+            if actor.startswith('outsider') or (arguments and actor == 'viewer'):
                 entry[actor + '/bare'] = ask(client, method, fill(rule), actor, {}, '')
         results.append(entry)
     sys.__stdout__.write('\nPROBE-RESULT ' + json.dumps(results, default=str) + '\n')
