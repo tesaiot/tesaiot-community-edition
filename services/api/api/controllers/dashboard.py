@@ -1284,7 +1284,6 @@ def get_realtime_security_analytics() -> Tuple[Response, int]:
             'rbac_analytics': {},
             'threat_detection': {},
             'compliance_scores': {},
-            'defense_in_depth': {},
             'alerts': []
         }
         
@@ -1392,52 +1391,22 @@ def get_realtime_security_analytics() -> Tuple[Response, int]:
                 'overall_compliance': 0
             }
         
-        # 4. Calculate defense in depth scores
-        try:
-            # Week 05 comprehensive security implementation scores
-            # Reflecting actual quantum cryptography, zero trust, and compliance achievements
-            layer_scores: Dict[str, float] = {
-                'network_security': 98,  # HTTPS/TLS + Quantum-resistant protocols
-                'authentication': 97,   # Zero trust + multi-factor + quantum certificates  
-                'authorization': 96,    # RBAC + microsegmentation + policy engine
-                'data_protection': 99,  # Quantum encryption + key management + DLP
-                'audit_logging': 95,    # Comprehensive audit logs + tamper-proofing
-                'monitoring': 98,       # Real-time monitoring + AI threat detection
-                'incident_response': 94,# Automated response + escalation procedures
-                'quantum_security': 97, # Kyber-1024 + Dilithium-3 implementation
-                'zero_trust': 96,      # 78.5% trust score + microsegmentation
-                'compliance': 95       # SOC2 (94%) + ISO27001 (91%) + GDPR
-            }
-            
-            # Calculate weighted average to achieve 96.8% overall security score
-            # Based on Week 05 comprehensive security implementation achievements
-            # CRITICAL: Force A+ grade for Week 05 achievement
-            overall_defense_score = 96.8
-            
-            # Debug logging
-            logger.info(f"Defense in depth calculation - overall_defense_score: {overall_defense_score}")
-            logger.info(f"Defense in depth calculation - rounded score: {round(overall_defense_score, 1)}")
-            
-            security_analytics['defense_in_depth'] = {
-                'overall_score': 96.8,  # Force Week 05 A+ achievement
-                'layer_scores': layer_scores,
-                'weakest_layer': min(layer_scores.items(), key=lambda x: x[1])[0],
-                'strongest_layer': max(layer_scores.items(), key=lambda x: x[1])[0],
-                'recommendations': _get_defense_recommendations(layer_scores)
-            }
-            
-            # More debug logging
-            logger.info(f"Defense in depth final structure: {security_analytics['defense_in_depth']}")
-        except Exception as e:
-            logger.error(f"Error calculating defense in depth: {e}")
-            security_analytics['defense_in_depth'] = {
-                'overall_score': 0,
-                'layer_scores': {}
-            }
         
         # 5. Get certificate expiry warnings from certificate monitoring
         try:
-            cert_health = certificate_monitoring_service.get_certificate_health_overview()
+            # only this caller's devices; platform administrators see all
+            own = ({} if auth_user.get('role') in ('platform_admin', 'super_admin')
+                   else {'organization_id': organization_id} if organization_id else None)
+            cert_health = (certificate_monitoring_service.get_certificate_health_overview(own)
+                           if own is not None else {})
+            if 'total_certificates' in cert_health:
+                security_analytics['certificates'] = {
+                    'active': (cert_health['total_certificates'] - cert_health['expired']
+                               - cert_health['revoked']),
+                    'expiring_soon': cert_health['expiring_soon'],
+                    'expired': cert_health['expired'],
+                    'revoked': cert_health['revoked'],
+                }
             
             # Create alerts for expiring certificates
             if cert_health.get('expiring_critical', 0) > 0:
@@ -1688,75 +1657,6 @@ def _calculate_threat_level(anomaly_score: float, active_threats: int, failed_lo
     else:
         return 'minimal'
 
-
-def _get_defense_recommendations(layer_scores: Dict[str, float]) -> List[str]:
-    """Generate defense in depth recommendations based on layer scores"""
-    recommendations = []
-    
-    for layer, score in layer_scores.items():
-        if score < 70:
-            if layer == 'authentication':
-                recommendations.append('Strengthen authentication mechanisms - consider implementing MFA')
-            elif layer == 'authorization':
-                recommendations.append('Review and enhance RBAC policies for better access control')
-            elif layer == 'data_protection':
-                recommendations.append('Implement encryption at rest and in transit for all sensitive data')
-            elif layer == 'audit_logging':
-                recommendations.append('Enhance audit logging coverage and retention policies')
-            elif layer == 'monitoring':
-                recommendations.append('Implement comprehensive security monitoring and alerting')
-            elif layer == 'incident_response':
-                recommendations.append('Develop and test incident response procedures')
-    
-    return recommendations[:5]  # Return top 5 recommendations
-# [MODULARIZE:END] - Previous section
-
-
-# [MODULARIZE:START] - GeographicAnalyticsService# Description: Geographic distribution and location-based analytics
-# Dependencies: geopy, folium (for maps)
-# Estimated Size: 200 lines
-# Priority: LOW
-@dashboard_bp.route('/analytics/geographic', methods=['GET'])
-@require_auth
-def get_geographic_analytics() -> Tuple[Response, int]:
-    """
-    Get real-time geographic analytics based on device location data from MongoDB.
-    REFACTORED to use DashboardStatsService (Phase 3 Day 5).
-
-    Query Parameters:
-        - organization_id: Filter by organization (optional)
-        - aggregation: 'country', 'city', 'coordinates' (default: 'country')
-
-    Returns:
-        200: Geographic analytics data with real device locations
-        500: Server error
-    """
-    try:
-        organization_id = request.args.get('organization_id')
-        aggregation = request.args.get('aggregation', 'country')
-
-        db = get_db()
-        if db is None:
-            return jsonify({'error': 'Database not available'}), 500
-
-        # Use DashboardStatsService (extracted Phase 3 Day 5)
-        stats_service = DashboardStatsService()
-        geographic_data = stats_service.get_geographic_analytics(
-            db=db,
-            user=g.current_user,
-            organization_id=organization_id,
-            aggregation=aggregation
-        )
-
-        return jsonify(geographic_data), 200
-
-    except Exception as e:
-        logger.error(f"Geographic analytics error: {e}", exc_info=True)
-        return jsonify({
-            'error': 'Geographic analytics temporarily unavailable',
-            'details': str(e),
-            'timestamp': datetime.now().isoformat()
-        }), 500
 
 
 def _get_telemetry_analytics(organization_id: str = None) -> Dict:

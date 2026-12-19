@@ -40,7 +40,7 @@ class CertificateMonitoringService:
         self.db = get_db()
         self.vault_client = get_vault()
     
-    def get_certificate_health_overview(self) -> Dict:
+    def get_certificate_health_overview(self, scope: Optional[Dict] = None) -> Dict:
         """
         Get comprehensive certificate health overview for all certificates
         
@@ -59,6 +59,7 @@ class CertificateMonitoringService:
                 'expiring_critical': 0, # 1 day
                 'expired': 0,
                 'revoked': 0,
+                'expiring_soon': 0,  # not yet expired, within the warning window
                 'by_algorithm': {},
                 'by_organization': {},
                 'health_score': 0.0,
@@ -67,6 +68,7 @@ class CertificateMonitoringService:
             
             # Get all devices with certificates
             devices = self.db.devices.find({
+                **(scope or {}),
                 'certificate_serial': {'$exists': True, '$ne': None}
             })
             
@@ -86,6 +88,9 @@ class CertificateMonitoringService:
                     elif cert_info['status'] == 'revoked':
                         stats['revoked'] += 1
                     
+                    if str(cert_info['status']).startswith('expiring_'):
+                        stats['expiring_soon'] += 1
+
                     # Count by expiry urgency
                     days_until_expiry = cert_info.get('days_until_expiry')
                     if days_until_expiry is not None:

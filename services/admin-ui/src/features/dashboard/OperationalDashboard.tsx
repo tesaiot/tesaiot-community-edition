@@ -117,6 +117,7 @@ interface TelemetryDailyStats {
     https: number;
     https_per_day: number;
     ws: number;
+    other?: number;
   };
   last_updated: string;
 }
@@ -553,14 +554,19 @@ const OperationalDashboard: React.FC = () => {
       helper: 'Valid certificates data not available',
     },
   });
-  const [protocolMix, setProtocolMix] = useState({ mqtt: 0, https: 0, ws: 0 });
+  const [protocolMix, setProtocolMix] = useState({ mqtt: 0, https: 0, ws: 0, other: 0 });
   const [telemetryTrend, setTelemetryTrend] = useState<number[]>([]);
   const [telemetryDailyStats, setTelemetryDailyStats] = useState<TelemetryDailyStats | null>(null);
   const [recentAlerts, setRecentAlerts] = useState<AlertItem[]>([]);
   const [certificateWatchlist, setCertificateWatchlist] = useState<CertificateWatchItem[]>([]);
   const [successRates, setSuccessRates] = useState<SuccessRates>({ apiSuccess: null, mqttSuccess: null });
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
-  const [securityScore, setSecurityScore] = useState<number | null>(null);
+  const [certificateSummary, setCertificateSummary] = useState<{
+    active: number;
+    expiring_soon: number;
+    expired: number;
+    revoked: number;
+  } | null>(null);
   const [maintenanceMode, setMaintenanceMode] = useState(false);
   const detailedLoadInFlight = useRef(false);
 
@@ -826,6 +832,7 @@ const OperationalDashboard: React.FC = () => {
             protocolSource?.websockets ??
             0,
         ),
+        other: safeNumber(protocolSource?.other ?? 0),
       };
       const mixTotal = mix.mqtt + mix.https + mix.ws;
       const mqttPerMin = mix.mqtt || (mixTotal > 0 ? Math.round((mix.mqtt / mixTotal) * throughputAvg) : 0);
@@ -1108,56 +1115,13 @@ const OperationalDashboard: React.FC = () => {
         ? `Latest update ${mostRecentAlert ? formatTimestamp(mostRecentAlert) : 'just now'}`
         : 'No active alerts detected';
 
-      const secureDevicesSource =
-        analyticsRes?.secure_devices ??
-        analyticsRes?.secureDevices ??
-        iotMetrics?.secure_devices ??
-        iotMetrics?.secureDevices ??
-        null;
-      let secureDevicesCount = 0;
-      let recentRenewals = 0;
-      if (Array.isArray(secureDevicesSource)) {
-        secureDevicesCount = secureDevicesSource.length;
-      } else if (typeof secureDevicesSource === 'number') {
-        secureDevicesCount = secureDevicesSource;
-      } else if (secureDevicesSource && typeof secureDevicesSource === 'object') {
-        secureDevicesCount = safeNumber(
-          secureDevicesSource.total ??
-            secureDevicesSource.count ??
-            secureDevicesSource.secure ??
-            secureDevicesSource.devices ??
-            secureDevicesSource.valid ??
-            0,
-        );
-        recentRenewals = safeNumber(
-          secureDevicesSource.recently_renewed ??
-            secureDevicesSource.renewals_last_7d ??
-            secureDevicesSource.renewals_last_30d ??
-            0,
-        );
-      }
-      if (!secureDevicesCount && incidentsRaw.length) {
-        secureDevicesCount = incidentsRaw.filter((item) => {
-          const status = String(
-            item.certificate_status ?? item.security_state ?? '',
-          ).toLowerCase();
-          return ['valid', 'active', 'secure'].includes(status);
-        }).length;
-      }
-
-      const secureDevicesPrimary = secureDevicesCount ? String(secureDevicesCount) : totalDevices ? '0' : '--';
-      const secureDevicesTertiary = secureDevicesCount
-        ? `${secureDevicesCount} devices with valid certificates`
-        : totalDevices
-          ? `${totalDevices} devices awaiting certificate sync`
-          : 'Awaiting sync';
-      const secureDevicesHelper = secureDevicesCount
-        ? recentRenewals > 0
-          ? `${recentRenewals} renewals in last 7 days`
-          : 'Vault issued certificates up to date'
-        : totalDevices
-          ? 'Sync with Vault to validate enrolled devices'
-          : 'Valid certificates data not available';
+      const counts = (securityAnalyticsRes as any)?.certificates ?? null;
+      setCertificateSummary(counts);
+      const secureDevicesPrimary = counts ? String(counts.active) : '--';
+      const secureDevicesTertiary = counts
+        ? 'Devices with a certificate that has not expired or been revoked'
+        : 'Certificate data not available';
+      const secureDevicesHelper = counts ? `${counts.expiring_soon} expiring within 30 days` : '';
 
       const meaningfulFastTotal = (statusCounts.healthy ?? 0) + (statusCounts.degraded ?? 0) + (statusCounts.down ?? 0);
       const meaningfulFastStatus = meaningfulFastTotal > 0;
@@ -1195,21 +1159,6 @@ const OperationalDashboard: React.FC = () => {
 
         return next;
       });
-
-      // Use security analytics response for accurate security score
-      const securityData = securityAnalyticsRes as any;
-      const defenseScore = safeNumber(
-        securityData?.defense_in_depth?.overall_score ??
-          securityData?.security_score ??
-          analyticsRes?.defense_in_depth?.overall_score ??
-          analyticsRes?.security?.overall_score ??
-          analyticsRes?.security?.score ??
-          analyticsRes?.security_score ??
-          analyticsRes?.security?.security_score ??
-          NaN,
-        NaN,
-      );
-      setSecurityScore(Number.isFinite(defenseScore) ? Math.round(defenseScore) : null);
 
       // Extract security alerts from security analytics response
       const securityAlerts = toArray<any>(securityData?.alerts ?? []);
@@ -1274,7 +1223,7 @@ const OperationalDashboard: React.FC = () => {
       console.warn('Operational dashboard fallback:', error);
       setServiceCards([]);
       setTelemetryTrend([]);
-      setProtocolMix({ mqtt: 0, https: 0, ws: 0 });
+      setProtocolMix({ mqtt: 0, https: 0, ws: 0, other: 0 });
       setRecentAlerts([]);
       setCertificateWatchlist([]);
       setHeroMetrics({
@@ -1354,12 +1303,14 @@ const OperationalDashboard: React.FC = () => {
     const mqtt = dailyMix?.mqtt ?? protocolMix.mqtt;
     const https = dailyMix?.https ?? protocolMix.https;
     const ws = dailyMix?.ws ?? protocolMix.ws;
-    const total = mqtt + https + ws;
+    const other = dailyMix?.other ?? protocolMix.other;
+    const total = mqtt + https + ws + other;
 
     return [
       { label: 'MQTTS', value: mqtt, color: 'bg-emerald-500 dark:bg-emerald-400' },
       { label: 'HTTPS', value: https, color: 'bg-sky-500 dark:bg-sky-400' },
       { label: 'MQTT WebSocket', value: ws, color: 'bg-purple-500 dark:bg-purple-400' },
+      { label: 'Other', value: other, color: 'bg-slate-400 dark:bg-slate-500' },
     ]
       .filter((entry) => entry.value > 0)
       .map((entry) => ({
@@ -1528,7 +1479,7 @@ const OperationalDashboard: React.FC = () => {
 
           <div className="grid gap-4 md:grid-cols-2">
             <Card className="border-border/70">
-              <CardHeader>
+              <CardHeader className="py-3">
                 <CardTitle className="text-base">Protocol Mix</CardTitle>
                 <CardDescription>
                   Secure transport split ({telemetryDailyStats ? 'last 24h' : 'last refresh'})
@@ -1559,7 +1510,7 @@ const OperationalDashboard: React.FC = () => {
             </Card>
 
             <Card className="border-border/70">
-              <CardHeader>
+              <CardHeader className="py-3">
                 <CardTitle className="text-base">Reliability Snapshot</CardTitle>
                 <CardDescription>Last validation cycle across API Gateway & MQTT broker</CardDescription>
               </CardHeader>
@@ -1590,33 +1541,26 @@ const OperationalDashboard: React.FC = () => {
 
         <div className="space-y-6 xl:col-span-4">
           <Card className="border-border/70">
-            <CardHeader>
+            <CardHeader className="py-3">
               <div>
                 <CardTitle>Security Posture</CardTitle>
-                <CardDescription>Aggregated from vulnerability scans & certificate policy checks</CardDescription>
+                <CardDescription>Counted from the certificates on your device records</CardDescription>
               </div>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="flex items-center gap-4">
-                <div className="relative flex h-20 w-20 items-center justify-center rounded-full bg-muted">
-                  <div className="text-2xl font-bold text-foreground">{securityScore ?? '--'}</div>
-                  <div className="absolute text-[10px] font-medium uppercase text-muted-foreground">Score</div>
-                </div>
-                <div className="space-y-1 text-sm text-muted-foreground">
-                  <div className="flex items-center gap-2">
-                    <Shield className="h-4 w-4 text-primary" />
-                    <span>{alertSummary.summary}</span>
+              <dl className="space-y-2 text-sm">
+                {([
+                  ['Valid device certificates', certificateSummary?.active],
+                  ['Expiring within 30 days', certificateSummary?.expiring_soon],
+                  ['Expired', certificateSummary?.expired],
+                  ['Revoked', certificateSummary?.revoked],
+                ] as const).map(([label, value]) => (
+                  <div key={label} className="flex items-center justify-between gap-3">
+                    <dt className="text-muted-foreground">{label}</dt>
+                    <dd className="font-semibold text-foreground">{value ?? '-'}</dd>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <Key className="h-4 w-4 text-primary" />
-                    <span>{alertSummary.helper}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <CalendarClock className="h-4 w-4 text-primary" />
-                    <span>{recentAlerts.length ? 'Active alert monitoring enabled' : 'All clear in the last 24 hours'}</span>
-                  </div>
-                </div>
-              </div>
+                ))}
+              </dl>
               <Separator />
               <div className="space-y-2 rounded-lg border border-border/70 p-3 text-sm">
                 <p className="font-medium text-foreground">Security Center</p>
@@ -1628,7 +1572,7 @@ const OperationalDashboard: React.FC = () => {
           </Card>
 
           <Card className="border-border/70">
-            <CardHeader>
+            <CardHeader className="py-3">
               <CardTitle>Recent Alerts</CardTitle>
               <CardDescription>Last 5 security or operational incidents</CardDescription>
             </CardHeader>
@@ -1667,7 +1611,7 @@ const OperationalDashboard: React.FC = () => {
           </Card>
 
           <Card className="border-border/70">
-            <CardHeader>
+            <CardHeader className="py-3">
               <CardTitle>Certificate Expiry Watchlist</CardTitle>
               <CardDescription>Devices that need certificate renewal within 30 days</CardDescription>
             </CardHeader>

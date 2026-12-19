@@ -230,7 +230,8 @@ class OrganizationService {
         device_count: org.device_count,
         user_count: org.user_count,
         // Storage in bytes - from API (for OrganizationCard display)
-        storage_bytes: org.storage_bytes ?? 0
+        storage_bytes: org.storage_bytes ?? 0,
+        storage_available: org.storage_available === true
       }));
       console.log('[organizationService] Mapped organizations:', mapped.length, 'organizations');
       console.log('[organizationService] First 3 organizations:', mapped.slice(0, 3).map(o => ({
@@ -352,7 +353,8 @@ class OrganizationService {
       user_count: org.user_count,
       api_calls: org.api_calls_billing ?? org.api_calls_24h ?? org.api_calls_total ?? org.api_calls,
       // Storage in bytes - from API
-      storage_bytes: org.storage_bytes ?? 0
+      storage_bytes: org.storage_bytes ?? 0,
+      storage_available: org.storage_available === true
     } as any;  // Use 'as any' to bypass type checking for extra fields
   }
 
