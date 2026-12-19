@@ -41,6 +41,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Any
 
 # Import database connections
+from .telemetry_summary import DAILY_SQL, summarize
 from ..core.database import get_db, get_redis, db_manager
 from .telemetry_transport import transport_of
 from ..core.connection_pool import pool_manager
@@ -478,67 +479,9 @@ class RealTimeAnalyticsService:
                 conn, conn_ctx = self._acquire_postgres_connection()
                 cur = conn.cursor()
 
-                # Query 1: Get 24-hour totals
-                cur.execute("""
-                    SELECT
-                        COUNT(DISTINCT (dt.device_id, dt.time, dt.metadata)) as total_messages,
-                        array_agg(DISTINCT device_id) as device_ids
-                    FROM device_telemetry dt
-                    WHERE dt.time >= NOW() - INTERVAL '24 hours'
-                    AND dt.organization_id = %s
-                """, (organization_id,))
-                daily_totals = cur.fetchone()
-
-                # Query 2: Get hourly breakdown for sparkline (24 bars)
-                cur.execute("""
-                    SELECT
-                        time_bucket('1 hour', time) as hour,
-                        COUNT(DISTINCT (dt.device_id, dt.time, dt.metadata)) as messages
-                    FROM device_telemetry dt
-                    WHERE dt.time >= NOW() - INTERVAL '24 hours'
-                    AND dt.organization_id = %s
-                    GROUP BY hour
-                    ORDER BY hour ASC
-                """, (organization_id,))
-                hourly_data = cur.fetchall()
-
-                # Query 3: Get rolling 15-minute stats (live indicator)
-                cur.execute("""
-                    SELECT
-                        COUNT(DISTINCT (dt.device_id, dt.time, dt.metadata)) as messages,
-                        array_agg(DISTINCT device_id) as device_ids
-                    FROM device_telemetry dt
-                    WHERE dt.time >= NOW() - INTERVAL '15 minutes'
-                    AND dt.organization_id = %s
-                """, (organization_id,))
-                rolling_15min = cur.fetchone()
-
-                # Query 4: Get protocol mix for 24h
-                cur.execute("""
-                    SELECT
-                        metadata->>'forwarded_by' as forwarded_by,
-                        metadata->>'source' as source,
-                        COUNT(DISTINCT (dt.device_id, dt.time, dt.metadata)) as count
-                    FROM device_telemetry dt
-                    WHERE dt.time >= NOW() - INTERVAL '24 hours'
-                    AND dt.organization_id = %s
-                    GROUP BY 1, 2
-                """, (organization_id,))
-                protocol_data = cur.fetchall()
-
-                # Query 5: Get peak hour
-                cur.execute("""
-                    SELECT
-                        time_bucket('1 hour', time) as hour,
-                        COUNT(DISTINCT (dt.device_id, dt.time, dt.metadata)) as messages
-                    FROM device_telemetry dt
-                    WHERE dt.time >= NOW() - INTERVAL '24 hours'
-                    AND dt.organization_id = %s
-                    GROUP BY hour
-                    ORDER BY messages DESC
-                    LIMIT 1
-                """, (organization_id,))
-                peak_hour = cur.fetchone()
+                cur.execute("SET LOCAL work_mem = '64MB'")
+                cur.execute(DAILY_SQL, (organization_id,))
+                figures = summarize(cur.fetchall(), transport_of)
 
             finally:
                 if cur:
@@ -548,50 +491,28 @@ class RealTimeAnalyticsService:
                         pass
                 self._release_postgres_connection(conn_ctx, conn)
 
-            # Process results
-            total_messages_24h = daily_totals[0] if daily_totals and daily_totals[0] else 0
+            total_messages_24h = figures["total"]
             # Registered devices that reported in the last 24h (subset of fleet).
-            total_devices_24h = self._count_registered_devices(
-                set(daily_totals[1]) if daily_totals and daily_totals[1] else set()
-            )
+            total_devices_24h = self._count_registered_devices(figures["devices"])
 
             # 24 hourly buckets, oldest first; times carry their offset so
             # the browser shows them in its own zone
-            counts = {row[0].astimezone(timezone.utc): row[1] or 0 for row in hourly_data if row[0]}
+            counts = {at.astimezone(timezone.utc): n for at, n in figures["hours"].items()}
             this_hour = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
             hourly_breakdown = [
                 {"timestamp": at.isoformat(), "messages": counts.get(at, 0)}
                 for at in (this_hour - timedelta(hours=23 - i) for i in range(24))
             ]
 
-            # Process rolling 15-min
-            messages_15min = rolling_15min[0] if rolling_15min and rolling_15min[0] else 0
             # Registered devices reporting in the live 15-minute window.
-            active_devices_now = self._count_registered_devices(
-                set(rolling_15min[1]) if rolling_15min and rolling_15min[1] else set()
-            )
-            msg_per_min_live = round(messages_15min / 15, 1) if messages_15min else 0
+            active_devices_now = self._count_registered_devices(figures["live_devices"])
+            msg_per_min_live = round(figures["live"] / 15, 1) if figures["live"] else 0
 
-            # Process protocol mix
-            mqtt_count = 0
-            https_count = 0
-            ws_count = 0
-            other_count = 0
-            for row in protocol_data:
-                transport = transport_of(row[0], row[1])
-                count = row[2] or 0
-                if transport == "mqtt":
-                    mqtt_count += count
-                elif transport == "https":
-                    https_count += count
-                elif transport == "ws":
-                    ws_count += count
-                else:
-                    other_count += count
+            mqtt_count, https_count, ws_count, other_count = (
+                figures["protocol"][k] for k in ("mqtt", "https", "ws", "other"))
 
-            # Peak hour stats
-            peak_hour_messages = peak_hour[1] if peak_hour and peak_hour[1] else 0
-            peak_hour_at = peak_hour[0].isoformat() if peak_hour and peak_hour[0] else None
+            peak_hour_messages = figures["peak"]
+            peak_hour_at = figures["peak_at"].isoformat() if figures["peak_at"] else None
 
             # Calculate averages
             avg_per_hour = round(total_messages_24h / 24, 1) if total_messages_24h else 0
