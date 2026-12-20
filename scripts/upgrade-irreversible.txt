@@ -1,0 +1,3 @@
+# Releases whose data changes cannot be undone by going back to the older code.
+# One per line: <version> <what changes>. make upgrade says so before it starts and
+# does not go back by itself if such an upgrade fails.

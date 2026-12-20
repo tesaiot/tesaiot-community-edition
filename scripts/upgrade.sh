@@ -1,0 +1,316 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Copyright TESAIoT Platform contributors
+#
+# upgrade.sh - upgrade this installation to a newer release.
+#
+#   upgrade.sh check     show the installed release, the newest one and what changed (make update)
+#   upgrade.sh           upgrade to it (make upgrade)
+#       VERSION=v1.x.y   another release than the newest of the installed major version
+#       YES=1            do not ask
+#
+# An upgrade that stops part way goes on when it is run again. One that ends
+# unhealthy goes back to the release it started from. The script runs on its own
+# (no lib.sh), so a release that does not have it yet can run it from .git/.
+set -euo pipefail
+
+RELEASE_TAG='^v[0-9]+\.[0-9]+\.[0-9]+$'
+MIN_FREE_GB="${MIN_FREE_GB:-10}"
+HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-600}"
+
+say()  { printf '%s\n' "$*"; }
+die()  { printf 'upgrade: %s\n' "$*" >&2; exit 1; }
+
+# --- releases ----------------------------------------------------------------
+sort_versions() { sort -t. -k1,1n -k2,2n -k3,3n; }
+releases() { git tag -l 'v*' | grep -E "${RELEASE_TAG}" | sed 's/^v//' | sort_versions; }
+newer() {  # a b : a is a later release than b
+  [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort_versions | tail -n1)" = "$1" ]
+}
+env_value() { grep -E "^$1=" .env 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '"' || true; }
+
+installed_version() {  # the running API image names it; else the checkout
+  local tag
+  tag="$(docker inspect -f '{{.Config.Image}}' tesa-api 2>/dev/null | sed -n 's/.*://p')" || tag=""
+  if printf 'v%s\n' "${tag}" | grep -qE "${RELEASE_TAG}"; then
+    printf '%s\n' "${tag}"
+  else
+    tr -d '[:space:]' < VERSION.txt
+  fi
+}
+
+# the CHANGELOG entries after one release up to another, one line per point
+changes() {  # from  to
+  local v
+  for v in $(releases); do
+    newer "${v}" "$1" || continue
+    newer "${v}" "$2" && continue
+    git show "v$2:CHANGELOG.md" | awk -v v="${v}" '
+      function flush() {
+        if (line != "") { if (length(line) > 96) line = substr(line, 1, 93) "..."; print "    " line }
+        line = ""
+      }
+      index($0, "## [" v "]") == 1 { on = 1; print "  " v; next }
+      on && /^## \[/ { flush(); on = 0 }
+      !on { next }
+      /^### / { flush(); print "   " substr($0, 5) ":"; next }
+      /^- / { flush(); line = $0; next }
+      /^$/ { flush(); next }
+      { sub(/^ +/, ""); line = (line == "" ? $0 : line " " $0) }
+      END { flush() }'
+  done
+}
+
+irreversible() {  # from  to : releases in between whose data changes cannot be undone
+  local v rest
+  { git show "v$2:scripts/upgrade-irreversible.txt" 2>/dev/null || true; } | while read -r v rest; do
+    case "${v}" in ''|\#*) continue ;; esac
+    if newer "${v}" "$1" && ! newer "${v}" "$2"; then printf '%s: %s\n' "${v}" "${rest}"; fi
+  done
+}
+
+# --- what must be true before anything changes -------------------------------
+check_files() {  # target-version
+  local changed
+  changed="$(git status --porcelain --untracked-files=no | cut -c4-)"
+  [ -z "${changed}" ] || die "these files were edited here; the upgrade does not overwrite them:
+${changed}
+Keep a copy, put them back (git checkout -- <file>) and run again, then apply your edits to the new files."
+  if [ -z "$(git branch -r --contains HEAD 2>/dev/null)$(git tag --contains HEAD)" ]; then
+    die "this checkout has commits of its own; the upgrade would leave them behind. Files they change:
+$(git diff --name-only "$(git merge-base HEAD "v$1")" HEAD)"
+  fi
+  changed="$(git ls-files --others --exclude-standard | grep -Fxf <(git ls-tree -r --name-only "v$1") || true)"
+  [ -z "${changed}" ] || die "the new release has files of these names; move yours first:
+${changed}"
+}
+
+check_host() {
+  local free tag
+  free="$(df -Pk . | awk 'NR==2 {print int($4 / 1048576)}')"
+  [ "${free}" -ge "${MIN_FREE_GB}" ] || die "only ${free} GB free here; ${MIN_FREE_GB} GB are needed."
+  tag="$(env_value BUILD_TAG)"
+  if [ -n "${tag}" ] && [ "${tag}" != latest ]; then
+    die ".env sets BUILD_TAG=${tag}, so the images would not change. Remove that line and run again."
+  fi
+}
+
+# --- the steps ---------------------------------------------------------------
+save_state() {  # phase
+  printf 'FROM=%s\nFROM_REF=%s\nTO=%s\nPHASE=%s\nBACKUP=%s\n' \
+    "${FROM}" "${FROM_REF}" "${TO}" "$1" "${BACKUP}" > "${STATE}.new"
+  mv "${STATE}.new" "${STATE}"
+}
+state_value() { sed -n "s/^$1=//p" "${STATE}"; }
+
+run() {  # label  command...
+  printf '  %-34s ' "$1"; shift
+  printf '\n== %s\n' "$*" >> "${LOG}"
+  if "$@" >> "${LOG}" 2>&1; then say ok; else say FAILED; return 1; fi
+}
+retry() { "$@" || { sleep 15; "$@"; } || { sleep 30; "$@"; }; }
+
+back_up() {
+  local out file
+  out="$(make backup 2>&1)" || { printf '%s\n' "${out}"; return 1; }
+  printf '%s\n' "${out}"
+  file="$(printf '%s\n' "${out}" | grep -o 'backups/tesaiot-community-edition-[0-9-]*\.tar\.gz' | tail -n1)"
+  [ -n "${file}" ] && [ -f "${file}" ] || return 1
+  BACKUP="${PWD}/${file}"
+}
+
+# keys this release adds to .env.example go into .env; nothing there is changed
+add_env_keys() {  # from-ref
+  local line key added="" old
+  old="$(git show "$1:.env.example" 2>/dev/null)" || old=""
+  while IFS= read -r line; do
+    key="${line%%=*}"
+    grep -qE "^${key}=" <<< "${old}" && continue
+    grep -qE "^[# ]*${key}=" .env && continue
+    case "${line#*=}" in CHANGEME*) line="${key}=$(openssl rand -hex 24)" ;; esac
+    [ -z "$(tail -c1 .env)" ] || printf '\n' >> .env
+    printf '%s\n' "${line}" >> .env
+    added="${added} ${key}"
+  done < <(grep -E '^[A-Z][A-Z0-9_]*=' .env.example)
+  [ -z "${added}" ] || say "  added to .env, check the values:${added}"
+}
+
+# every download happens before a container is restarted
+get_images() {
+  local image
+  docker compose pull api admin-ui mqtt-bridge || docker compose build api admin-ui mqtt-bridge || return 1
+  for image in $(docker compose config --images | sort -u); do
+    docker image inspect "${image}" > /dev/null 2>&1 || docker pull "${image}" || return 1
+  done
+}
+
+# `up -d` does not restart a service whose mounted config files changed
+restart_changed() {  # ref  ref
+  local dir services
+  services="$(docker compose config --services)" || return 1
+  for dir in $(git diff --name-only "$1" "$2" -- config | cut -d/ -f2 | sort -u); do
+    grep -qx "${dir}" <<< "${services}" || continue
+    run "restart ${dir} (config changed)" docker compose restart "${dir}" || return 1
+  done
+}
+
+# what "After make set-domain" in docs/en/mqtt-emqx.md asks for
+domain_steps() {
+  local d
+  d="$(env_value DOMAIN)"
+  case "${d}" in ''|localhost) return 0 ;; esac
+  run "broker certificate for ${d}" docker compose up -d --force-recreate vault-agent || return 1
+  if printf '%s' "${d}" | grep -qE '^[0-9]+(\.[0-9]+){3}$'; then
+    run "certificates for the address" make set-domain "DOMAIN=${d}" || return 1
+  fi
+  run "client CA chain" retry make init-pki || return 1
+}
+
+wait_healthy() {
+  local end=$(( $(date +%s) + HEALTH_TIMEOUT ))
+  until make health; do
+    [ "$(date +%s)" -lt "${end}" ] || return 1
+    sleep 10
+  done
+}
+
+bring_up() {  # ref-being-started  ref-it-replaces
+  run "secrets and config" make secrets || return 1
+  run "download images" get_images || return 1
+  run "start containers" docker compose up -d --remove-orphans || return 1
+  restart_changed "$2" "$1" || return 1
+  run "Vault PKI" retry make init-pki || return 1
+  run "databases" retry make init-db || return 1
+  run "message broker" retry make init-emqx || return 1
+  run "API gateway" retry make init-apisix || return 1
+  domain_steps || return 1
+  run "health check" wait_healthy || return 1
+}
+
+go_back() {
+  local why
+  why="$(irreversible "${FROM}" "${TO}")"
+  if [ -n "${why}" ]; then
+    rm -f "${STATE}"
+    die "the upgrade to ${TO} failed and is not undone by itself, because it changes stored data:
+${why}
+To go back, follow \"Rolling back\" in docs/en/upgrade.md with ${BACKUP}. Log: ${LOG}"
+  fi
+  say ""
+  say "The upgrade did not finish. Going back to ${FROM}."
+  save_state rollback
+  git checkout -q "${FROM_REF}" || die "could not check out ${FROM}. Run again: bash .git/upgrade.sh"
+  if bring_up "${FROM_REF}" "v${TO}"; then
+    rm -f "${STATE}"
+    die "this installation is back on ${FROM}. Backup taken before the upgrade: ${BACKUP}
+Why it failed: ${LOG}"
+  fi
+  die "going back to ${FROM} did not end healthy. Run again: bash .git/upgrade.sh
+If it still fails, restore ${BACKUP} (\"Rolling back\" in docs/en/upgrade.md). Log: ${LOG}"
+}
+
+upgrade() {
+  if [ "${PHASE}" = rollback ]; then go_back; fi
+  say "Upgrading ${FROM} -> ${TO}. If it is interrupted, run: bash .git/upgrade.sh"
+  save_state apply
+  if ! run "check out v${TO}" git checkout -q "v${TO}"; then
+    rm -f "${STATE}"; die "nothing was changed. Log: ${LOG}"
+  fi
+  if [ -z "${BACKUP}" ] || [ ! -f "${BACKUP}" ]; then
+    if ! run "back up" back_up; then
+      git checkout -q "${FROM_REF}"; rm -f "${STATE}"
+      die "the backup failed, so nothing was changed. Log: ${LOG}"
+    fi
+    save_state apply
+  fi
+  add_env_keys "${FROM_REF}"
+  bring_up "v${TO}" "${FROM_REF}" || go_back
+  rm -f "${STATE}"
+  say ""
+  say "Upgraded to ${TO}. Backup of ${FROM}: ${BACKUP}"
+  say "What to know after this upgrade: docs/en/upgrade.md"
+}
+
+main() {
+  local mode="${1:-upgrade}" want="${VERSION:-}" root current="" target newest="" all="" answer resume=0
+  root="$(git rev-parse --show-toplevel 2>/dev/null)" || die "run this inside the tesaiot-community-edition directory."
+  cd "${root}"
+  [ -f .env ] || die "there is no .env here: this is not an installation (make install)."
+  STATE=.git/upgrade-state
+  LOG=.git/upgrade.log
+  want="${want#v}"
+
+  git fetch --quiet --tags origin || die "could not reach the repository; nothing was changed."
+
+  if [ -f "${STATE}" ]; then
+    resume=1
+    FROM="$(state_value FROM)"; FROM_REF="$(state_value FROM_REF)"; TO="$(state_value TO)"
+    PHASE="$(state_value PHASE)"; BACKUP="$(state_value BACKUP)"
+    if [ "${mode}" = check ]; then
+      say "An upgrade from ${FROM} to ${TO} has not finished. Run: bash .git/upgrade.sh"; return 0
+    fi
+    [ -z "${want}" ] || [ "${want}" = "${TO}" ] || die "finish the upgrade to ${TO} first: bash .git/upgrade.sh"
+    target="${TO}"
+  else
+    current="$(installed_version)"
+    all="$(releases)"
+    newest="$(tail -n1 <<< "${all}")"
+    target="${want:-$(grep -E "^${current%%.*}\." <<< "${all}" | tail -n1 || true)}"
+    [ -n "${target}" ] || die "no release found."
+    grep -qx "${target}" <<< "${all}" || die "there is no release v${target}."
+  fi
+
+  # run the steps of the release being installed, from a copy that a checkout does not touch
+  if [ "${mode}" != check ] && [ -z "${UPGRADE_COPY:-}" ]; then
+    git show "v${target}:scripts/upgrade.sh" > .git/upgrade.sh.new 2>/dev/null || cp "$0" .git/upgrade.sh.new
+    mv .git/upgrade.sh.new .git/upgrade.sh
+    UPGRADE_COPY=1 exec bash .git/upgrade.sh upgrade
+  fi
+
+  if [ "${resume}" -eq 0 ]; then
+    say "Installed: ${current}"
+    say "Newest:    ${newest}"
+    if [ "${newest%%.*}" != "${current%%.*}" ] && [ -z "${want}" ]; then
+      say "A new major version is not taken by itself: read its CHANGELOG, then make upgrade VERSION=v${newest}"
+    fi
+    if [ "${target}" = "${current}" ]; then say "This installation is up to date."; return 0; fi
+    newer "${target}" "${current}" || die "${target} is older than ${current}. To go back, see \"Rolling back\" in docs/en/upgrade.md."
+    say ""
+    say "What changes up to ${target}:"
+    changes "${current}" "${target}"
+    say ""
+    if [ "${mode}" = check ]; then say "To upgrade: make upgrade"; return 0; fi
+    FROM="${current}"; TO="${target}"; PHASE=apply; BACKUP=""
+    FROM_REF="$(git rev-parse HEAD)"
+    [ "$(tr -d '[:space:]' < VERSION.txt)" = "${current}" ] || FROM_REF="$(git rev-parse "v${current}^{commit}")"
+  fi
+
+  if [ "${resume}" -eq 0 ]; then
+    check_files "${TO}"
+    check_host
+    if [ -n "$(irreversible "${FROM}" "${TO}")" ]; then
+      say "This upgrade changes stored data and is NOT undone by itself if it fails:"
+      irreversible "${FROM}" "${TO}"
+    fi
+    if [ "${YES:-}" != 1 ]; then
+      [ -t 0 ] || die "no terminal to ask on; use: make upgrade YES=1"
+      printf 'Upgrade %s -> %s now? Readings sent while it runs can be lost. [y/N] ' "${FROM}" "${TO}"
+      read -r answer
+      case "${answer}" in y|Y|yes) ;; *) die "nothing was changed." ;; esac
+    fi
+  else
+    say "Going on with the upgrade from ${FROM} to ${TO}."
+  fi
+
+  mkdir .git/upgrade.lock 2>/dev/null || {
+    if kill -0 "$(cat .git/upgrade.lock/pid 2>/dev/null)" 2>/dev/null; then die "an upgrade is already running."; fi
+  }
+  echo $$ > .git/upgrade.lock/pid
+  trap 'rm -rf .git/upgrade.lock' EXIT
+  trap 'printf "\nupgrade: interrupted. Run again to go on: bash .git/upgrade.sh\n" >&2; exit 130' INT TERM HUP
+  : >> "${LOG}"; chmod 600 "${LOG}"
+  upgrade
+}
+
+main "$@"
+exit

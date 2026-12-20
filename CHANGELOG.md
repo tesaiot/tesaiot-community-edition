@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   device HTTPS and password MQTT (443, 9444, 8884 and 8084). Clients without it
   connect as before. 8883 and 9443 are unchanged, and certificates are still RSA
   or ECDSA. `scripts/pqc-check.sh` shows what an installation accepts.
+- **`make update` and `make upgrade`.** The first shows whether there is a newer
+  release and what changed; the second upgrades to it, backs up first, goes on
+  if it was cut off and goes back if it ends unhealthy. See
+  [docs/en/upgrade.md](docs/en/upgrade.md).
 
 ### Changed
 

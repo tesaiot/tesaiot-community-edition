@@ -14,7 +14,7 @@ s            ?=
 
 .DEFAULT_GOAL := help
 
-.PHONY: help install set-domain up down restart logs ps health secrets \
+.PHONY: help install update upgrade set-domain up down restart logs ps health secrets \
         init-pki init-db init-emqx init-apisix preflight build pull backup restore \
         clean teardown unseal reset-setup
 
@@ -25,6 +25,12 @@ help: ## Show this help
 
 install: ## One-command bootstrap (builds from source). PREBUILT=1 pulls images; WIZARD=1 creates the admin via the web setup wizard.
 	@$(SCRIPTS)/install.sh $(if $(DOMAIN),--domain=$(DOMAIN),) $(if $(PREBUILT),--prebuilt,) $(if $(WIZARD),--wizard,)
+
+update: ## Is there a newer release? Shows what changed; changes nothing
+	@bash $(SCRIPTS)/upgrade.sh check
+
+upgrade: ## Upgrade to the newest release: back up, apply, check; goes back if unhealthy
+	@VERSION="$(VERSION)" YES="$(YES)" bash $(SCRIPTS)/upgrade.sh
 
 reset-setup: ## DANGER: remove admin accounts + reopen the first-run setup wizard (host access only)
 	@$(SCRIPTS)/reset-setup.sh

@@ -306,6 +306,15 @@ make smoke       # ทดสอบ end-to-end (login → device → telemetry �
 อ่านรายละเอียดทั้งหมดได้ใน [`docs/th/installation.md`](docs/th/installation.md) และ
 [`docs/th/verification.md`](docs/th/verification.md)
 
+## การอัปเกรด
+
+```bash
+make update     # มีรุ่นใหม่ไหม แสดงสิ่งที่เปลี่ยน ไม่แก้อะไร
+make upgrade    # สำรอง อัปเกรด และตรวจ ถ้าไม่ผ่านกลับรุ่นเดิมเอง
+```
+
+ถ้าใช้ 1.4.2 หรือ 1.4.3 ซึ่งยังไม่มีคำสั่งนี้ ให้ดูคำสั่งครั้งแรกใน[คู่มืออัปเกรด](docs/th/upgrade.md)
+
 ## ภาพหน้าจอเพิ่มเติม
 
 ทัวร์หน้าจอ Admin UI โดยย่อ (Community Edition แบบองค์กรเดียว)

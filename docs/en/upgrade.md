@@ -26,7 +26,7 @@ format). The current version is in [`VERSION.txt`](../../VERSION.txt).
    make backup
    ```
    **From 1.3.9:** its backup does not work. Check out the new version first and
-   back up with the new script, as in §2.
+   back up with the new script, as in §3.
    Keep the archive off-host. For major upgrades, also snapshot the data volumes
    (see [backup-restore.md](backup-restore.md) §4).
 3. **Note your customisations** — any edits to files under `config/`,
@@ -34,7 +34,45 @@ format). The current version is in [`VERSION.txt`](../../VERSION.txt).
 
 ---
 
-## 2. Standard upgrade procedure
+## 2. Upgrade with one command
+
+```bash
+cd tesaiot-community-edition
+make update     # is there a newer release? shows what changed, changes nothing
+make upgrade    # asks once, then does the whole upgrade
+```
+
+`make upgrade` checks the free disk space and your files, gets the release, backs
+up with the new release's script, adds any new `.env` keys, downloads the images,
+restarts what changed, runs the init steps and ends with a health check.
+
+- **Another release:** `make upgrade VERSION=v1.x.y`. A new major version is
+  only taken when you name it.
+- **No question:** `make upgrade YES=1`.
+- **Files you edited** are never overwritten: it stops and names them. Your values
+  in `.env` stay as they are.
+- **If it ends unhealthy**, it goes back to the release you had and prints where
+  the backup is. A release that changes stored data says so before it starts, and
+  is not undone by itself.
+- **If it is cut off** (the SSH session drops, for example), run
+  `bash .git/upgrade.sh` and it goes on from there.
+- **While it runs**, readings can be lost, so choose a quiet time.
+
+**The first time, from 1.4.2 or 1.4.3**, which do not have the command yet, take
+it from the new release:
+
+```bash
+git fetch --tags && git show v<new-version>:scripts/upgrade.sh > .git/upgrade.sh && bash .git/upgrade.sh
+```
+
+Afterwards read the "From ..." notes below for the version you had: some ask
+something of you that the command does not do.
+
+---
+
+## 3. Upgrade by hand
+
+The same steps, one at a time.
 
 ```bash
 cd tesaiot-community-edition
@@ -171,7 +209,7 @@ an administrator chooses *Save and enforce* on the settings page (see
 
 ---
 
-## 3. Merging configuration changes
+## 4. Merging configuration changes
 
 A new release may add `.env` keys or change config files:
 
@@ -192,7 +230,7 @@ A new release may add `.env` keys or change config files:
 
 ---
 
-## 4. Database & schema migrations
+## 5. Database & schema migrations
 
 - **TimescaleDB** — `init-timescale.sql` uses `IF NOT EXISTS` / `if_not_exists`,
   so re-running `make init-db` safely adds new tables/indexes/aggregates without
@@ -206,7 +244,7 @@ Always take a backup before any schema change so you can roll back.
 
 ---
 
-## 5. Rolling back
+## 6. Rolling back
 
 If an upgrade misbehaves:
 
@@ -240,7 +278,7 @@ upgrade.
 
 ---
 
-## 6. Upgrading the underlying images
+## 7. Upgrading the underlying images
 
 The pinned image versions live in `docker-compose.yml` (Vault, MongoDB,
 TimescaleDB, Redis, EMQX, nginx, APISIX). To move to a newer base image:
