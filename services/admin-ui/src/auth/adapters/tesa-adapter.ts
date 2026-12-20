@@ -8,6 +8,7 @@
 import { AuthModel, UserModel } from '@/auth/lib/models';
 import { ssoCookieDomain } from '@/lib/domain';
 import axios from 'axios';
+import { toast } from 'sonner';
 
 const canonicalizeRole = (role?: string): string => {
   if (!role) return 'user';
@@ -297,7 +298,13 @@ export const TesaAdapter = {
     try {
       await axios.post(`${API_URL}/api/v1/auth/logout`);
     } catch (error) {
-      // Ignore logout errors
+      // 401: the token no longer works, so there is nothing left to end.
+      if (!(axios.isAxiosError(error) && error.response?.status === 401)) {
+        toast.error('Sign-out did not complete on the server', {
+          description: 'This browser is signed out, but the session may stay valid until it expires.',
+          duration: 15000,
+        });
+      }
     } finally {
       // Clear all token storage on logout
       this.clearAllTokens();
