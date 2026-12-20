@@ -18,6 +18,7 @@ import hashlib
 from datetime import datetime, timedelta
 
 from ..core.database import get_db
+from ..utils.timefmt import now_utc
 from .api_key_security_service import APIKeySecurityService
 
 logger = logging.getLogger(__name__)
@@ -155,7 +156,7 @@ def validate_device_api_key(api_key, device_id=None):
         db.api_keys.update_one(
             {'_id': api_key_doc['_id']},
             {
-                '$set': {'last_used': datetime.now()},
+                '$set': {'last_used': now_utc()},
                 '$inc': {'usage_count': 1}
             }
         )
@@ -165,7 +166,7 @@ def validate_device_api_key(api_key, device_id=None):
             {'device_id': key_device_id},
             {
                 '$set': {
-                    'last_activity': datetime.now(),
+                    'last_activity': now_utc(),
                     'connection_status': 'connected'
                 }
             }

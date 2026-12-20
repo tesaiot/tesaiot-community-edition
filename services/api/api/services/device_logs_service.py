@@ -14,7 +14,7 @@ Copyright (C) 2024-2025 Wiroon Sriborrirux, Founder, BDH Corporation.
 """
 
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import List, Dict, Any, Optional
 from bson import ObjectId
 import asyncio
@@ -23,6 +23,7 @@ import re
 from collections import defaultdict, Counter
 
 from ..core.database import get_db
+from ..utils.timefmt import now_utc
 from .logging_service import logging_service, LogLevel
 from .websocket_service import websocket_service
 
@@ -109,7 +110,9 @@ class DeviceHealthScore:
                     if isinstance(last_seen, str):
                         last_seen = datetime.fromisoformat(last_seen.replace('Z', '+00:00'))
                     
-                    time_since_seen = (datetime.now() - last_seen).total_seconds()
+                    if last_seen.tzinfo is None:  # MongoDB hands back UTC without a zone
+                        last_seen = last_seen.replace(tzinfo=timezone.utc)
+                    time_since_seen = (now_utc() - last_seen).total_seconds()
                     if time_since_seen > 3600:  # More than 1 hour
                         scores['connectivity'] = max(0, scores['connectivity'] - 20)
                     elif time_since_seen > 1800:  # More than 30 minutes
@@ -679,7 +682,7 @@ class DeviceLogsService:
             # Also update device last_activity
             db.devices.update_one(
                 {'device_id': device_id},
-                {'$set': {'last_activity': datetime.now()}}
+                {'$set': {'last_activity': now_utc()}}
             )
             
             # Broadcast via WebSocket

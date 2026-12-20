@@ -23,6 +23,7 @@ import os
 from datetime import datetime
 
 from ..core.database import get_db, get_vault
+from ..utils.timefmt import now_utc
 
 logger = logging.getLogger(__name__)
 
@@ -255,9 +256,9 @@ def validate_mqtt_auth(webhook_data):
                             # Build update document
                             update_doc = {
                                 'status': 'active',
-                                'first_connected_at': datetime.now(),
-                                'activated_at': datetime.now(),
-                                'last_activity': datetime.now()
+                                'first_connected_at': now_utc(),
+                                'activated_at': now_utc(),
+                                'last_activity': now_utc()
                             }
 
                             # Calculate certificate fingerprint if cert_pem is available
@@ -272,7 +273,7 @@ def validate_mqtt_auth(webhook_data):
                                     'serial': trustm_uid,
                                     'cn': peer_cert_cn,
                                     'issued_by': 'Infineon OPTIGA(TM) Trust M CA 300',
-                                    'first_seen_at': datetime.now(),
+                                    'first_seen_at': now_utc(),
                                     'active': True
                                 }
                             else:
@@ -282,7 +283,7 @@ def validate_mqtt_auth(webhook_data):
                                     'serial': trustm_uid,
                                     'cn': peer_cert_cn,
                                     'issued_by': 'Infineon OPTIGA(TM) Trust M CA 300',
-                                    'first_seen_at': datetime.now(),
+                                    'first_seen_at': now_utc(),
                                     'active': True,
                                     'note': 'Full certificate not captured - EMQX did not provide cert_pem'
                                 }
@@ -1299,9 +1300,9 @@ def _update_device_connection_status(device_id, status):
             {
                 '$set': {
                     'connection_status': status,
-                    'last_connected': datetime.now(),
-                    'last_activity': datetime.now(),
-                    'last_seen': datetime.now()
+                    'last_connected': now_utc(),
+                    'last_activity': now_utc(),
+                    'last_seen': now_utc()
                 }
             }
         )
