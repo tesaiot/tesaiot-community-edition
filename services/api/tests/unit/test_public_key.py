@@ -240,6 +240,16 @@ class TestBundle:
         r, _ = self.get(client, 'bare-1')
         assert r.status_code == 400 and b'PRIVATE KEY' not in r.data
 
+    @pytest.mark.parametrize('off', list(KEPT))
+    def test_left_out_unless_the_organisation_keeps_keys(self, api, client, off):
+        api.db = _Db({off: False})
+        r, bundle = self.get(client, 'bare-1')
+        assert r.status_code == 200, r.get_json()
+        assert r.headers['X-Contains-Private-Key'] == 'false'
+        assert 'bare-1.key' not in bundle.namelist()
+        assert not any(DEVICE_KEY.encode() in bundle.read(name) for name in bundle.namelist())
+        assert b'policy of the organization does not keep keys' in bundle.read('README.txt')
+
 
 class TestWhatADeviceTakes:
 
