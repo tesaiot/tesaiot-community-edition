@@ -93,7 +93,8 @@ a device can send them again.
 **Records without an organization.** Accounts now reach only the records of
 their own organization, so a device or user with no `organization_id` is reached
 by `super_admin` alone. Count them, then give them the organization they belong
-to (`default-org` is the installation's own):
+to. The commands use the installation's own, `DEFAULT_ORG_ID` in `.env`
+(`default-org` unless you set another):
 
 ```bash
 mongo() {
@@ -101,11 +102,14 @@ mongo() {
     -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin "$MONGO_INITDB_DATABASE" --eval "$JS"'
 }
 
+# the installation's organization
+ORG=$(sed -n 's/^DEFAULT_ORG_ID=//p' .env); ORG=${ORG:-default-org}
+
 # how many there are
 mongo 'for (const c of ["devices","users"]) print(c, db[c].countDocuments({organization_id: {$in: [null, ""]}}))'
 
 # give them the installation's organization
-mongo 'for (const c of ["devices","users"]) print(c, db[c].updateMany({organization_id: {$in: [null, ""]}}, {$set: {organization_id: "default-org"}}).modifiedCount)'
+mongo 'for (const c of ["devices","users"]) print(c, db[c].updateMany({organization_id: {$in: [null, ""]}}, {$set: {organization_id: "'"$ORG"'"}}).modifiedCount)'
 ```
 
 **Certificate settings.** Settings saved before the upgrade refuse nothing until
