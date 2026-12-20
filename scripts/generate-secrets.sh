@@ -192,6 +192,16 @@ if [ "${WIZARD}" -eq 1 ] && [ -f "${ENV_FILE}" ] && [ -n "$(env_get ADMIN_PASSWO
   warn "--wizard given but .env already holds an ADMIN_PASSWORD - keeping it (wizard applies to fresh installs; use 'make reset-setup' to hand an installed system to the wizard)."
 fi
 
+# Up to 1.4.0 .env.example set BUILD_TAG=latest, so an upgraded install went on
+# pulling and tagging "latest" instead of the version of its checkout. Turned off
+# once: the note left behind keeps a BUILD_TAG=latest that is set again later.
+old_tag_note='# BUILD_TAG=latest  (the default up to 1.4.0, now off; set BUILD_TAG to run another tag)'
+if grep -qx 'BUILD_TAG=latest' "${ENV_FILE}" && ! grep -qxF "${old_tag_note}" "${ENV_FILE}"; then
+  sed "s|^BUILD_TAG=latest\$|${old_tag_note}|" "${ENV_FILE}" > "${ENV_FILE}.tmp" \
+    && mv "${ENV_FILE}.tmp" "${ENV_FILE}" && chmod 600 "${ENV_FILE}"
+  ok "BUILD_TAG=latest from an older .env turned off: images now carry this checkout's version"
+fi
+
 # Secrets that are substituted into rendered config files and therefore must
 # live in .env (re-renders stay deterministic). Also upgrades pre-existing
 # .env files that predate these keys.
