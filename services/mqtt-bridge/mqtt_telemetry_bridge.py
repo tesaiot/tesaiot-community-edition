@@ -538,7 +538,7 @@ class MQTTTelemetryBridge:
             # backoff configured via reconnect_delay_set() below.
             logger.warning(f"🔌 Disconnected from MQTT broker (rc: {rc})")
             if self.running and rc != 0:
-                logger.info("🔄 paho network loop will reconnect automatically (1-30s backoff)")
+                logger.info("🔄 paho network loop will reconnect automatically (1-2s backoff)")
 
         def on_message(client, userdata, msg):
             self.handle_telemetry_message(msg)
@@ -553,7 +553,8 @@ class MQTTTelemetryBridge:
 
         # Automatic reconnect with exponential backoff, handled by paho's
         # network loop instead of sleeping inside the on_disconnect callback.
-        self.client.reconnect_delay_set(min_delay=1, max_delay=30)
+        # Nothing is received while the bridge is away, so the wait stays short.
+        self.client.reconnect_delay_set(min_delay=1, max_delay=2)
 
         try:
             logger.info(f"🔌 Connecting to MQTT broker at {self.mqtt_host}:{self.mqtt_port}...")

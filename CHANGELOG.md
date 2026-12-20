@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Adding a device with an ID that is already in use answers `409`, not `500`.
 - Readings that arrive together right after the API starts, on a new
   installation or after a restart, are all stored in TimescaleDB.
+- The MQTT bridge reconnects within about 2 seconds of the broker coming back
+  (before, up to 30 seconds), so fewer readings are missed after a restart.
 
 ## [1.4.2] - 2026-12-20
 

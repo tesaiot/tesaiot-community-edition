@@ -94,3 +94,24 @@ def test_rate_limited_login_waits_for_retry_after(bridge):
     bridge.wait_for('API login', bridge.authenticate_api)
 
     assert logins == [1000.0, 1890.0]
+
+
+def test_a_lost_broker_is_tried_again_within_two_seconds(bridge, monkeypatch):
+    delays = []
+
+    class Client:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def reconnect_delay_set(self, min_delay, max_delay):
+            delays.append((min_delay, max_delay))
+
+        def __getattr__(self, name):
+            return lambda *args, **kwargs: None
+
+    monkeypatch.setattr(bridge.connect_mqtt.__globals__['mqtt'], 'Client', Client, raising=False)
+    monkeypatch.setattr(bridge, 'get_certificate_common_name', lambda: 'mqtt-bridge')
+    bridge.use_tls = False
+
+    assert bridge.connect_mqtt()
+    assert delays == [(1, 2)]
