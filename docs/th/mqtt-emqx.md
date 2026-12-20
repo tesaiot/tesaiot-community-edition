@@ -9,6 +9,7 @@ EMQX เป็นโบรกเกอร์ MQTT สำหรับรับ te
 1883    MQTT plain (สำหรับ local/dev เท่านั้น)
 8883    MQTT mTLS
 8884    MQTT serverTLS
+8885    MQTT serverTLS ของ mqtt-bridge (ภายใน Docker เท่านั้น ไม่เปิดออกนอกเครื่อง)
 8083    MQTT over WebSocket (WS)
 8084    MQTT over WebSocket Secure (WSS)
 18083   Web dashboard
@@ -63,12 +64,24 @@ make init-emqx
 ## Telemetry bridge
 
 service `mqtt-bridge` subscribe topic telemetry จาก EMQX แล้ว forward เข้า API เพื่อเก็บลง
-TimescaleDB/MongoDB เชื่อมต่อ EMQX ภายในผ่านพอร์ต 8884 (serverTLS, ตรวจสอบใบรับรอง broker กับ CA bundle ที่ vault-agent render) ด้วยผู้ใช้
+TimescaleDB/MongoDB เชื่อมต่อ EMQX ภายในผ่านพอร์ต 8885 (serverTLS, ตรวจสอบใบรับรอง broker กับ CA bundle ที่ vault-agent render) ด้วยผู้ใช้
 `mqtt-bridge` และ login เข้า API ด้วยบัญชี `BRIDGE_API_USER`
 
 ```
-EMQX (8884 serverTLS ภายใน) -> mqtt-bridge -> API (5566 ภายใน) -> TimescaleDB / MongoDB
+EMQX (8885 serverTLS ภายใน) -> mqtt-bridge -> API (5566 ภายใน) -> TimescaleDB / MongoDB
 ```
+
+**ค่าถูกเก็บไว้จนกว่าจะเขียนลงฐานข้อมูลแล้ว** bridge ส่งเป็นชุด และตอบรับข้อความหลังจาก API
+เขียนสำเร็จเท่านั้น ระหว่างที่ API ใช้ไม่ได้หรือ bridge เริ่มใหม่ ข้อความจะรออยู่ที่ broker ได้ถึง 20,000
+ข้อความ (`zones.bridge` ใน `emqx.conf` · ที่ 100 ข้อความ/วินาที คือนานกว่า 3 นาที)
+ข้อจำกัด เพราะคิวอยู่ในหน่วยความจำของ broker:
+
+- ถ้า **EMQX** หยุด ข้อความที่ค้างในคิวจะหาย
+- เกิน 20,000 ข้อความจะถูกทิ้ง ดูจำนวนได้จาก `emqx ctl broker metrics` บรรทัด `delivery.dropped.queue_full`
+- session ถูกเก็บไว้ 2 ชั่วโมงหลัง bridge หลุด
+- ค่าที่ไม่มี `timestamp` มาเอง จะได้เวลาตอนที่ API รับ ซึ่งหลังรอคิวจะช้ากว่าเวลาที่ส่งจริง
+
+อุปกรณ์ต้อง publish แบบ QoS 1 จึงจะมีการตอบรับข้อความ
 
 ## การ publish telemetry
 

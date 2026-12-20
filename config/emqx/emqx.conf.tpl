@@ -221,6 +221,23 @@ zones {
 listeners.ssl.bridge {
   bind = "0.0.0.0:8885"
   zone = bridge
+  ## Only the bridge account may connect here: this list replaces the broker's
+  ## authentication chain for this listener. It is filled from the CSV file
+  ## (MQTT_BRIDGE_PASSWORD) when the broker starts.
+  authentication = [
+    {
+      mechanism = password_based
+      backend = built_in_database
+      enable = true
+      user_id_type = username
+      password_hash_algorithm {
+        name = plain
+        salt_position = disable
+      }
+      bootstrap_file = "/opt/emqx/etc/auth-built-in-db-bootstrap.csv"
+      bootstrap_type = plain
+    }
+  ]
   max_connections = 1024000
   ssl_options {
     keyfile = "/opt/emqx/etc/certs/key.pem"

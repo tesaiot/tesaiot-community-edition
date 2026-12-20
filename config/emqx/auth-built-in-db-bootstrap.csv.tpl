@@ -1,1 +1,1 @@
-mqtt-bridge,CHANGEME_BRIDGE_MQTT_PASSWORD,,true
+mqtt-bridge,CHANGEME_BRIDGE_MQTT_PASSWORD,,false

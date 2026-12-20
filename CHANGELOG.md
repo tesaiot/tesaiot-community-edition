@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Readings are no longer dropped when they arrive faster than the MQTT bridge
+  forwards them one at a time, or while the API is unavailable or the bridge
+  restarts. The bridge sends them in batches, acknowledges a message only after
+  it is stored, and its broker queue holds 20,000 messages. Limits are in
+  [docs/en/mqtt-emqx.md](docs/en/mqtt-emqx.md#4-the-internal-mqtt-bridge).
+
 ## [1.4.3] - 2026-12-20
 
 Fixes that keep readings from being lost, and a clearer answer for a duplicate

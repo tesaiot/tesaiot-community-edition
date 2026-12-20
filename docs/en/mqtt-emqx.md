@@ -17,6 +17,7 @@ webhooks. Configuration lives in `config/emqx/emqx.conf`.
 |----------|------|-----|-------------|-----|
 | `tcp.default` | `1883` | none | — | local / dev only |
 | `ssl.servertls` | `8884` | serverTLS | not required (`verify_none`) | password auth over TLS |
+| `ssl.bridge` | `8885` | serverTLS | not required | the mqtt-bridge only, inside the Docker network (not published) |
 | `ssl.mtls` | `8883` | mTLS | **required** (`verify_peer`, `fail_if_no_peer_cert`) | certificate identity |
 | `ws.default` | `8083` | none | — | WebSocket (dev) |
 | `wss.default` | `8084` | serverTLS | not required | WebSocket over TLS |
@@ -71,10 +72,25 @@ publish to `devices/<its-id>/#`).
 
 ## 4. The internal mqtt-bridge
 
-`tesa-mqtt-bridge` connects to EMQX over serverTLS `8884` (validating the broker cert against the vault-agent-rendered CA bundle) as user `mqtt-bridge`
+`tesa-mqtt-bridge` connects to EMQX over serverTLS `8885` (validating the broker cert against the vault-agent-rendered CA bundle) as user `mqtt-bridge`
 (password `MQTT_BRIDGE_PASSWORD`), subscribes to telemetry topics, and forwards
 messages to the API, which writes them to TimescaleDB/MongoDB. The bridge runs
 read-only with all capabilities dropped.
+
+**Readings are kept until they are stored.** The bridge sends them in batches and
+acknowledges a message only after the API has written it. While the API is
+unavailable, or the bridge restarts, they wait in the broker, up to 20,000
+messages (`zones.bridge` in `emqx.conf`; at 100 a second that is over three
+minutes). What the bridge's session holds is kept in memory:
+
+- if **EMQX** stops, the messages waiting in it are lost;
+- messages over the 20,000 are dropped, counted by
+  `emqx ctl broker metrics` as `delivery.dropped.queue_full`;
+- a session is kept for 2 hours after the bridge disconnects;
+- a reading without its own `timestamp` is stamped when the API receives it,
+  which after a wait is later than when it was sent.
+
+Devices have to publish with QoS 1 for a message to be acknowledged at all.
 
 `init-emqx.sh` provisions / updates the `mqtt-bridge` user in the built-in auth
 DB from `.env`; it is also seeded by the bootstrap CSV on first boot.
