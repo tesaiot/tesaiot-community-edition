@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Adding a device with an ID that is already in use answers `409`, not `500`.
+
 ## [1.4.2] - 2026-12-20
 
 Fixes. There are no data migrations. Read "From 1.4.1" in

@@ -238,6 +238,7 @@ def create_new_device():
     Returns:
         201: Device created successfully
         400: Invalid request data
+        409: The device ID is in use
         500: Server error
     """
     try:
@@ -267,6 +268,13 @@ def create_new_device():
                     'code': 'INVALID_DEVICE_ID'
                 }), 400
             data['device_id'] = sanitize_string(device_id, 64)
+            # Device IDs are unique across the installation (a unique index)
+            if get_db().devices.find_one({'device_id': data['device_id']}, {'_id': 1}):
+                return jsonify({
+                    'error': 'A device with this ID already exists',
+                    'field': 'device_id',
+                    'code': 'DEVICE_ID_EXISTS'
+                }), 409
         
         # Sanitize device type if provided
         if 'type' in data:
