@@ -2520,7 +2520,7 @@ Need help? https://tesaiot.github.io/developer-hub
                     zip_file.writestr(f"{device_id}-ca-chain.pem", ca_content)
 
                 # Private key, policy-aware
-                if stored_key and retain_key_at_rest_pol:
+                if stored_key and allow_svr_keygen_pol and retain_key_at_rest_pol:
                     from .public_key import device_sealer, private_key_delivery, usable_public_key
                     try:
                         key_body, key_file, sealed = private_key_delivery(
@@ -2596,7 +2596,7 @@ Need help? https://tesaiot.github.io/developer-hub
                     zip_file.writestr(f"{device_id}-ca-chain.pem", ca_content)
 
                 # Private key policy
-                if stored_key and retain_key_at_rest_pol:
+                if stored_key and allow_svr_keygen_pol and retain_key_at_rest_pol:
                     from .public_key import device_sealer, private_key_delivery, usable_public_key
                     try:
                         key_body, key_file, sealed = private_key_delivery(
