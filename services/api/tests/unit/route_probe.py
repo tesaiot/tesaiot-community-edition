@@ -541,7 +541,8 @@ def main(only=None):
                   'outsider-role-admin', 'outsider-org-user', 'outsider-key']
         if method != 'GET' or 'download' in rule or 'bundle' in rule or 'credential' in rule or 'password' in rule:
             actors.append('viewer')
-        if '<device_id>' in rule and ('/reset-' in rule or '/regenerate-' in rule):
+        if '<device_id>' in rule and ('/reset-' in rule or '/regenerate-' in rule
+                                      or (method, rule) == ('PUT', '/api/v1/devices/<device_id>/status')):
             actors.append('own-colleague')
         entry = {'method': method, 'rule': rule, 'endpoint': endpoint, 'arguments': arguments}
         for actor in actors:

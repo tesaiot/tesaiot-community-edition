@@ -1442,6 +1442,12 @@ def update_device_status(device_id, status, user):
         if user.get('role') != 'super_admin':
             query['organization_id'] = user.get('organization_id')
         
+        # An organization user changes only their own device, as with editing
+        if user.get('role') == 'org_user':
+            device = db.devices.find_one(query)
+            if not device or not RBAC.holds_device(user, device):
+                return False, 'Device not found or access denied'
+        
         result = db.devices.update_one(
             query,
             {'$set': {
