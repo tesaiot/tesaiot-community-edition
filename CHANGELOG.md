@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-12-20
+
+Fixes. There are no data migrations. Read "From 1.4.1" in
+[docs/en/upgrade.md](docs/en/upgrade.md) before you start.
+
+### Added
+
+- The **API Keys** page lists keys stored by earlier releases, marked **Older
+  key**, to administrators, who can revoke them.
+
+### Removed
+
+- `GET`, `POST` and `DELETE /api/v1/api-keys`. They never worked. Use
+  organization API keys.
+
+### Fixed
+
+- **Last Seen** and the other times set when a device connects or sends are
+  stored as UTC, so they no longer run ahead by the server's time-zone offset.
+- After upgrading from 1.4.0 the images carry the version you checked out:
+  `make secrets` turns off the `BUILD_TAG=latest` left in `.env`.
+
 ## [1.4.1] - 2026-12-20
 
 Stricter permission checks across the API, and fixes. **Please update.** There
@@ -37,8 +59,7 @@ are no data migrations. Read "From 1.4.0" in
 - A device's registered public key must be a type the device can use; the error
   lists the accepted types.
 - A downloaded file that holds a private key says so on the page.
-- Readings sent during the few seconds while `make up` recreates the API can be
-  lost.
+- Readings sent while `make up` recreates the API can be lost.
 
 ### Removed
 
