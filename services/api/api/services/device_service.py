@@ -1534,7 +1534,8 @@ def get_device_telemetry(device_id, user, limit=100):
             result = fix_telemetry_data(telemetry)
             
             # Cache the result if we got data
-            if result and isinstance(result, list):
+            # Only the sizes the screens ask for are kept: every other limit would be one more copy in Redis.
+            if result and isinstance(result, list) and limit <= 100:
                 try:
                     telemetry_cache_service.set_telemetry_cache(device_id, result, limit)
                 except Exception as e:

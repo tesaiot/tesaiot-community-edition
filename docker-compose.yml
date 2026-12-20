@@ -221,7 +221,7 @@ services:
       - --maxmemory
       - 512mb
       - --maxmemory-policy
-      - allkeys-lru
+      - volatile-ttl
       - --save
       - "900"
       - "1"

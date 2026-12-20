@@ -464,6 +464,7 @@ def logout():
     
     Returns:
         200: Logout successful
+        503: The sign-out could not be recorded; the token still works
     """
     # Get token from header
     auth_header = request.headers.get('Authorization')
@@ -471,8 +472,9 @@ def logout():
         try:
             token = auth_header.split(' ')[1]
             
-            # Blacklist the token
-            blacklist_token(token)
+            # Blacklist the token. Say so when it could not be done: the token would still work.
+            if not blacklist_token(token):
+                return jsonify({'error': 'Sign-out did not complete. Please try again.'}), 503
             
             # Remove session from Redis
             redis_client = get_redis()

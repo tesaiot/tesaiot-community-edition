@@ -24,6 +24,7 @@ import hashlib
 import logging
 import uuid
 import os
+import time
 import hmac
 from functools import wraps
 from datetime import datetime, timedelta
@@ -1178,35 +1179,48 @@ def require_telemetry_ingest(f):
 
     return decorated_function
 
+# Redis drops the keys closest to their end first (volatile-ttl). A record of a sign-out is kept at
+# least this long so that cached readings, which live an hour at most, always go before it.
+_SIGN_OUT_KEPT_SECONDS = 3700
+
+
 def blacklist_token(token):
     """
     Add token to blacklist (for logout).
     
     Args:
         token: JWT token to blacklist
+
+    Returns:
+        bool: True when the token can no longer be used: recorded, or already expired.
     """
     try:
         redis_client = get_redis()
-        if redis_client:
-            jwt_secret = _get_jwt_secret()
-
-            # Decode to get expiration time
-            payload = jwt.decode(
-                token,
-                jwt_secret,
-                algorithms=['HS256']
-            )
-            exp = payload.get('exp', 0)
-            ttl = exp - datetime.utcnow().timestamp()
-            
-            if ttl > 0:
-                redis_client.setex(
-                    f"blacklist_{token}",
-                    int(ttl),
-                    "1"
-                )
-                logger.info(f"Token blacklisted for {ttl} seconds")
-        else:
+        if not redis_client:
             logger.warning("Redis not available for token blacklisting")
+            return False
+
+        jwt_secret = _get_jwt_secret()
+
+        # Decode to get expiration time
+        payload = jwt.decode(
+            token,
+            jwt_secret,
+            algorithms=['HS256']
+        )
+        # exp counts from the epoch in UTC; time.time() does too, whatever TZ the container has
+        ttl = payload.get('exp', 0) - time.time()
+
+        if ttl > 0:
+            redis_client.setex(
+                f"blacklist_{token}",
+                max(int(ttl), _SIGN_OUT_KEPT_SECONDS),
+                "1"
+            )
+            logger.info(f"Token blacklisted for {ttl} seconds")
+        return True
+    except jwt.ExpiredSignatureError:
+        return True
     except Exception as e:
         logger.error(f"Error blacklisting token: {e}")
+        return False

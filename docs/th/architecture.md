@@ -35,7 +35,7 @@ Community Edition เป็น stack แบบ single-organization ที่จ�
 | `vault-agent` | hashicorp/vault:1.18.3 | render + ต่ออายุใบรับรอง EMQX และ API token จาก Vault PKI อัตโนมัติ |
 | `mongodb` | mongo:8.0.40 | ทะเบียนผู้ใช้/อุปกรณ์/ใบรับรอง — single-node replica set (`rs0`) |
 | `timescaledb` | timescale/timescaledb:2.17.2-pg14 | telemetry time-series (hypertable) |
-| `redis` | redis:7.4.12-alpine | cache + rate-limit storage (maxmemory 512mb, allkeys-lru) |
+| `redis` | redis:7.4.12-alpine | cache + rate-limit storage (maxmemory 512mb, volatile-ttl) |
 | `api` | tesa-api | Flask monolith + FastAPI mount สำหรับ device-management (พอร์ต 5566) |
 | `admin-ui` | tesa-admin-ui | React SPA เสิร์ฟด้วย nginx (พอร์ต 80 ภายใน) |
 | `emqx` | emqx/emqx:5.10.6 | MQTT broker — serverTLS + mTLS, auth/ACL ผ่าน API webhook |
