@@ -82,6 +82,19 @@ make set-domain DOMAIN=<the same address>
 make init-pki
 ```
 
+### From 1.4.3
+
+- **Restart EMQX after `make up`**, before the init steps: the MQTT bridge now has
+  its own listener, and `make up` alone does not make EMQX read it. Devices
+  disconnect for a moment and connect again.
+
+  ```bash
+  docker compose restart emqx
+  ```
+
+- Readings the bridge has not stored yet now wait in EMQX; the limits are in
+  [mqtt-emqx.md](mqtt-emqx.md#4-the-internal-mqtt-bridge).
+
 ### From 1.4.1
 
 - **Image tag.** An `.env` made up to 1.4.0 holds `BUILD_TAG=latest`.

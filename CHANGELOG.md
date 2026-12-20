@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.4] - 2026-12-20
+
+Fixes lost readings. There are no data migrations. Read "From 1.4.3" in
+[docs/en/upgrade.md](docs/en/upgrade.md) before you start: EMQX has to be
+restarted.
+
 ### Fixed
 
 - Readings are no longer dropped when they arrive faster than the MQTT bridge

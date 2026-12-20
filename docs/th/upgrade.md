@@ -70,6 +70,17 @@ make set-domain DOMAIN=<ที่อยู่เดิม>
 make init-pki
 ```
 
+### จาก 1.4.3
+
+- **restart EMQX หลัง `make up`** ก่อนขั้น init: ตอนนี้ MQTT bridge มี listener ของตัวเอง
+  และ `make up` อย่างเดียวไม่ทำให้ EMQX อ่านค่าใหม่ อุปกรณ์จะหลุดชั่วครู่แล้วต่อใหม่
+
+  ```bash
+  docker compose restart emqx
+  ```
+
+- ค่าที่ bridge ยังไม่ได้เก็บจะรออยู่ใน EMQX ข้อจำกัดดูใน [mqtt-emqx.md](mqtt-emqx.md)
+
 ### จาก 1.4.1
 
 - **tag ของอิมเมจ** `.env` ที่สร้างถึงรุ่น 1.4.0 มี `BUILD_TAG=latest` คำสั่ง `make secrets` จะปิด
