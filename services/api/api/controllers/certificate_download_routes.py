@@ -224,7 +224,7 @@ def download_certificate_component(device_id, download_type):
                             f"Device: {device_id}\n"
                             f"Generated: {datetime.now().isoformat()}\n\n"
                             "Includes: device certificate, optional CA chain, endpoints.json.\n"
-                            "Private key is not included for CSR-based devices.\n"
+                            "The private key is not included.\n"
                         ))
                     buf.seek(0)
                     resp = Response(buf.getvalue(), mimetype='application/zip')
