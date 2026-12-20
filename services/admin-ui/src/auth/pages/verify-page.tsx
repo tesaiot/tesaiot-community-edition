@@ -106,7 +106,7 @@ const VerifyPage: React.FC = () => {
         }
         setStep('password');
       } else {
-        setError(data.message || 'Verification failed');
+        setError(data.error || data.message || 'Verification failed');
       }
     } catch (err: any) {
       setError(err.message || 'Failed to verify OTP');
@@ -171,7 +171,13 @@ const VerifyPage: React.FC = () => {
           }, 2000);
         }
       } else {
-        setError(data.message || 'Failed to set password');
+        if (data.code === 'SESSION_EXPIRED') {
+          // back to the code step, where a new code can be asked for
+          setStep('otp');
+          setOtp(['', '', '', '', '', '']);
+          setSuccess('');
+        }
+        setError(data.error || data.message || 'Failed to set password');
       }
     } catch (err: any) {
       setError(err.message || 'Failed to set password');
@@ -180,7 +186,34 @@ const VerifyPage: React.FC = () => {
     }
   };
 
-  // Resend OTP functionality removed - users should contact admin if needed
+  const handleSendCode = async () => {
+    setLoading(true);
+    setError('');
+    setSuccess('');
+
+    try {
+      const response = await fetch('/api/v1/auth/otp/send-otp', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ email, purpose: isPasswordReset ? 'password_reset' : 'verification' })
+      });
+
+      const data = await response.json();
+
+      if (response.ok && data.success) {
+        setOtp(['', '', '', '', '', '']);
+        setSuccess(data.message);
+      } else {
+        setError(data.error || data.message || 'Failed to send a code');
+      }
+    } catch (err: any) {
+      setError(err.message || 'Failed to send a code');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   return (
     <div className="min-h-screen w-full flex items-center justify-center bg-gradient-to-br from-gray-50 to-gray-100 dark:from-gray-900 dark:to-gray-800 p-4">
@@ -267,11 +300,13 @@ const VerifyPage: React.FC = () => {
                 {loading ? 'Verifying...' : 'Verify Email'}
               </Button>
 
-              {/* Resend OTP button removed - users should contact admin if needed */}
               <div className="text-center mt-4">
                 <p className="text-sm text-muted-foreground">
-                  Didn't receive the code? Please contact your administrator.
+                  No code, or did it expire?
                 </p>
+                <Button type="button" variant="ghost" onClick={handleSendCode} disabled={loading || !email}>
+                  Send a new code
+                </Button>
               </div>
             </>
           ) : (

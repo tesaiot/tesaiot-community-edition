@@ -62,6 +62,15 @@ are no data migrations. Read "From 1.4.0" in
 - "Forgot password" works from start to finish: the e-mailed code is sent and
   the new password is saved.
 - The HTTPS bundle's README lists the files that are in it.
+- Devices whose ids start alike can each use their own HTTPS API key.
+- The button in the password-reset e-mail opens the code page, which can send a
+  new code.
+- Asking for a code gets the same answer for every e-mail address, and a code
+  works only for what it was sent for. The password step it opens lasts 30
+  minutes and is used once.
+- `/api/v1/auth/forgot-password` and `reset-password` use the same code and
+  pages as the sign-in screen.
+- The public-key download button appears once a key is registered.
 
 ## [1.4.0] - 2026-12-19
 

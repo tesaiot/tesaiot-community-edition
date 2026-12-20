@@ -338,7 +338,8 @@ class OTPService(BaseService):
             )
     
     def _check_all_rate_limits(self, redis_client, user_identifier: str, 
-                              ip_address: Optional[str] = None, is_admin: bool = False) -> Dict[str, RateLimitInfo]:
+                              ip_address: Optional[str] = None, is_admin: bool = False,
+                              count_global: bool = True) -> Dict[str, RateLimitInfo]:
         """
         Check all applicable rate limits.
         
@@ -366,11 +367,20 @@ class OTPService(BaseService):
                 self.rate_limit_per_ip_minute, 60, is_admin
             )
         
-        # Global rate limit (per hour)
-        rate_limits['global'] = self._check_rate_limit(
-            redis_client, 'global', 'all',
-            self.rate_limit_global_hour, 3600, is_admin
-        )
+        # Global rate limit (per hour): the budget for mail, so a request that
+        # sends none does not use it up
+        if count_global:
+            rate_limits['global'] = self._check_rate_limit(
+                redis_client, 'global', 'all',
+                self.rate_limit_global_hour, 3600, is_admin
+            )
+        elif not is_admin:
+            used = redis_client.zcount(self._get_rate_limit_key('global', 'all'), int(time.time()) - 3600, '+inf')
+            rate_limits['global'] = RateLimitInfo(
+                limit_type='global', limit=self.rate_limit_global_hour, current=used,
+                reset_time=datetime.utcnow() + timedelta(seconds=3600),
+                exceeded=used >= self.rate_limit_global_hour
+            )
         
         return rate_limits
     
@@ -414,7 +424,8 @@ class OTPService(BaseService):
     
     @BaseService.timing_decorator
     def generate_otp(self, identifier: str, ip_address: Optional[str] = None, 
-                    is_admin: bool = False, context: Optional[Dict[str, Any]] = None) -> OTPResult:
+                    is_admin: bool = False, context: Optional[Dict[str, Any]] = None,
+                    count_global: bool = True) -> OTPResult:
         """
         Generate and store a new OTP.
         
@@ -447,7 +458,7 @@ class OTPService(BaseService):
                 )
             
             # Check rate limits
-            rate_limits = self._check_all_rate_limits(redis_client, identifier, ip_address, is_admin)
+            rate_limits = self._check_all_rate_limits(redis_client, identifier, ip_address, is_admin, count_global)
             
             # Check if any rate limit is exceeded
             exceeded_limits = [info for info in rate_limits.values() if info.exceeded]
@@ -568,14 +579,22 @@ class OTPService(BaseService):
                     message="Maximum verification attempts exceeded"
                 )
             
-            # Increment attempt counter
-            attempts = otp_data.get('attempts', 0) + 1
+            # Count the attempt first, in one step, so that requests arriving
+            # together cannot share one
+            attempts_key = self._get_attempts_key(identifier)
+            attempts = redis_client.incr(attempts_key)
+            if attempts == 1:
+                redis_client.expire(attempts_key, self.otp_expire_minutes * 60)
             attempts_remaining = max(0, self.max_attempts - attempts)
             
-            # Check if code matches
-            if otp_code == otp_data['code']:
-                # Success - delete OTP immediately after verification
-                redis_client.delete(otp_key)
+            # A code opens only what it was sent for
+            wanted = (context or {}).get('purpose')
+            sent_for = (otp_data.get('context') or {}).get('purpose') or 'verification'
+            
+            if attempts <= self.max_attempts and otp_code == otp_data['code'] and wanted in (None, sent_for):
+                # Success - delete OTP immediately; only one request can
+                if not redis_client.delete(otp_key):
+                    return OTPResult(success=False, message="OTP has already been used")
                 
                 logger.info(f"OTP verified successfully for {self._hash_identifier(identifier)[:8]}...")
                 
@@ -584,43 +603,33 @@ class OTPService(BaseService):
                     message="OTP verified successfully",
                     attempts_remaining=attempts_remaining
                 )
-            else:
-                # Wrong code - update attempt count
+            
+            if attempts >= self.max_attempts:
+                # Mark as exhausted
                 otp_data['attempts'] = attempts
+                otp_data['status'] = OTPStatus.EXHAUSTED.value
+                otp_data['exhausted_at'] = datetime.utcnow().isoformat()
                 
-                if attempts >= self.max_attempts:
-                    # Mark as exhausted
-                    otp_data['status'] = OTPStatus.EXHAUSTED.value
-                    otp_data['exhausted_at'] = datetime.utcnow().isoformat()
-                    
-                    logger.warning(f"OTP exhausted after {attempts} attempts for {self._hash_identifier(identifier)[:8]}...")
+                logger.warning(f"OTP exhausted after {attempts} attempts for {self._hash_identifier(identifier)[:8]}...")
 
-                    # Keep for audit until the OTP TTL elapses
-                    redis_client.setex(
-                        otp_key, self._remaining_ttl(redis_client, otp_key),
-                        json.dumps(otp_data)
-                    )
-                    
-                    return OTPResult(
-                        success=False,
-                        message="Maximum verification attempts exceeded",
-                        attempts_remaining=0
-                    )
-                else:
-                    # Update with new attempt count, preserving the TTL
-                    redis_client.setex(
-                        otp_key, self._remaining_ttl(redis_client, otp_key),
-                        json.dumps(otp_data)
-                    )
-                    
-                    logger.warning(f"Invalid OTP code for {self._hash_identifier(identifier)[:8]}..., "
-                                 f"attempt {attempts}/{self.max_attempts}")
-                    
-                    return OTPResult(
-                        success=False,
-                        message=f"Invalid OTP code. {attempts_remaining} attempts remaining.",
-                        attempts_remaining=attempts_remaining
-                    )
+                # Keep for audit until the OTP TTL elapses (never bring back a used code)
+                redis_client.set(otp_key, json.dumps(otp_data),
+                                 ex=self._remaining_ttl(redis_client, otp_key), xx=True)
+                
+                return OTPResult(
+                    success=False,
+                    message="Maximum verification attempts exceeded",
+                    attempts_remaining=0
+                )
+            
+            logger.warning(f"Invalid OTP code for {self._hash_identifier(identifier)[:8]}..., "
+                         f"attempt {attempts}/{self.max_attempts}")
+            
+            return OTPResult(
+                success=False,
+                message=f"Invalid OTP code. {attempts_remaining} attempts remaining.",
+                attempts_remaining=attempts_remaining
+            )
                     
         except Exception as e:
             logger.error(f"OTP verification failed for {identifier}: {e}", exc_info=True)
@@ -689,7 +698,7 @@ class OTPService(BaseService):
                 return {
                     'status': otp_data.get('status', 'unknown'),
                     'created_at': otp_data.get('created_at'),
-                    'attempts': otp_data.get('attempts', 0),
+                    'attempts': int(redis_client.get(self._get_attempts_key(identifier)) or 0),
                     'max_attempts': self.max_attempts,
                     'expires': True,  # OTPs expire after OTP_EXPIRE_MINUTES
                     'expire_minutes': self.otp_expire_minutes

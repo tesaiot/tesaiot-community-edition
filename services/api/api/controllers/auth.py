@@ -720,22 +720,9 @@ def forgot_password():
                 'code': 'INVALID_EMAIL'
             }), 400
         
-        # Generate reset token
-        import secrets
-        reset_token = secrets.token_urlsafe(32)
-        
-        # Store token in Redis with expiry
-        redis_client = get_redis()
-        if redis_client:
-            redis_client.setex(
-                f"password_reset:{reset_token}",
-                3600,  # 1 hour expiry
-                email
-            )
-        
-        # Send reset email
-        from ..services.user_service import send_password_reset_email
-        send_password_reset_email(email, reset_token)
+        # The same code and pages as "Forgot password" on the sign-in screen
+        from .otp_auth import send_reset_code
+        answer = send_reset_code(email)
         
         # Log password reset request
         try:
@@ -752,9 +739,7 @@ def forgot_password():
         except Exception as e:
             logger.warning(f"Failed to log password reset request activity: {e}")
         
-        return jsonify({
-            'message': 'If the email exists, a password reset link has been sent'
-        }), 200
+        return answer
         
     except Exception as e:
         logger.error(f"Error in forgot password: {e}")
@@ -809,59 +794,12 @@ def reset_password():
                 'code': 'INVALID_PASSWORD'
             }), 400
         
-        # Verify token from Redis
-        redis_client = get_redis()
-        
-        if not redis_client:
-            return jsonify({'error': 'Password reset not available'}), 503
-        
-        email = redis_client.get(f"password_reset:{token}")
-        if not email:
-            return jsonify({'error': 'Invalid or expired token'}), 400
-        
-        email = email.decode('utf-8')
-        
-        # Find user
-        db = get_db()
-        user = db.users.find_one({'email': email})
-        if user is None:
-            return jsonify({'error': 'User not found'}), 404
-        
-        # Update password in Vault and/or MongoDB
-        vault_user = user.get('vault_user')
-        vault_update_success = False
-        
-        if vault_user:
-            from ..services.user_service import create_user_in_vault
-            vault_update_success = create_user_in_vault(vault_user, new_password)
-            if not vault_update_success:
-                logger.warning(f"Failed to update password in Vault for {email}")
-        
-        # Also update bcrypt hash in MongoDB for fallback authentication
-        try:
-            # Generate bcrypt hash
-            password_hash = create_bcrypt_hash(new_password)
-            
-            # Update password hash in MongoDB
-            db.users.update_one(
-                {'_id': user['_id']},
-                {
-                    '$set': {
-                        'password_hash': password_hash,
-                        'password_updated': datetime.now(),
-                        'updated_by': 'password_reset'
-                    }
-                }
-            )
-            logger.info(f"Password hash updated in MongoDB for {email}")
-        except Exception as e:
-            logger.error(f"Failed to update password hash in MongoDB for {email}: {e}")
-            # If both Vault and MongoDB updates failed, return error
-            if not vault_update_success:
-                return jsonify({'error': 'Failed to update password'}), 500
-        
-        # Delete token
-        redis_client.delete(f"password_reset:{token}")
+        # The token is the one the code step gives; one place sets the password
+        from .otp_auth import finish_reset
+        body, status, user = finish_reset(token, new_password)
+        if status != 200:
+            return jsonify(body), status
+        email = user.get('email')
         
         # Log successful password reset
         try:
@@ -873,8 +811,7 @@ def reset_password():
                 user_id=str(user['_id']),
                 organization_id=user.get('organization_id', ''),
                 metadata={
-                    'email': email,
-                    'vault_user': vault_user
+                    'email': email
                 }
             )
         except Exception as e:

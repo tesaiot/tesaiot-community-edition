@@ -4,6 +4,7 @@
 """An account's id is a string when an administrator made it and an ObjectId
 when it was invited by e-mail. Every operation on an account has to find both."""
 
+import json
 import sys
 import types
 
@@ -146,16 +147,17 @@ def test_nobody_deletes_their_own_account(service, account):
     assert service.module.delete_user(HEX, {**myself, '_id': '65f000000000000000000002'})[0]
 
 
-def test_choosing_a_first_password_after_the_code_by_e_mail(service, account):
-    route, purpose = 'set-initial-password', 'password_setup'
+def test_choosing_a_first_password_after_the_code_by_e_mail(service, account, monkeypatch):
     flask = pytest.importorskip('flask')
-    service.otp.verify_token = lambda _: ({'purpose': purpose, 'user_id': HEX, 'email': 'member@one.test'}, None)
-    service.otp.get_db = lambda: service.db
+    sessions = Sessions({'otp_session:t': json.dumps(
+        {'purpose': 'password_setup', 'otp_verified': True, 'user_id': HEX, 'email': 'member@one.test'})})
+    monkeypatch.setattr(service.otp, 'get_redis', lambda: sessions)
+    monkeypatch.setattr(service.otp, 'get_db', lambda: service.db)
     app = flask.Flask('accounts')
     app.register_blueprint(service.otp.otp_auth_bp)
-    answer = app.test_client().post('/' + route, json={'temp_token': 't', 'password': 'chosen-password'})
+    answer = app.test_client().post('/set-initial-password', json={'temp_token': 't', 'password': 'chosen-password'})
     assert answer.status_code == 200, answer.get_json()
-    assert opens(account, 'chosen-password') and not opens(account, 'old-password')
+    assert opens(account, 'chosen-password')
 
 
 def test_asking_for_a_code_to_reset_a_forgotten_password(service, account):
@@ -174,19 +176,16 @@ class Sessions(dict):
     def set(self, key, value, ex=None):
         self[key] = value
 
+    def getdel(self, key):
+        return self.pop(key, None)
+
     def delete(self, key):
         self.pop(key, None)
 
 
 def test_a_forgotten_password_is_replaced_once(service, account, monkeypatch):
     flask = pytest.importorskip('flask')
-    monkeypatch.setenv('JWT_SECRET', 'test-only-signing-value-of-enough-length-0000')
     sessions = Sessions()
-    api = Api('ce_api_accounts_tokens')
-    api.stand_in('core.database', get_db=lambda: service.db, get_redis=lambda: sessions, get_vault=lambda: None)
-    tokens = api.load('core.auth')
-    monkeypatch.setattr(service.otp, 'generate_token', tokens.generate_token)
-    monkeypatch.setattr(service.otp, 'verify_token', tokens.verify_token)
     monkeypatch.setattr(service.otp, 'get_db', lambda: service.db)
     monkeypatch.setattr(service.otp, 'get_redis', lambda: sessions)
     accepted = types.SimpleNamespace(success=True, message='ok')

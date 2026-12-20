@@ -16,13 +16,15 @@ import logging
 import json
 import os
 import secrets
+import threading
+from urllib.parse import quote
 from flask import Blueprint, request, jsonify, g
 from datetime import datetime
 
 from ..services.otp_service import OTPService
 from ..services.email_service import EmailService
 from ..services.user_service import find_by_id, new_password_hash
-from ..core.auth import generate_token, verify_token
+from ..core.auth import generate_token
 from ..core.database import get_db, get_redis
 from ..core.rbac import RBAC
 
@@ -81,21 +83,30 @@ def send_otp():
     return _send_otp(data.get('email'), data.get('purpose', 'verification'))
 
 
+# One answer for every address, so that it says nothing about who has an account
+_CODE_SENT = 'If the email belongs to an account, a verification code has been sent to it.'
+_SESSION_OVER = 'This step has expired. Send a new code and try again.'
+_SESSION_SECONDS = 1800
+
+
+def _in_background(work):
+    threading.Thread(target=work, daemon=True).start()
+
+
+def send_reset_code(email):
+    return _send_otp(email, 'password_reset')
+
+
 def _send_otp(email, purpose):
     try:
         if not email:
             return jsonify({'error': 'Email is required'}), 400
+        if not getattr(email_service, 'config', {}).get('enabled', True):
+            return jsonify({'error': 'Email is not set up on this server. Ask your administrator.'}), 503
+        purpose = 'verification' if purpose == 'verification' else 'password_reset'
         
-        # Check if user exists
         db = get_db()
         user = db.users.find_one({'email': email})
-        
-        if purpose == 'verification' and not user:
-            return jsonify({'error': 'User not found. Please contact your administrator.'}), 404
-        
-        if purpose == 'password_reset' and not user:
-            # Don't reveal if user exists for security
-            return jsonify({'message': 'If the email exists, you will receive a password reset code.'}), 200
         
         # Get client IP for rate limiting
         client_ip = request.remote_addr
@@ -105,53 +116,61 @@ def _send_otp(email, purpose):
         if hasattr(g, 'current_user') and g.current_user:
             is_admin = RBAC.is_admin(g.current_user)
         
-        # Generate OTP
+        # A code is made for every address, so limits and later steps behave alike
         result = otp_service.generate_otp(
             identifier=email,
             ip_address=client_ip,
-            is_admin=is_admin
+            is_admin=is_admin,
+            context={'purpose': purpose},
+            count_global=bool(user)
         )
         
         if not result.success:
             return _otp_rate_limit_response(result)  # 429 with Retry-After
         
-        # Prepare email data
-        user_name = user.get('name', email.split('@')[0]) if user else 'User'
+        if user:
+            # after the answer is on its way: the mail server takes its time
+            _in_background(lambda: _mail_code(email, user, purpose, result.otp_code, client_ip))
         
+        return jsonify({
+            'success': True,
+            'message': _CODE_SENT,
+            'expires_in': getattr(result, 'expires_in', 600)
+        }), 200
+        
+    except Exception as e:
+        logger.error(f"Error in send_otp: {str(e)}")
+        return jsonify({'error': 'Internal server error'}), 500
+
+
+def _mail_code(email, user, purpose, otp_code, client_ip):
+    try:
+        link = f'https://{os.getenv("TESA_ADMIN_DOMAIN", "admin.localhost")}/auth/verify?email={quote(email)}'
         if purpose == 'verification':
             template = 'otp_verification'
             subject = 'Verify Your TESA IoT Platform Account'
         else:
             template = 'password_reset'
             subject = 'Reset Your TESA IoT Platform Password'
+            link += '&reset=true'
         
-        # Send OTP email
         email_result = email_service.send_email_sync(
             to_email=email,
             subject=subject,
             template_name=template,
             template_data={
-                'user_name': user_name,
-                'otp_code': result.otp_code,
+                'user_name': user.get('name', email.split('@')[0]),
+                'otp_code': otp_code,
                 'request_ip': client_ip,
                 'request_time': datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC'),
-                'verification_url': f'https://{os.getenv("TESA_ADMIN_DOMAIN", "admin.localhost")}/auth/verify?email={email}'
+                'verification_url': link,
+                'reset_url': link
             }
         )
-        
         if not email_result['success']:
             logger.error(f"Failed to send OTP email to {email}: {email_result.get('error')}")
-            return jsonify({'error': 'Failed to send verification email. Please try again.'}), 500
-        
-        return jsonify({
-            'success': True,
-            'message': 'Verification code sent to your email.',
-            'expires_in': getattr(result, 'expires_in', 900)
-        }), 200
-        
     except Exception as e:
-        logger.error(f"Error in send_otp: {str(e)}")
-        return jsonify({'error': 'Internal server error'}), 500
+        logger.error(f"Failed to send OTP email to {email}: {str(e)}")
 
 @otp_auth_bp.route('/verify-otp', methods=['POST'])
 def verify_otp():
@@ -177,7 +196,8 @@ def verify_otp():
         # Verify OTP
         result = otp_service.verify_otp(
             identifier=email,
-            otp_code=otp_code
+            otp_code=otp_code,
+            context={'purpose': 'verification'}
         )
         
         if not result.success:
@@ -202,9 +222,7 @@ def verify_otp():
             }
         )
         
-        # Create a secure session for password setup (no time limit, following OWASP best practices)
-        # Generate a secure session ID
-        import secrets
+        # A one-time session for the password step, held by the server for 30 minutes
         session_id = secrets.token_urlsafe(32)
         
         # Store session state in Redis with user binding
@@ -219,13 +237,10 @@ def verify_otp():
                 'ip_address': request.remote_addr,
                 'user_agent': request.headers.get('User-Agent', '')
             }
-            # Store without expiry - session remains valid until password is set
             session_key = f'otp_session:{session_id}'
-            redis_client.set(session_key, json.dumps(session_data))
-            logger.info(f"Created OTP session for {email} with unlimited validity")
+            redis_client.set(session_key, json.dumps(session_data), ex=_SESSION_SECONDS)
+            logger.info(f"Created OTP session for {email}")
         
-        # For backward compatibility, still generate a token but with much longer expiry
-        # This acts as a session identifier
         temp_token = session_id
         
         return jsonify({
@@ -254,58 +269,25 @@ def set_initial_password():
         if not temp_token or not password:
             return jsonify({'error': 'Token and password are required'}), 400
         
-        # Verify session instead of JWT token (following OWASP session management best practices)
-        logger.info(f"Attempting to verify OTP session for password setup")
-        
-        # First try to validate as session ID
-        redis_client = get_redis()
-        session_data = None
-        
-        if redis_client:
-            session_key = f'otp_session:{temp_token}'
-            session_json = redis_client.get(session_key)
-            
-            if session_json:
-                try:
-                    session_data = json.loads(session_json)
-                    logger.info(f"Found valid OTP session for email: {session_data.get('email')}")
-                except:
-                    session_data = None
-        
-        # If no session found, fall back to JWT token validation for backward compatibility
-        if not session_data:
-            logger.info("No session found, trying JWT token validation")
-            token_data, error_msg = verify_token(temp_token)
-            
-            if not token_data:
-                logger.warning(f"Both session and token verification failed: {error_msg}")
-                return jsonify({'error': 'Invalid or expired session. Please verify OTP again.'}), 401
-                
-            if token_data.get('purpose') != 'password_setup':
-                logger.warning(f"Token purpose mismatch: expected 'password_setup', got '{token_data.get('purpose')}'")
-                return jsonify({'error': 'Invalid session purpose'}), 401
-            
-            email = token_data.get('email')
-            user_id = token_data.get('user_id')
-        else:
-            # Use session data
-            if session_data.get('purpose') != 'password_setup':
-                return jsonify({'error': 'Invalid session purpose'}), 401
-            
-            if not session_data.get('otp_verified'):
-                return jsonify({'error': 'OTP not verified'}), 401
-            
-            email = session_data.get('email')
-            user_id = session_data.get('user_id')
-            
-            # Optional: Validate session binding for extra security
-            if request.remote_addr != session_data.get('ip_address'):
-                logger.warning(f"Session IP mismatch for {email}: {request.remote_addr} != {session_data.get('ip_address')}")
-                # For now, just log it, don't block (some users may have changing IPs)
-        
         # Validate password strength
         if len(password) < 8:
             return jsonify({'error': 'Password must be at least 8 characters long'}), 400
+        
+        # Take the session: one request can use it
+        redis_client = get_redis()
+        session_key = f'otp_session:{temp_token}'
+        session_json = redis_client.getdel(session_key)
+        session_data = json.loads(session_json) if session_json else {}
+        if session_data.get('purpose') != 'password_setup' or not session_data.get('otp_verified'):
+            return jsonify({'error': _SESSION_OVER, 'code': 'SESSION_EXPIRED'}), 401
+        
+        email = session_data.get('email')
+        user_id = session_data.get('user_id')
+        
+        # Optional: Validate session binding for extra security
+        if request.remote_addr != session_data.get('ip_address'):
+            logger.warning(f"Session IP mismatch for {email}: {request.remote_addr} != {session_data.get('ip_address')}")
+            # For now, just log it, don't block (some users may have changing IPs)
         
         # Get user
         db = get_db()
@@ -316,6 +298,7 @@ def set_initial_password():
         
         password_hash = new_password_hash(user, password)
         if not password_hash:
+            redis_client.set(session_key, session_json, ex=_SESSION_SECONDS)
             return jsonify({'error': 'Failed to set password'}), 500
         
         # Update user record
@@ -331,12 +314,6 @@ def set_initial_password():
             {'_id': user['_id']},
             {'$set': update_data}
         )
-        
-        # Clean up the OTP session after successful password setup
-        if redis_client and session_data:
-            session_key = f'otp_session:{temp_token}'
-            redis_client.delete(session_key)
-            logger.info(f"Cleaned up OTP session for {email} after password setup")
         
         # Generate login token
         login_token = generate_token(
@@ -397,18 +374,19 @@ def reset_password_with_otp():
         if not all([email, otp_code, new_password]):
             return jsonify({'error': 'Email, OTP, and new password are required'}), 400
         
+        # Validate password strength
+        if len(new_password) < 8:
+            return jsonify({'error': 'Password must be at least 8 characters long'}), 400
+        
         # Verify OTP
         result = otp_service.verify_otp(
             identifier=email,
-            otp_code=otp_code
+            otp_code=otp_code,
+            context={'purpose': 'password_reset'}
         )
         
         if not result.success:
             return jsonify({'error': result.message}), 400
-        
-        # Validate password strength
-        if len(new_password) < 8:
-            return jsonify({'error': 'Password must be at least 8 characters long'}), 400
         
         # Get user
         db = get_db()
@@ -469,7 +447,8 @@ def forgot_password_verify_otp():
         # Verify OTP
         result = otp_service.verify_otp(
             identifier=email,
-            otp_code=otp_code
+            otp_code=otp_code,
+            context={'purpose': 'password_reset'}
         )
         
         if not result.success:
@@ -488,7 +467,7 @@ def forgot_password_verify_otp():
         get_redis().set(
             f'otp_reset:{temp_token}',
             json.dumps({'user_id': str(user['_id']), 'email': email}),
-            ex=1800)
+            ex=_SESSION_SECONDS)
         
         return jsonify({
             'success': True,
@@ -499,6 +478,43 @@ def forgot_password_verify_otp():
     except Exception as e:
         logger.error(f"Error in forgot_password_verify_otp: {str(e)}")
         return jsonify({'error': 'Internal server error'}), 500
+
+def finish_reset(temp_token, password):
+    """Set the password a reset session allows: (body, status, user)."""
+    if len(password) < 8:
+        return {'error': 'Password must be at least 8 characters long'}, 400, None
+    
+    # Take the session: one request can use it
+    redis_client = get_redis()
+    session_key = f'otp_reset:{temp_token}'
+    session_json = redis_client.getdel(session_key)
+    if not session_json:
+        return {'error': _SESSION_OVER, 'code': 'SESSION_EXPIRED'}, 400, None
+    session = json.loads(session_json)
+    user_id, email = session['user_id'], session['email']
+    
+    db = get_db()
+    user = find_by_id(db, user_id)
+    if not user:
+        return {'error': 'User not found'}, 404, None
+    
+    password_hash = new_password_hash(user, password)
+    if not password_hash:
+        redis_client.set(session_key, session_json, ex=_SESSION_SECONDS)
+        return {'error': 'Failed to reset password'}, 500, None
+    
+    db.users.update_one(
+        {'_id': user['_id']},
+        {'$set': {
+            'password_hash': password_hash,
+            'password_reset_at': datetime.utcnow(),
+            'updated_at': datetime.utcnow()
+        }}
+    )
+    logger.info(f"Password reset successfully for user: {email}")
+    return {'success': True,
+            'message': 'Password reset successfully. Please login with your new password.'}, 200, user
+
 
 @otp_auth_bp.route('/forgot-password/reset-password', methods=['POST'])
 def forgot_password_reset_password():
@@ -513,48 +529,8 @@ def forgot_password_reset_password():
         if not temp_token or not password:
             return jsonify({'error': 'Temporary token and password are required'}), 400
         
-        redis_client = get_redis()
-        session_json = redis_client.get(f'otp_reset:{temp_token}')
-        if not session_json:
-            return jsonify({'error': 'Invalid or expired token'}), 400
-        session = json.loads(session_json)
-        user_id, email = session['user_id'], session['email']
-        
-        # Validate password strength
-        if len(password) < 8:
-            return jsonify({'error': 'Password must be at least 8 characters long'}), 400
-        
-        # Get user
-        db = get_db()
-        user = find_by_id(db, user_id)
-        
-        if not user:
-            return jsonify({'error': 'User not found'}), 404
-        
-        password_hash = new_password_hash(user, password)
-        if not password_hash:
-            return jsonify({'error': 'Failed to reset password'}), 500
-        
-        # Update user record
-        update_data = {
-            'password_reset_at': datetime.utcnow(),
-            'updated_at': datetime.utcnow()
-        }
-        update_data['password_hash'] = password_hash
-        
-        db.users.update_one(
-            {'_id': user['_id']},
-            {'$set': update_data}
-        )
-        redis_client.delete(f'otp_reset:{temp_token}')
-        
-        # Log password reset event
-        logger.info(f"Password reset successfully for user: {email}")
-        
-        return jsonify({
-            'success': True,
-            'message': 'Password reset successfully. Please login with your new password.'
-        }), 200
+        body, status, _ = finish_reset(temp_token, password)
+        return jsonify(body), status
         
     except Exception as e:
         logger.error(f"Error in forgot_password_reset_password: {str(e)}")
@@ -563,62 +539,7 @@ def forgot_password_reset_password():
 @otp_auth_bp.route('/resend-otp', methods=['POST'])
 def resend_otp():
     """
-    Resend OTP with cooldown protection.
+    Resend OTP with cooldown protection. A new code replaces the old one.
     """
-    try:
-        data = request.get_json()
-        email = data.get('email')
-        purpose = data.get('purpose', 'verification')
-        
-        if not email:
-            return jsonify({'error': 'Email is required'}), 400
-        
-        # Get client IP
-        client_ip = request.remote_addr
-        
-        # Try to resend OTP
-        result = otp_service.resend_otp(
-            identifier=email,
-            ip_address=client_ip
-        )
-        
-        if not result.success:
-            return _otp_rate_limit_response(result)  # 429 with Retry-After
-        
-        # Send email
-        db = get_db()
-        user = db.users.find_one({'email': email})
-        user_name = user.get('name', email.split('@')[0]) if user else 'User'
-        
-        if purpose == 'verification':
-            template = 'otp_verification'
-            subject = 'Verify Your TESA IoT Platform Account (Resent)'
-        else:
-            template = 'password_reset'
-            subject = 'Reset Your TESA IoT Platform Password (Resent)'
-        
-        email_result = email_service.send_email_sync(
-            to_email=email,
-            subject=subject,
-            template_name=template,
-            template_data={
-                'user_name': user_name,
-                'otp_code': result.otp_code,
-                'request_ip': client_ip,
-                'request_time': datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC'),
-                'verification_url': f'https://{os.getenv("TESA_ADMIN_DOMAIN", "admin.localhost")}/auth/verify?email={email}'
-            }
-        )
-        
-        if not email_result['success']:
-            return jsonify({'error': 'Failed to send email'}), 500
-        
-        return jsonify({
-            'success': True,
-            'message': 'New verification code sent to your email.',
-            'cooldown_seconds': getattr(result, 'cooldown_seconds', 30)
-        }), 200
-        
-    except Exception as e:
-        logger.error(f"Error in resend_otp: {str(e)}")
-        return jsonify({'error': 'Internal server error'}), 500
+    data = request.get_json(silent=True) or {}
+    return _send_otp(data.get('email'), data.get('purpose', 'verification'))

@@ -49,7 +49,7 @@ Find the generated password in `.env` after install, log in at
 | `GET  /api/v1/auth/user/me` | Current user profile. |
 | `POST /api/v1/auth/change-password` | Change own password. |
 | `GET\|PUT /api/v1/auth/profile` | Read / update own profile. |
-| `POST /api/v1/auth/forgot-password` / `reset-password` | Password reset (needs email). |
+| `POST /api/v1/auth/forgot-password` / `reset-password` | Password reset (needs email): `forgot-password` sends a code; `reset-password` takes `{token, password}`, the token being the `temp_token` from `/api/v1/auth/otp/forgot-password/verify-otp`. |
 | OTP endpoints under `/api/v1/auth/otp/*` | OTP login / verification (needs email). |
 
 Example login:
