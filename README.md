@@ -114,6 +114,16 @@ $ make backup
 
 ---
 
+## What's new in v1.5.0
+
+There are no data migrations. Read "From 1.4.4 or earlier" in the [upgrade guide](docs/en/upgrade.md) before you start: every MQTT device disconnects during the update.
+
+- **Hybrid key exchange (X25519MLKEM768)** is accepted on 443, 9444, 8884 and 8084. Clients without it connect as before. 8883 and 9443 are unchanged, and certificates are still RSA or ECDSA. `scripts/pqc-check.sh` shows what an installation accepts.
+- **Ports 8884 and 8084 are served by a new container, `tesa-mqtt-edge`,** in front of EMQX. Ports and certificate stay the same.
+- **`make update` and `make upgrade`.** The first shows whether there is a newer release and what changed; the second backs up, upgrades to it, and goes back if it ends unhealthy.
+
+Full details are in [`CHANGELOG.md`](CHANGELOG.md#150---2026-12-20).
+
 ## What's new in v1.4.4
 
 Fixes lost readings. There are no data migrations. Read "From 1.4.3" in the [upgrade guide](docs/en/upgrade.md) before you start: run `make secrets` before `make up`.
@@ -189,7 +199,7 @@ Only what was actually run is marked as tested. Tested here means run against v1
 | MQTT over TLS (username and password) | 8884 | Tested |
 | MQTT with mutual TLS (client certificate, plus device id and API key) | 8883 | Tested |
 | MQTT over secure WebSocket | 8084 | Tested |
-| Hybrid key exchange X25519MLKEM768 ([details](docs/en/security-tls-mtls.md#7-hybrid-key-exchange-x25519mlkem768)) | 443, 9444, 8884, 8084 | Tested with OpenSSL 3.5 clients; not yet released |
+| Hybrid key exchange X25519MLKEM768 ([details](docs/en/security-tls-mtls.md#7-hybrid-key-exchange-x25519mlkem768)) | 443, 9444, 8884, 8084 | Tested with OpenSSL 3.5 clients on 1.5.0 |
 | HTTPS telemetry with a client certificate | 9444 | Tested |
 | WebSocket without TLS, and plain MQTT (local use) | 8083, 1883 | Not tested with v1.4.0 |
 
@@ -225,6 +235,7 @@ Only what was actually run is marked as tested. Tested here means run against v1
 | v1.4.2 | 20 Dec 2026 | Old API keys can be seen and revoked, device times stored in UTC |
 | v1.4.3 | 20 Dec 2026 | Fewer readings lost after a restart |
 | v1.4.4 | 20 Dec 2026 | Readings are kept until they are stored |
+| v1.5.0 | 20 Dec 2026 | Hybrid key exchange on four ports, `make upgrade` |
 
 ---
 
@@ -461,7 +472,7 @@ make update     # is there a newer release? shows what changed, changes nothing
 make upgrade    # back up, upgrade and check; goes back if it ends unhealthy
 ```
 
-On 1.4.3 or earlier, which do not have these commands yet, use the first-time
+On 1.4.4 or earlier, which do not have these commands yet, use the first-time
 line in the [upgrade guide](docs/en/upgrade.md) once; after that, `make upgrade`.
 
 ## Documentation

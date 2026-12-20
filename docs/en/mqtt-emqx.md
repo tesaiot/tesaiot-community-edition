@@ -22,8 +22,8 @@ webhooks. Configuration lives in `config/emqx/emqx.conf`.
 | `ws.default` | `8083` | none | — | WebSocket (dev) |
 | `wss.default` | `8084` | serverTLS | not required | WebSocket over TLS |
 | dashboard | `18083` | http | — | admin UI (**keep private**) |
-| `tcp.edge` | `18884` | none, behind `mqtt-edge` | — | password MQTT arriving on 8884 (never published) |
-| `ws.edge` | `18085` | none, behind `mqtt-edge` | — | WebSocket arriving on 8084 (never published) |
+| `tcp.edge` | `18884` | none, behind `mqtt-edge` | - | password MQTT arriving on 8884 (never published) |
+| `ws.edge` | `18085` | none, behind `mqtt-edge` | - | WebSocket arriving on 8084 (never published) |
 
 From outside, ports `8884` and `8084` belong to `tesa-mqtt-edge`, which ends TLS
 there and accepts the hybrid key exchange (see

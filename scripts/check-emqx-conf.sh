@@ -4,11 +4,13 @@
 #
 # Run by "make up" before any container is touched: EMQX's configuration must have
 # been written by this release's "make secrets". Without it EMQX has no listener
-# for the MQTT bridge, and no reading would be stored. Changes nothing.
+# for the MQTT bridge (no reading would be stored) or for the MQTT edge (no device
+# could connect on 8884). Changes nothing.
 set -euo pipefail
 CONF="$(cd "$(dirname "$0")/.." && pwd)/config/emqx/emqx.conf"
 
 if [ -f "${CONF}" ] && grep -q '^listeners\.ssl\.bridge' "${CONF}" &&
+  grep -q '^listeners\.tcp\.edge' "${CONF}" &&
   ! grep -v '^[[:space:]]*#' "${CONF}" | grep -c CHANGEME > /dev/null; then
   exit 0
 fi

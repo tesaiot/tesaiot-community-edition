@@ -59,9 +59,9 @@ restarts what changed, runs the init steps and ends with a health check.
   `bash .git/upgrade.sh` and it goes on from there.
 - **While it runs**, readings can be lost, so choose a quiet time.
 
-**The first time, if you run 1.4.3 or earlier**, the command is not on your
+**The first time, if you run 1.4.4 or earlier**, the command is not on your
 machine yet: take it from the new release with this line. From then on, use
-`make upgrade`. (Tried from 1.4.2 and 1.4.3.)
+`make upgrade`. (Tried from 1.4.3 and 1.4.4.)
 
 ```bash
 git fetch --tags && git show v<new-version>:scripts/upgrade.sh > .git/upgrade.sh && bash .git/upgrade.sh
@@ -122,7 +122,13 @@ make set-domain DOMAIN=<the same address>
 make init-pki
 ```
 
-### From 1.4.2 or 1.4.3
+### From 1.4.4 or earlier
+
+**By hand, run `make secrets` before `make up`** (step 4): EMQX has new
+listeners. `make secrets` keeps your passwords and writes
+`config/emqx/emqx.conf` again from `emqx.conf.tpl`, replacing edits made to
+`emqx.conf` itself (`make backup` saves a copy). Without it `make up` stops
+before changing anything and tells you so. `make upgrade` does this for you.
 
 **Every MQTT device disconnects during the update**, port 8883 included, while
 EMQX restarts, and readings sent in that time can be lost. Devices that
@@ -138,19 +144,11 @@ The web page and HTTPS API offer the new key exchange once `make init-pki`
 (step 5) has reloaded nginx. Check the result with
 `bash scripts/pqc-check.sh localhost config/tls/ca-bundle.pem`.
 
-### From 1.4.3
+### From 1.4.3 or earlier
 
-- **Run `make secrets` before `make up`** (step 4): the MQTT bridge now has its
-  own listener in EMQX. `make secrets` keeps your passwords and writes
-  `config/emqx/emqx.conf` again from `emqx.conf.tpl`, replacing edits made to
-  `emqx.conf` itself (`make backup` saves a copy). Without it `make up` stops
-  before changing anything and tells you so.
-- **`make up` creates EMQX again,** so that it reads the new configuration.
-  Devices disconnect for a moment and connect again, and readings sent while
-  `make up` runs can be lost.
-- Readings the bridge has not stored yet now wait in EMQX; the limits are in
-  [mqtt-emqx.md](mqtt-emqx.md#4-the-internal-mqtt-bridge). Going back to 1.4.3
-  loses the ones still waiting.
+The MQTT bridge now has its own listener, and it keeps readings until they are
+stored: what it has not stored yet waits in EMQX. The limits are in
+[mqtt-emqx.md](mqtt-emqx.md#4-the-internal-mqtt-bridge).
 
 ### From 1.4.1
 
@@ -251,7 +249,7 @@ Always take a backup before any schema change so you can roll back.
 If an upgrade misbehaves:
 
 ```bash
-# 0. Only when going back to 1.4.3 or older: remove the MQTT edge, or it keeps
+# 0. Only when going back to 1.4.4 or older: remove the MQTT edge, or it keeps
 #    ports 8884 and 8084
 docker rm -f tesa-mqtt-edge
 

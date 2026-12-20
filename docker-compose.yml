@@ -256,7 +256,7 @@ services:
   api:
     # Default: pull the pre-built image from GHCR (`docker compose pull`).
     # `docker compose build` still works and re-tags this same name locally.
-    image: ${TESAIOT_REGISTRY:-ghcr.io/tesaiot}/tesa-api:${BUILD_TAG:-1.4.4}
+    image: ${TESAIOT_REGISTRY:-ghcr.io/tesaiot}/tesa-api:${BUILD_TAG:-1.5.0}
     build:
       context: ./services/api
       dockerfile: Dockerfile
@@ -433,7 +433,7 @@ services:
   # Admin UI - React SPA served by nginx (internal port 80)
   # ---------------------------------------------------------------------------
   admin-ui:
-    image: ${TESAIOT_REGISTRY:-ghcr.io/tesaiot}/tesa-admin-ui:${BUILD_TAG:-1.4.4}
+    image: ${TESAIOT_REGISTRY:-ghcr.io/tesaiot}/tesa-admin-ui:${BUILD_TAG:-1.5.0}
     build:
       context: ./services/admin-ui
       dockerfile: Dockerfile
@@ -591,7 +591,7 @@ services:
   # MQTT telemetry bridge - EMQX -> API -> TimescaleDB/MongoDB
   # ---------------------------------------------------------------------------
   mqtt-bridge:
-    image: ${TESAIOT_REGISTRY:-ghcr.io/tesaiot}/tesa-mqtt-bridge:${BUILD_TAG:-1.4.4}
+    image: ${TESAIOT_REGISTRY:-ghcr.io/tesaiot}/tesa-mqtt-bridge:${BUILD_TAG:-1.5.0}
     build:
       context: ./services/mqtt-bridge
       dockerfile: Dockerfile

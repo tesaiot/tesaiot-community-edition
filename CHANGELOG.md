@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-20
+
+Hybrid key exchange and `make upgrade`. There are no data migrations. Read "From
+1.4.4 or earlier" in [docs/en/upgrade.md](docs/en/upgrade.md) before you start.
+
 ### Added
 
 - **Hybrid key exchange (X25519MLKEM768)** on the web page, the HTTPS API,
@@ -22,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Ports 8884 and 8084 are served by a new container, `tesa-mqtt-edge`, in front
   of EMQX. Ports and certificate stay the same. Every MQTT device disconnects
-  while the update restarts EMQX; see "From 1.4.2 or 1.4.3" in
+  while the update restarts EMQX; see "From 1.4.4 or earlier" in
   [docs/en/upgrade.md](docs/en/upgrade.md).
 - MQTT over WebSocket reports the address of the connection itself.
 - MQTT sign-in no longer depends on the port the broker reports.
