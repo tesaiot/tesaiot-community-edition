@@ -75,10 +75,11 @@ else
     'allow_population_by_field_name|orm_mode *=|allow_mutation *=|(^|[^_[:alnum:]])schema_extra *='
   report "a v1-only field argument" \
     '(Field|constr|conlist|conset|confrozenset)\([^)]*(regex|min_items|max_items|const)='
-  # .json() on a model is pydantic 1. The one other .json() in this tree is
+  # .json() on a model is pydantic 1. The other .json() calls in this tree are
   # requests' Response.json(), always on a variable named response/resp/res/r,
-  # so those receivers are excluded rather than whole files.
-  EXCLUDE='(^|[^_[:alnum:]])(response|resp|res|r)\.json\(' \
+  # and Starlette's Request.json(), on a variable named request, so those
+  # receivers are excluded rather than whole files.
+  EXCLUDE='(^|[^_[:alnum:]])(response|resp|res|r|request)\.json\(' \
     report "a pydantic v1 API" '\.json\('
   # A nested `class Config:` is a pydantic 1 model config. The Flask settings
   # classes in this tree are module-level, which is why the indentation decides.

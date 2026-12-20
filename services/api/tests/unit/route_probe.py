@@ -15,10 +15,14 @@ import json
 import os
 import signal
 import sys
+import tempfile
 import time
 from unittest.mock import MagicMock
 
 SECRET = 'probe-secret-' + 'k' * 40
+# the application makes its log folder at start; the default needs the image's /app
+LOGS = tempfile.TemporaryDirectory(prefix='route-probe-logs-')
+os.environ['LOG_DIR'] = LOGS.name
 for name, value in {
         'FLASK_ENV': 'development', 'JWT_SECRET': SECRET, 'JWT_SECRET_KEY': SECRET, 'SECRET_KEY': SECRET,
         'MONGODB_HOST': '127.0.0.1', 'MONGODB_PORT': '1', 'MONGODB_USER': 'u', 'MONGODB_PASSWORD': 'p' * 24,
@@ -556,6 +560,7 @@ def main(only=None):
         results.append(entry)
     sys.__stdout__.write('\nPROBE-RESULT ' + json.dumps(results, default=str) + '\n')
     sys.__stdout__.flush()
+    LOGS.cleanup()  # main() is followed by os._exit, which skips finalizers
 
 
 if __name__ == '__main__':
