@@ -549,6 +549,9 @@ def main(only=None):
             # again with nothing but the path, so a refusal of the body cannot hide an unchecked path id
             if actor.startswith('outsider') or (arguments and actor == 'viewer'):
                 entry[actor + '/bare'] = ask(client, method, fill(rule), actor, {}, '')
+        if (method, rule) == ('PUT', '/api/v1/users/<user_id>'):
+            for actor in ('owner', 'own-admin'):  # an ordinary edit, naming no organization
+                entry[actor + '/edit'] = ask(client, method, fill(rule), actor, {'name': 'New name'}, '')
         results.append(entry)
     sys.__stdout__.write('\nPROBE-RESULT ' + json.dumps(results, default=str) + '\n')
     sys.__stdout__.flush()

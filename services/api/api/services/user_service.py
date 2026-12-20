@@ -762,8 +762,9 @@ def update_user(user_id, data, current_user):
         if 'organization_id' in data:
             update_data['organization_id'] = data['organization_id']
         
+        # by the stored id: an invited account's is an ObjectId, not this string
         result = db.users.update_one(
-            {'_id': user_id},
+            {'_id': target_user['_id']},
             {'$set': update_data}
         )
         
