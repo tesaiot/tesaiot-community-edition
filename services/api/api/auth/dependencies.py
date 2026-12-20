@@ -115,8 +115,8 @@ def _user_from_token(credentials: HTTPAuthorizationCredentials) -> User:
         # Query user from MongoDB to get full info (sync call)
         if db_manager.mongo_db is not None:
             try:
-                users_collection = db_manager.mongo_db['users']
-                user_doc = users_collection.find_one({'_id': user_id})
+                from ..services.user_service import find_by_id
+                user_doc = find_by_id(db_manager.mongo_db, user_id)
 
                 if user_doc:
                     return User(

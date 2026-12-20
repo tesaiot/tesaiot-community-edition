@@ -150,6 +150,16 @@ def verify_vault_password(username, password, user_data=None):
     
     return False
 
+def new_password_hash(user, password):
+    """The hash to save on an account for a new password, or None when Vault
+    refused it. The sign-in reads password_hash before anything else, so every
+    change of password has to write it."""
+    name = user.get('vault_user') or user.get('username')
+    if name and not create_user_in_vault(name, password)[0]:
+        return None
+    rounds = Config.get_config().get_security_config().bcrypt_log_rounds
+    return bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt(rounds=rounds)).decode('utf-8')
+
 def find_by_id(db, user_id):
     """The account with this id. It is stored as a string or as an ObjectId, by
     how the account was made; update it by the ``_id`` this returns."""
@@ -404,13 +414,7 @@ def get_user_by_id(user_id, current_user=None):
         elif db is None:
             return None
         
-        # Try to find by string ID first, then by ObjectId
-        user = db.users.find_one({'_id': user_id})
-        if not user:
-            try:
-                user = db.users.find_one({'_id': ObjectId(user_id)})
-            except:
-                pass
+        user = find_by_id(db, user_id)
         
         if not user:
             return None
@@ -854,14 +858,10 @@ def reset_user_password(user_id, current_user):
         # Generate new password
         new_password = secrets.token_urlsafe(12)
         
-        vault_user = user.get('vault_user')
-        if vault_user and not create_user_in_vault(vault_user, new_password)[0]:
+        password_hash = new_password_hash(user, new_password)
+        if not password_hash:
             return False, 'Failed to reset password'
-
-        # The sign-in checks password_hash before anything else, so it is written
-        # for every account, and the password is handed out only once it is stored.
-        rounds = Config.get_config().get_security_config().bcrypt_log_rounds
-        password_hash = bcrypt.hashpw(new_password.encode('utf-8'), bcrypt.gensalt(rounds=rounds)).decode('utf-8')
+        # the password is handed out only once it is stored
         result = db.users.update_one(
             {'_id': user['_id']},
             {'$set': {
@@ -936,7 +936,7 @@ def delete_user(user_id, current_user):
             return False, ROLE_REFUSED
         
         # Prevent deleting yourself
-        if str(user['_id']) == current_user.get('user_id'):
+        if str(user['_id']) == str(current_user.get('_id') or current_user.get('user_id')):
             return False, 'Cannot delete your own account'
         
         # Prevent deleting super admin unless you are super admin
@@ -1513,10 +1513,12 @@ def update_last_login(user_id):
     """
     try:
         db = get_db()
-        db.users.update_one(
-            {'_id': user_id},
-            {'$set': {'last_login': datetime.now()}}
-        )
+        user = find_by_id(db, user_id)
+        if user:
+            db.users.update_one(
+                {'_id': user['_id']},
+                {'$set': {'last_login': datetime.now()}}
+            )
     except Exception as e:
         logger.error(f"Error updating last login: {e}")
 

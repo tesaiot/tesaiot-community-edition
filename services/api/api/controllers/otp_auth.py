@@ -20,11 +20,10 @@ from datetime import datetime
 
 from ..services.otp_service import OTPService
 from ..services.email_service import EmailService
-from ..services.user_service import create_user_in_vault
+from ..services.user_service import find_by_id, new_password_hash
 from ..core.auth import generate_token, verify_token
 from ..core.database import get_db, get_redis
 from ..core.rbac import RBAC
-from bson import ObjectId
 
 # Create blueprint
 otp_auth_bp = Blueprint('otp_auth', __name__)
@@ -307,15 +306,13 @@ def set_initial_password():
         
         # Get user
         db = get_db()
-        user = db.users.find_one({'_id': ObjectId(user_id)})
+        user = find_by_id(db, user_id)
         
         if not user:
             return jsonify({'error': 'User not found'}), 404
         
-        # Create user in Vault or generate bcrypt hash
-        success, password_hash = create_user_in_vault(user['username'], password)
-        
-        if not success:
+        password_hash = new_password_hash(user, password)
+        if not password_hash:
             return jsonify({'error': 'Failed to set password'}), 500
         
         # Update user record
@@ -325,10 +322,7 @@ def set_initial_password():
             'updated_at': datetime.utcnow(),
             'is_active': True
         }
-        
-        # Store bcrypt hash if not using Vault
-        if password_hash:
-            update_data['password_hash'] = password_hash
+        update_data['password_hash'] = password_hash
         
         db.users.update_one(
             {'_id': user['_id']},
@@ -422,10 +416,8 @@ def reset_password_with_otp():
         if not user:
             return jsonify({'error': 'User not found'}), 404
         
-        # Update password in Vault or bcrypt
-        success, password_hash = create_user_in_vault(user['username'], new_password)
-        
-        if not success:
+        password_hash = new_password_hash(user, new_password)
+        if not password_hash:
             return jsonify({'error': 'Failed to reset password'}), 500
         
         # Update user record
@@ -433,10 +425,7 @@ def reset_password_with_otp():
             'password_reset_at': datetime.utcnow(),
             'updated_at': datetime.utcnow()
         }
-        
-        # Store bcrypt hash if not using Vault
-        if password_hash:
-            update_data['password_hash'] = password_hash
+        update_data['password_hash'] = password_hash
         
         db.users.update_one(
             {'_id': user['_id']},
@@ -544,15 +533,13 @@ def forgot_password_reset_password():
         
         # Get user
         db = get_db()
-        user = db.users.find_one({'_id': ObjectId(user_id)})
+        user = find_by_id(db, user_id)
         
         if not user:
             return jsonify({'error': 'User not found'}), 404
         
-        # Update password in Vault or bcrypt
-        success, password_hash = create_user_in_vault(user['username'], password)
-        
-        if not success:
+        password_hash = new_password_hash(user, password)
+        if not password_hash:
             return jsonify({'error': 'Failed to reset password'}), 500
         
         # Update user record
@@ -560,10 +547,7 @@ def forgot_password_reset_password():
             'password_reset_at': datetime.utcnow(),
             'updated_at': datetime.utcnow()
         }
-        
-        # Store bcrypt hash if not using Vault
-        if password_hash:
-            update_data['password_hash'] = password_hash
+        update_data['password_hash'] = password_hash
         
         db.users.update_one(
             {'_id': user['_id']},
@@ -571,7 +555,7 @@ def forgot_password_reset_password():
         )
         
         # Log password reset event
-        logger.info(f"Password reset successfully for user: {user['username']} ({email})")
+        logger.info(f"Password reset successfully for user: {email}")
         
         return jsonify({
             'success': True,

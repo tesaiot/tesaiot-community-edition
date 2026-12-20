@@ -21,7 +21,8 @@ class DataIsolationMiddleware:
     def get_user_organization(self, user_id):
         """Get user's organization ID from database"""
         try:
-            user = current_app.db.users.find_one({'_id': ObjectId(user_id)})
+            from ..services.user_service import find_by_id
+            user = find_by_id(current_app.db, user_id)
             if user:
                 return str(user.get('organization_id', ''))
             return None

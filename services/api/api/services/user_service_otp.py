@@ -16,12 +16,12 @@ import logging
 import asyncio
 import os
 from datetime import datetime
-from bson import ObjectId
 
 from .otp_service import OTPService
 from .email_service import EmailService
 from .logging_service import logging_service
 from ..core.database import get_db
+from .user_service import find_by_id
 from ..core.rbac import RBAC, Role
 
 logger = logging.getLogger(__name__)
@@ -301,15 +301,15 @@ def update_user(user_id, update_data):
     try:
         db = get_db()
         
-        # Ensure user_id is ObjectId
-        if isinstance(user_id, str):
-            user_id = ObjectId(user_id)
+        user = find_by_id(db, user_id)
+        if not user:
+            return False
         
         # Add update timestamp
         update_data['updated_at'] = datetime.utcnow()
         
         result = db.users.update_one(
-            {'_id': user_id},
+            {'_id': user['_id']},
             {'$set': update_data}
         )
         
