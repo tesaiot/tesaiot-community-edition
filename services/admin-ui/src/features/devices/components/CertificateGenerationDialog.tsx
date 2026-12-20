@@ -1785,7 +1785,7 @@ export const CertificateGenerationDialog: React.FC<CertificateGenerationDialogPr
                         </Button>
                         {!isCSRDevice() && (
                           <p className="text-xs text-muted-foreground">
-                            For a certificate made on this platform, the bundle contains the device private key. Keep the file private.
+                            For a certificate made on this platform, the bundle contains the device private key, unless the certificate policy does not keep keys. Keep the file private.
                           </p>
                         )}
 
