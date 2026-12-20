@@ -29,7 +29,6 @@ from urllib.parse import quote
 import os
 import signal
 import ssl
-import socket
 import ast
 
 # Configure logging
@@ -271,28 +270,16 @@ class MQTTTelemetryBridge:
                 
         return all_exist
         
-    def get_certificate_common_name(self):
-        """Extract Common Name from certificate for client ID"""
-        try:
-            if os.path.exists(self.cert_file):
-                import subprocess
-                result = subprocess.run(
-                    ['openssl', 'x509', '-noout', '-subject', '-in', self.cert_file],
-                    capture_output=True, text=True
-                )
-                if result.returncode == 0:
-                    # Extract CN from subject line
-                    subject = result.stdout.strip()
-                    if 'CN=' in subject:
-                        cn = subject.split('CN=')[1].split('/')[0].strip()
-                        return cn
-        except Exception as e:
-            logger.warning(f"Could not extract CN from certificate: {e}")
-        
-        # Fallback to hostname-based client ID
-        hostname = socket.gethostname()
-        return f"mqtt-bridge-{hostname}"
-        
+    def client_id(self):
+        """The same after every restart and upgrade, so the broker's session is found again.
+
+        A client that connects with the same ID takes the session over, with the
+        readings waiting in it, so the ID is derived from the bridge's own
+        password and is not guessable.
+        """
+        digest = hashlib.sha256(f"client-id:{self.mqtt_password}".encode()).hexdigest()
+        return os.environ.get('MQTT_CLIENT_ID') or f"mqtt-bridge-{digest[:20]}"
+
     def authenticate_api(self):
         """Authenticate with API and get JWT token with retry logic"""
         if time.time() < self.login_blocked_until:
@@ -413,7 +400,7 @@ class MQTTTelemetryBridge:
     def connect_mqtt(self):
         """Connect to MQTT broker with TLS using Vault-issued certificates"""
         # Use certificate CN as client ID, or fall back to a unique identifier
-        client_id = self.get_certificate_common_name()
+        client_id = self.client_id()
         self.client = mqtt.Client(client_id=client_id, clean_session=False, manual_ack=True)
         
         # Set username and password if provided
@@ -504,7 +491,7 @@ class MQTTTelemetryBridge:
                     )
                     self.client.tls_insecure_set(False)
 
-                logger.info(f"   - Client ID: {client_id}")
+                logger.info("   - Client ID: fixed for this installation")
 
             except Exception as e:
                 logger.error(f"❌ Failed to configure TLS: {e}")

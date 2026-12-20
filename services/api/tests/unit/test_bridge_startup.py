@@ -110,7 +110,6 @@ def test_a_lost_broker_is_tried_again_within_two_seconds(bridge, monkeypatch):
             return lambda *args, **kwargs: None
 
     monkeypatch.setattr(bridge.connect_mqtt.__globals__['mqtt'], 'Client', Client, raising=False)
-    monkeypatch.setattr(bridge, 'get_certificate_common_name', lambda: 'mqtt-bridge')
     bridge.use_tls = False
 
     assert bridge.connect_mqtt()

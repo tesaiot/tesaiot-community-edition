@@ -202,3 +202,11 @@ def test_after_the_broker_lost_the_session_old_ids_are_not_acknowledged(bridge):
     bridge.answers = [['stored']]
     bridge.forward(old)
     assert bridge.acked == []
+
+
+def test_the_client_id_stays_the_same_and_cannot_be_guessed(bridge):
+    bridge.mqtt_password = 'one'
+    first = bridge.client_id()
+    assert bridge.client_id() == first and first != 'mqtt-bridge'
+    bridge.mqtt_password = 'two'
+    assert bridge.client_id() != first
