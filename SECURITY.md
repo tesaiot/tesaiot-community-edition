@@ -130,7 +130,7 @@ this stack are CVE-2026-123633 (HTTP/2), CVE-2026-121810 (HTTP/3),
 CVE-2026-123634 (resolver) and CVE-2026-118899 (request body over TLS 1.3).
 All ten are fixed in nginx 1.30.7 and 1.31.9.
 
-- `tesa-nginx` and the `admin-ui` image are pinned to `nginx:1.30.7-alpine`.
+- `tesa-nginx` and the `admin-ui` image are pinned to `nginx:1.30.9-alpine`.
   Pull and recreate: `docker compose pull nginx && docker compose up -d nginx`,
   and rebuild `admin-ui`.
 - `tesa-apisix` (`apache/apisix:3.11.0-debian`) bundles OpenResty 1.25.3.2,
@@ -274,7 +274,7 @@ nginx.org ประกาศช่องโหว่หน่วยความ�
 CVE-2026-123634 (resolver) และ CVE-2026-118899 (การอ่าน request body ผ่าน TLS 1.3)
 ทั้งสิบตัวแก้แล้วใน nginx 1.30.7 และ 1.31.9
 
-- `tesa-nginx` และ image ของ `admin-ui` ตรึงไว้ที่ `nginx:1.30.7-alpine`
+- `tesa-nginx` และ image ของ `admin-ui` ตรึงไว้ที่ `nginx:1.30.9-alpine`
   ให้ pull แล้วสร้าง container ใหม่ด้วย `docker compose pull nginx && docker compose up -d nginx`
   และ build `admin-ui` ใหม่
 - `tesa-apisix` (`apache/apisix:3.11.0-debian`) มาพร้อม OpenResty 1.25.3.2 ซึ่ง nginx

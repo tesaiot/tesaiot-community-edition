@@ -1,0 +1,6 @@
+# Findings in the official nginx image (busybox) that Alpine has fixed in
+# 1.37.0-r35 and nginx:1.30.9-alpine does not carry yet. Each entry expires: when
+# it does, move to the newest image and drop what is fixed there.
+CVE-2026-124747 exp:2027-01-15
+CVE-2026-140044 exp:2027-01-15
+CVE-2026-38754 exp:2027-01-15

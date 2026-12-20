@@ -63,7 +63,7 @@ In `conf.d/30-iot-mtls.conf`:
 
 ```yaml
 nginx:
-  image: nginx:1.30.7-alpine
+  image: nginx:1.30.9-alpine
   volumes:
     - ./config/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
     - ./config/nginx/conf.d:/etc/nginx/conf.d:ro

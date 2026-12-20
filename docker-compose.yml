@@ -604,7 +604,7 @@ services:
   # nginx - serverTLS/mTLS termination + reverse proxy (80/443/9444)
   # ---------------------------------------------------------------------------
   nginx:
-    image: nginx:1.30.7-alpine
+    image: nginx:1.30.9-alpine
     container_name: tesa-nginx
     restart: unless-stopped
     logging: *default-logging

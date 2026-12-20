@@ -55,7 +55,7 @@ RUN test -f dist/index.html || (echo "Build failed!" && exit 1)
 
 # Stage 2: Serve with nginx (pinned to the same version as the platform edge
 # nginx in docker-compose.yml)
-FROM nginx:1.30.7-alpine
+FROM nginx:1.30.9-alpine
 
 # Pull Alpine security patches (e.g. openssl/libxml2) while keeping nginx pinned
 RUN apk upgrade --no-cache

@@ -14,6 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   installation or after a restart, are all stored in TimescaleDB.
 - The MQTT bridge reconnects within about 2 seconds of the broker coming back
   (before, up to 30 seconds), so fewer readings are missed after a restart.
+  With the broker stopped for 45 seconds, the bridge was back 1.4 seconds after
+  it, against 30.1 seconds before.
+
+### Changed
+
+- nginx updated to `nginx:1.30.9-alpine`, for `tesa-nginx` and the `admin-ui`
+  image. `make pull` fetches it.
 
 ## [1.4.2] - 2026-12-20
 
