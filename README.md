@@ -120,7 +120,7 @@ $ make backup
 
 - **Access is checked by organization and by role** on more routes; view-only roles can no longer change records.
 - **Certificate settings** apply once an administrator chooses *Save and enforce*.
-- **Passwords of invited and installation accounts** can be reset and changed.
+- **Passwords of invited and installation accounts** can be reset and changed, and *Forgot password* works.
 - **The dashboard and certificate pages show measured figures only**, and "-" where there is nothing to show.
 
 Full details are in [`CHANGELOG.md`](CHANGELOG.md#141---2026-12-20).

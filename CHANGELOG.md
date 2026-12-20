@@ -59,6 +59,8 @@ are no data migrations. Read "From 1.4.0" in
   new password is stored.
 - Profile, preferences, activate and deactivate find every account.
 - You can no longer delete your own account.
+- "Forgot password" works from start to finish: the e-mailed code is sent and
+  the new password is saved.
 - The HTTPS bundle's README lists the files that are in it.
 
 ## [1.4.0] - 2026-12-19

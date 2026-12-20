@@ -146,9 +146,8 @@ def test_nobody_deletes_their_own_account(service, account):
     assert service.module.delete_user(HEX, {**myself, '_id': '65f000000000000000000002'})[0]
 
 
-@pytest.mark.parametrize('route, purpose', [('set-initial-password', 'password_setup'),
-                                            ('forgot-password/reset-password', 'password_reset')])
-def test_choosing_a_password_after_the_code_by_e_mail(service, account, route, purpose):
+def test_choosing_a_first_password_after_the_code_by_e_mail(service, account):
+    route, purpose = 'set-initial-password', 'password_setup'
     flask = pytest.importorskip('flask')
     service.otp.verify_token = lambda _: ({'purpose': purpose, 'user_id': HEX, 'email': 'member@one.test'}, None)
     service.otp.get_db = lambda: service.db
@@ -169,3 +168,39 @@ def test_asking_for_a_code_to_reset_a_forgotten_password(service, account):
     app.register_blueprint(service.otp.otp_auth_bp)
     answer = app.test_client().post('/forgot-password/send-otp', json={'email': 'member@one.test'})
     assert answer.status_code == 200, answer.get_json()
+
+
+class Sessions(dict):
+    def set(self, key, value, ex=None):
+        self[key] = value
+
+    def delete(self, key):
+        self.pop(key, None)
+
+
+def test_a_forgotten_password_is_replaced_once(service, account, monkeypatch):
+    flask = pytest.importorskip('flask')
+    monkeypatch.setenv('JWT_SECRET', 'test-only-signing-value-of-enough-length-0000')
+    sessions = Sessions()
+    api = Api('ce_api_accounts_tokens')
+    api.stand_in('core.database', get_db=lambda: service.db, get_redis=lambda: sessions, get_vault=lambda: None)
+    tokens = api.load('core.auth')
+    monkeypatch.setattr(service.otp, 'generate_token', tokens.generate_token)
+    monkeypatch.setattr(service.otp, 'verify_token', tokens.verify_token)
+    monkeypatch.setattr(service.otp, 'get_db', lambda: service.db)
+    monkeypatch.setattr(service.otp, 'get_redis', lambda: sessions)
+    accepted = types.SimpleNamespace(success=True, message='ok')
+    monkeypatch.setattr(service.otp, 'otp_service', types.SimpleNamespace(verify_otp=lambda **_: accepted))
+    app = flask.Flask('accounts')
+    app.register_blueprint(service.otp.otp_auth_bp)
+    client = app.test_client()
+
+    answer = client.post('/forgot-password/verify-otp', json={'email': 'member@one.test', 'otp': '000000'})
+    step = {'temp_token': answer.get_json()['temp_token'], 'password': 'next-password'}
+    answer = client.post('/forgot-password/reset-password', json=step)
+    assert answer.status_code == 200, answer.get_json()
+    assert opens(account, 'next-password') and not opens(account, 'old-password')
+
+    again = client.post('/forgot-password/reset-password', json={**step, 'password': 'third-password'})
+    assert again.status_code == 400
+    assert opens(account, 'next-password')

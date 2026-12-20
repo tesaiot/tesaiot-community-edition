@@ -15,6 +15,7 @@ OTP-based authentication endpoints for user verification and password reset
 import logging
 import json
 import os
+import secrets
 from flask import Blueprint, request, jsonify, g
 from datetime import datetime
 
@@ -481,15 +482,13 @@ def forgot_password_verify_otp():
         if not user:
             return jsonify({'error': 'User not found'}), 404
         
-        # Generate temporary token for password reset (valid for 30 minutes)
-        temp_token = generate_token(
-            user_data={
-                'user_id': str(user['_id']),
-                'email': email,
-                'purpose': 'password_reset'
-            },
-            expires_in=1800  # 30 minutes
-        )
+        # A one-time reset session, held by the server for 30 minutes. It opens
+        # the reset step and nothing else.
+        temp_token = secrets.token_urlsafe(32)
+        get_redis().set(
+            f'otp_reset:{temp_token}',
+            json.dumps({'user_id': str(user['_id']), 'email': email}),
+            ex=1800)
         
         return jsonify({
             'success': True,
@@ -514,18 +513,12 @@ def forgot_password_reset_password():
         if not temp_token or not password:
             return jsonify({'error': 'Temporary token and password are required'}), 400
         
-        # Verify temp token
-        try:
-            token_data, error_msg = verify_token(temp_token)
-            if not token_data or token_data.get('purpose') != 'password_reset':
-                return jsonify({'error': error_msg or 'Invalid or expired token'}), 400
-            
-            user_id = token_data.get('user_id')
-            email = token_data.get('email')
-            
-        except Exception as e:
-            logger.error(f"Token verification failed: {str(e)}")
+        redis_client = get_redis()
+        session_json = redis_client.get(f'otp_reset:{temp_token}')
+        if not session_json:
             return jsonify({'error': 'Invalid or expired token'}), 400
+        session = json.loads(session_json)
+        user_id, email = session['user_id'], session['email']
         
         # Validate password strength
         if len(password) < 8:
@@ -553,6 +546,7 @@ def forgot_password_reset_password():
             {'_id': user['_id']},
             {'$set': update_data}
         )
+        redis_client.delete(f'otp_reset:{temp_token}')
         
         # Log password reset event
         logger.info(f"Password reset successfully for user: {email}")
