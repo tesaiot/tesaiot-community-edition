@@ -188,6 +188,10 @@ class TelemetryTimescaleIntegration:
                 # For generic table, we store everything in JSONB
                 if table_name == 'telemetry_generic':
                     if not self._schema_ready:
+                        # Every API worker prepares the tables with its first sample. At the
+                        # same moment, CREATE ... IF NOT EXISTS fails or deadlocks and the
+                        # sample is lost, so they take turns until the commit.
+                        cursor.execute("SELECT pg_advisory_xact_lock(hashtext('tesaiot.telemetry_schema'))")
                         # Ensure table exists (should already exist from initialization)
                         cursor.execute("""
                             CREATE TABLE IF NOT EXISTS telemetry_generic (

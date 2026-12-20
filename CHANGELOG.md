@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Adding a device with an ID that is already in use answers `409`, not `500`.
+- Readings that arrive together right after the API starts, on a new
+  installation or after a restart, are all stored in TimescaleDB.
 
 ## [1.4.2] - 2026-12-20
 
