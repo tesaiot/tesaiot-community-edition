@@ -13,7 +13,7 @@
 # also verify against it for HOST; without it the certificate is not checked.
 #
 # Uses the computer's openssl when it is 3.5 or newer. Otherwise it runs curl in
-# a throwaway nginx:1.30.7-alpine container on the host network (needs docker).
+# a throwaway nginx:1.30.9-alpine container on the host network (needs docker).
 set -euo pipefail
 
 HOST="${1:-}"
@@ -22,7 +22,7 @@ CA="${2:-}"
 [ -z "$CA" ] || [ -r "$CA" ] || { echo "$0: cannot read $CA" >&2; exit 2; }
 
 PORTS="443 9444 8884 8084"
-IMAGE=nginx:1.30.7-alpine
+IMAGE=nginx:1.30.9-alpine
 
 have_openssl() {
   local v

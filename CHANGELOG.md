@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- nginx updated to `nginx:1.30.9-alpine`, for every nginx container and the
+  `admin-ui` image. `make pull` fetches it.
 - Ports 8884 and 8084 are served by a new container, `tesa-mqtt-edge`, in front
   of EMQX. Ports and certificate stay the same. Every MQTT device disconnects
   while the update restarts EMQX; see "From 1.4.2" in

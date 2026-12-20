@@ -130,7 +130,7 @@ stack ประกอบด้วย 12 services ที่จัดการผ�
 | `api` | tesa-api | API หลัก (Flask + FastAPI) | 5566 |
 | `admin-ui` | tesa-admin-ui | React SPA (nginx) | — (ภายใน) |
 | `emqx` | emqx/emqx:5.10.0 | MQTT broker | 1883, 8883, 8083, 18083 |
-| `mqtt-edge` | nginx:1.30.7-alpine | รับ TLS ของ MQTT แล้วส่งต่อให้ EMQX | 8884, 8084 |
+| `mqtt-edge` | nginx:1.30.9-alpine | รับ TLS ของ MQTT แล้วส่งต่อให้ EMQX | 8884, 8084 |
 | `mqtt-bridge` | tesa-mqtt-bridge | สะพาน telemetry EMQX → API | — |
 | `nginx` | nginx:1.30.9-alpine | TLS termination + reverse proxy | 80, 443, 9444 |
 | `apisix` | apache/apisix:3.11.0-debian | API gateway (standalone YAML, ปิด HTTP/2) | 9080, 9443, 9180 |

@@ -18,7 +18,7 @@ set -euo pipefail
 SRC="$(cd "${1:-$(dirname "${BASH_SOURCE[0]}")/..}" && pwd)"
 VAULT_IMG=hashicorp/vault:1.18.3
 EMQX_IMG=emqx/emqx:5.10.0
-EDGE_IMG=nginx:1.30.7-alpine
+EDGE_IMG=nginx:1.30.9-alpine
 PY_IMG=python:3.12-slim
 SILENT_SECS="${SILENT_SECS:-660}"
 P="ce-edge-test-$$"

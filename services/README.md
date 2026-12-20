@@ -68,8 +68,8 @@ Defined in [`../docker-compose.yml`](../docker-compose.yml):
 | `timescaledb` | `timescale/timescaledb:2.17.2-pg14` | `5432` |
 | `redis` | `redis:7.4.4-alpine` | `6379` |
 | `emqx` | `emqx/emqx:5.10.0` | `1883` (plain), `8883` (mTLS), `8083` (WS), `18083` (dashboard) |
-| `mqtt-edge` | `nginx:1.30.7-alpine` | `8884` (serverTLS), `8084` (WSS), in front of `emqx` |
-| `nginx` | `nginx:1.30.7-alpine` | `80`, `443`, `9444` |
+| `mqtt-edge` | `nginx:1.30.9-alpine` | `8884` (serverTLS), `8084` (WSS), in front of `emqx` |
+| `nginx` | `nginx:1.30.9-alpine` | `80`, `443`, `9444` |
 | `apisix` | `apache/apisix:3.11.0-debian` | `9080` (http), `9443` (https/mTLS, HTTP/1.1 only), `9180` (admin) |
 
 > Exact image versions are the single source of truth in `../docker-compose.yml`.

@@ -544,7 +544,7 @@ services:
   # MQTT TLS edge - ends TLS on 8884/8084 (hybrid key exchange) in front of EMQX
   # ---------------------------------------------------------------------------
   mqtt-edge:
-    image: nginx:1.30.7-alpine
+    image: nginx:1.30.9-alpine
     container_name: tesa-mqtt-edge
     restart: unless-stopped
     logging: *default-logging
