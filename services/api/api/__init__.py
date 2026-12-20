@@ -442,56 +442,6 @@ def create_app(config_name='production'):
             logger.error(f"Error getting device identities: {e}")
             return jsonify({'error': 'Failed to get device identities'}), 500
 
-    @app.route('/api/v1/api-keys', methods=['GET'])
-    @require_auth
-    def get_api_keys():
-        try:
-            from .services.api_key_service import get_organization_api_keys
-            org_id = g.current_user.get('organization_id')
-            api_keys = get_organization_api_keys(org_id, g.current_user)
-            return jsonify({
-                'api_keys': api_keys,
-                'total': len(api_keys),
-                'organization_id': org_id,
-            }), 200
-        except Exception as e:
-            logger.error(f"Error getting API keys: {e}")
-            return jsonify({'error': 'Failed to get API keys'}), 500
-
-    @app.route('/api/v1/api-keys', methods=['POST'])
-    @require_auth
-    def create_api_key():
-        try:
-            from .services.api_key_service import create_organization_api_key
-            org_id = g.current_user.get('organization_id')
-            data = request.get_json()
-            if not data or not data.get('name'):
-                return jsonify({'error': 'API key name is required'}), 400
-            result = create_organization_api_key(org_id, data, g.current_user)
-            if result.get('success'):
-                return jsonify(result), 201
-            return jsonify({'error': result.get('error', 'Failed to create API key')}), 400
-        except Exception as e:
-            logger.error(f"Error creating API key: {e}")
-            return jsonify({'error': 'Failed to create API key'}), 500
-
-    @app.route('/api/v1/api-keys/<key_id>', methods=['DELETE'])
-    @require_auth
-    def delete_api_key(key_id):
-        try:
-            from .services.api_key_service import revoke_organization_api_key
-            org_id = g.current_user.get('organization_id')
-            result = revoke_organization_api_key(org_id, key_id, g.current_user)
-            if result.get('success'):
-                return jsonify(result), 200
-            error = result.get('error', 'Failed to revoke API key')
-            if 'not found' in error.lower():
-                return jsonify({'error': error}), 404
-            return jsonify({'error': error}), 400
-        except Exception as e:
-            logger.error(f"Error deleting API key: {e}")
-            return jsonify({'error': 'Failed to delete API key'}), 500
-
     # ------------------------------------------------------------------
     # Health + version
     # ------------------------------------------------------------------

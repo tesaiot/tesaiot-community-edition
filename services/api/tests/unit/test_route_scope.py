@@ -137,8 +137,6 @@ POST /api/v1/users/<user_id>/reset-password
 """.strip().split('\n')
 
 EXCEPTIONS = {
-    'DELETE /api/v1/api-keys/<key_id>':
-        "the key is looked up in the caller's own organization; an empty request fails before that",
     'DELETE /api/v1/device-groups/<group_id>/devices':
         "the group is looked up in the caller's own organization; an empty request is refused as incomplete (400)",
     'PATCH /api/v1/device-groups/<group_id>':
@@ -281,3 +279,7 @@ def test_no_listing_gives_another_organizations_rows(routes):
                if answer['leaked'] or any(e.startswith('timeseries:') for e in answer['events'])]
     assert carried == []
 
+
+
+def test_the_key_routes_that_never_answered_are_gone(routes):
+    assert [name(r) for r in routes if r['rule'].startswith('/api/v1/api-keys')] == []
