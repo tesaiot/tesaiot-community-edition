@@ -123,6 +123,10 @@ listeners.tcp.default {
 
 ## WebSocket listener (non-encrypted). Loopback-published only (see compose).
 listeners.ws.default {
+  ## The client's address is the connection's (or the PROXY header's), not one
+  ## written in the WebSocket request. The same on the other WebSocket listeners.
+  websocket.proxy_address_header = ""
+  websocket.proxy_port_header = ""
   bind = "0.0.0.0:8083"
   max_connections = 1024000
 }
@@ -265,6 +269,8 @@ listeners.ssl.bridge {
 
 ## WebSocket-over-TLS listener (server TLS only).
 listeners.wss.default {
+  websocket.proxy_address_header = ""
+  websocket.proxy_port_header = ""
   bind = "0.0.0.0:8084"
   max_connections = 1024000
   ssl_options {
@@ -274,6 +280,24 @@ listeners.wss.default {
     verify = "verify_none"
     fail_if_no_peer_cert = false
   }
+}
+
+## Behind the TLS edge (the mqtt-edge service). The edge ends TLS on 8884 and
+## 8084 and sends the client's own address with the PROXY protocol. Never publish
+## these two ports: whoever reaches them may state any address. The serverTLS and
+## WSS listeners above stay for the internal mqtt-bridge and for going back.
+listeners.tcp.edge {
+  bind = "0.0.0.0:18884"
+  max_connections = 1024000
+  proxy_protocol = true
+}
+
+listeners.ws.edge {
+  websocket.proxy_address_header = ""
+  websocket.proxy_port_header = ""
+  bind = "0.0.0.0:18085"
+  max_connections = 1024000
+  proxy_protocol = true
 }
 
 ## Disable the default SSL listener to avoid port conflicts.

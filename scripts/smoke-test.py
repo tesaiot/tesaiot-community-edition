@@ -4,7 +4,7 @@
 TESAIoT Community Edition - self-host smoke test.
 
 Verifies that EVERY service is actually working end-to-end, so a developer can be
-confident the stack runs on their own host. Exercises all 11 containers plus the
+confident the stack runs on their own host. Exercises all 12 containers plus the
 real IoT flows: admin login (JWT), device CRUD, telemetry ingest, MQTT bridge,
 the edge (nginx/APISIX), the broker (EMQX), Vault PKI, and both databases.
 
@@ -171,8 +171,9 @@ def c_redis():
 def c_emqx():
     rc, out = dexec("tesa-emqx", "emqx", "ctl", "listeners")
     running = out.count("running         : true")
-    ok = "ssl:mtls" in out and "ssl:servertls" in out and running >= 3
-    return ok, f"listeners running={running} (mtls+servertls expected)"
+    edge = "tcp:edge" in out and "ws:edge" in out
+    ok = "ssl:mtls" in out and "ssl:servertls" in out and edge and running >= 3
+    return ok, f"listeners running={running} (mtls, servertls, tcp:edge, ws:edge expected)"
 
 
 def c_api_health():
@@ -291,7 +292,7 @@ def main():
     print(f"\n{YELLOW}Infrastructure containers (running + healthy){RESET}")
     for c in ["tesa-vault", "tesa-vault-agent", "tesa-mongodb", "tesa-timescaledb",
               "tesa-redis", "tesa-api", "tesa-admin-ui", "tesa-emqx",
-              "tesa-nginx", "tesa-apisix", "tesa-mqtt-bridge"]:
+              "tesa-mqtt-edge", "tesa-nginx", "tesa-apisix", "tesa-mqtt-bridge"]:
         check("infra", c, c_container(c))
 
     print(f"\n{YELLOW}Data stores & security{RESET}")

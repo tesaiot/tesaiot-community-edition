@@ -131,7 +131,7 @@ for _ in $(seq 1 60); do
 done
 ok "tesa-api: ${state:-unknown}"
 
-compose up -d emqx admin-ui apisix mqtt-bridge nginx
+compose up -d emqx mqtt-edge admin-ui apisix mqtt-bridge nginx
 
 # ---------------------------------------------------------------------------
 banner "STEP 9  Provision broker + gateway"

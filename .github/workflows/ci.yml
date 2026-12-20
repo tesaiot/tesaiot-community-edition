@@ -38,7 +38,7 @@ jobs:
       - name: Run shellcheck
         run: |
           shopt -s nullglob
-          files=(scripts/*.sh)
+          files=(scripts/*.sh config/mqtt-edge/*.sh)
           if [ ${#files[@]} -eq 0 ]; then
             echo "No shell scripts found — skipping."
             exit 0

@@ -83,7 +83,7 @@ fi
 # Host ports the stack binds. We only warn (a port may be owned by a previous
 # run of this same stack), so this never blocks a redeploy.
 # Keep in sync with the published ports in docker-compose.yml:
-#   LAN-facing : 80 443 9444 (nginx)  8883 8884 8084 (emqx TLS)  9443 (apisix)
+#   LAN-facing : 80 443 9444 (nginx)  8883 (emqx)  8884 8084 (mqtt-edge)  9443 (apisix)
 #   loopback   : 8200 (vault)  1883 8083 18083 (emqx)  9080 9180 (apisix)
 # (5566/api and 27017/mongodb are deliberately NOT published.)
 PORTS="80 443 1883 8083 8084 8200 8883 8884 9080 9180 9443 9444 18083"

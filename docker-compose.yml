@@ -508,10 +508,9 @@ services:
       - "127.0.0.1:11883:1883"  # plain MQTT (local/dev only) - remapped 1883->11883 to avoid host conflict with pre-existing ThingsBoard (bdh-mytb-1)
       - "127.0.0.1:8083:8083"   # MQTT-over-WS (no TLS)
       - "127.0.0.1:18083:18083" # dashboard (management UI)
-      # Device-facing TLS transports stay public.
+      # Device-facing mTLS stays public. 8884 and 8084 are published by
+      # mqtt-edge, which ends TLS there.
       - "0.0.0.0:8883:8883"     # mTLS
-      - "0.0.0.0:8884:8884"     # serverTLS
-      - "0.0.0.0:8084:8084"     # WSS (TLS)
     volumes:
       - emqx-data:/opt/emqx/data
       - emqx-certs:/opt/emqx/etc/certs:ro
@@ -521,11 +520,10 @@ services:
       - ./config/emqx/emqx.conf:/opt/emqx/etc/emqx.conf:ro
       - ./config/emqx/acl.conf:/opt/emqx/etc/acl.conf:ro
       - ./config/emqx/auth-built-in-db-bootstrap.csv:/opt/emqx/etc/auth-built-in-db-bootstrap.csv:ro
-    # Network minimisation: devices reach EMQX via its PUBLISHED ports (8883/
-    # 8884/8084), not via a Docker network, and neither nginx nor APISIX
-    # proxies to tesa-emqx (no upstream references in config/nginx or
-    # config/apisix). Everything EMQX itself calls (API webhooks, Vault CRL)
-    # lives on tesa-internal - so it is NOT attached to tesa-external.
+    # Network minimisation: devices reach EMQX through its published port (8883)
+    # or through mqtt-edge (8884/8084) on tesa-internal; neither nginx nor APISIX
+    # proxies to tesa-emqx. Everything EMQX itself calls (API webhooks, Vault
+    # CRL) lives on tesa-internal - so it is NOT attached to tesa-external.
     networks:
       tesa-internal:
         aliases: [emqx, tesa-emqx]
@@ -541,6 +539,53 @@ services:
       # `emqx ctl` probe starts an Erlang node of its own. Failures inside the start
       # period do not count, so allow two minutes before the retries begin.
       start_period: 120s
+
+  # ---------------------------------------------------------------------------
+  # MQTT TLS edge - ends TLS on 8884/8084 (hybrid key exchange) in front of EMQX
+  # ---------------------------------------------------------------------------
+  mqtt-edge:
+    image: nginx:1.30.7-alpine
+    container_name: tesa-mqtt-edge
+    restart: unless-stopped
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    # The image's default, SIGQUIT, would wait for open MQTT connections to end.
+    stop_signal: SIGTERM
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    environment:
+      TZ: ${TZ:-Asia/Bangkok}
+    volumes:
+      - ./config/mqtt-edge/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./config/mqtt-edge/ffdhe2048.pem:/etc/nginx/ffdhe2048.pem:ro
+      - ./config/mqtt-edge/40-watch-cert.sh:/docker-entrypoint.d/40-watch-cert.sh:ro
+      # The broker's certificate; nginx reads the 0600 key as root at load time.
+      - emqx-certs:/opt/emqx/etc/certs:ro
+    ports:
+      - "0.0.0.0:8884:8884"     # serverTLS
+      - "0.0.0.0:8084:8084"     # WSS (TLS)
+    networks:
+      - tesa-internal
+      - tesa-external
+    depends_on:
+      emqx:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "2.0"
+        reservations:
+          memory: 32M
+          cpus: "0.25"
+    healthcheck:
+      test: ["CMD", "nginx", "-t"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
 
   # ---------------------------------------------------------------------------
   # MQTT telemetry bridge - EMQX -> API -> TimescaleDB/MongoDB
