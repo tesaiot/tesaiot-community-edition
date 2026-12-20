@@ -116,7 +116,7 @@ $ make backup
 
 ## What's new in v1.4.4
 
-Fixes lost readings. There are no data migrations. Read "From 1.4.3" in the [upgrade guide](docs/en/upgrade.md) before you start: EMQX has to be restarted.
+Fixes lost readings. There are no data migrations. Read "From 1.4.3" in the [upgrade guide](docs/en/upgrade.md) before you start: run `make secrets` before `make up`.
 
 - **Readings are no longer dropped** when they arrive faster than the MQTT bridge could forward them one at a time, or while the API is unavailable or the bridge restarts. The bridge stores them in batches and acknowledges a message only after it is stored.
 - **This holds for QoS 1.** The limits are in [the MQTT guide](docs/en/mqtt-emqx.md#4-the-internal-mqtt-bridge).

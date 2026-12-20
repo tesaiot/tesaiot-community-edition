@@ -687,7 +687,7 @@ class MQTTTelemetryBridge:
             if parsed and parsed[1] == 'telemetry':
                 try:
                     body = self.telemetry_body(parsed[0], parsed[2])
-                    # NaN, Infinity or endless nesting cannot be sent as JSON
+                    # what cannot be sent on as JSON is a malformed reading
                     json.dumps(body, allow_nan=False)
                 except Exception as e:
                     logger.error(f"❌ Cannot read the reading of {parsed[0]}: {e}")

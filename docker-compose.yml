@@ -486,6 +486,10 @@ services:
     container_name: tesa-emqx
     hostname: tesa-emqx
     restart: unless-stopped
+    labels:
+      # Change this when emqx.conf.tpl changes in a way the running broker must
+      # read: "make up" then creates the container again.
+      io.tesaiot.config: "bridge-listener"
     logging: *default-logging
     security_opt:
       - no-new-privileges:true

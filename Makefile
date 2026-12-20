@@ -50,6 +50,7 @@ pull: ## Pull pre-built images from the registry (api, admin-ui, mqtt-bridge)
 	@$(COMPOSE) pull api admin-ui mqtt-bridge
 
 up: ## Start the full stack
+	@$(SCRIPTS)/check-emqx-conf.sh
 	@$(COMPOSE) up -d
 
 down: ## Stop and remove containers (data kept)

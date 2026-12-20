@@ -10,8 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.4.4] - 2026-12-20
 
 Fixes lost readings. There are no data migrations. Read "From 1.4.3" in
-[docs/en/upgrade.md](docs/en/upgrade.md) before you start: EMQX has to be
-restarted.
+[docs/en/upgrade.md](docs/en/upgrade.md) before you start: run `make secrets`
+before `make up`.
 
 ### Fixed
 
@@ -20,6 +20,9 @@ restarted.
   restarts. The bridge sends them in batches, acknowledges a message only after
   it is stored, and its broker queue holds 20,000 messages. Limits are in
   [docs/en/mqtt-emqx.md](docs/en/mqtt-emqx.md#4-the-internal-mqtt-bridge).
+- Malformed readings are rejected one by one.
+- `make up` stops, before changing anything, when EMQX's configuration was not
+  written by this release's `make secrets`.
 
 ## [1.4.3] - 2026-12-20
 
