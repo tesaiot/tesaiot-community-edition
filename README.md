@@ -114,6 +114,17 @@ $ make backup
 
 ---
 
+## What's new in v1.4.1
+
+**Please update.** Permission checks are stricter across the API. There are no data migrations. To upgrade from v1.4.0, check out `v1.4.1`, run `make backup`, `make secrets`, `make build` (or `make pull`), `make up` and the init steps, and read "From 1.4.0" in the [upgrade guide](docs/en/upgrade.md) first.
+
+- **Access is checked by organization and by role** on more routes; view-only roles can no longer change records.
+- **Certificate settings** apply once an administrator chooses *Save and enforce*.
+- **Passwords of invited and installation accounts** can be reset and changed.
+- **The dashboard and certificate pages show measured figures only**, and "-" where there is nothing to show.
+
+Full details are in [`CHANGELOG.md`](CHANGELOG.md#141---2026-12-20).
+
 ## What's new in v1.4.0
 
 There are no data migrations. To upgrade from v1.3.9, check out `v1.4.0`, **then** run `make backup` (the backup in v1.3.9 does not work), `make secrets`, `make build` (or `make pull` for the pre-built images), `make up` and the init steps ([upgrade guide](docs/en/upgrade.md)).
@@ -178,6 +189,7 @@ Only what was actually run is marked as tested. Tested here means run against v1
 | v1.3.8 | 19 Nov 2026 | API key and fleet-read fixes, nginx CVE, dependency advisories cleared |
 | v1.3.9 | 17 Dec 2026 | Server certificate chain, installs by a non-root Linux user, OTP email |
 | v1.4.0 | 19 Dec 2026 | Commands to a device, backup and restore that work, CSV import works again |
+| v1.4.1 | 20 Dec 2026 | Stricter permission checks, password reset fixes |
 
 ---
 

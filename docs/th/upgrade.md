@@ -70,6 +70,45 @@ make set-domain DOMAIN=<ที่อยู่เดิม>
 make init-pki
 ```
 
+### จาก 1.4.0
+
+**ค่าที่ส่งระหว่าง `make up` อาจหายได้** API และ MQTT bridge ถูกสร้างใหม่ ส่วน broker ยังทำงาน
+อุปกรณ์ MQTT จึงไม่หลุดและได้รับการตอบรับ แต่ค่าที่ส่งในช่วงไม่กี่วินาทีนั้นไม่ถูกเก็บ
+(ราว 6 วินาทีบนเครื่องที่ทดสอบ) ส่วนคำขอ HTTPS ในช่วงนั้นถูกปฏิเสธ อุปกรณ์ส่งซ้ำได้
+
+**รายการที่ไม่มีองค์กร** บัญชีเข้าถึงได้เฉพาะข้อมูลขององค์กรตัวเอง อุปกรณ์หรือผู้ใช้ที่ไม่มี
+`organization_id` จึงมีแต่ `super_admin` ที่เข้าถึงได้ และ standard API key ที่ไม่มีองค์กร
+จะส่งค่าไม่ได้อีก ให้นับทั้งสามอย่าง แล้วใส่องค์กรที่ถูกต้อง คำสั่งด้านล่างใช้องค์กรของระบบ
+คือ `DEFAULT_ORG_ID` ใน `.env` (เป็น `default-org` ถ้าคุณไม่ได้เปลี่ยน):
+
+```bash
+mongo() {
+  docker exec -e JS="$1" tesa-mongodb sh -c 'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" \
+    -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin "$MONGO_INITDB_DATABASE" --eval "$JS"'
+}
+
+# องค์กรของระบบ
+ORG=$(sed -n 's/^DEFAULT_ORG_ID=//p' .env); ORG=${ORG:-default-org}
+
+# นับจำนวน
+mongo 'for (const c of ["devices","users","api_keys"]) print(c, db[c].countDocuments({organization_id: {$in: [null, ""]}}))'
+
+# ใส่องค์กรของระบบให้
+mongo 'for (const c of ["devices","users","api_keys"]) print(c, db[c].updateMany({organization_id: {$in: [null, ""]}}, {$set: {organization_id: "'"$ORG"'"}}).modifiedCount)'
+```
+
+**การตั้งค่าใบรับรอง** ค่าที่บันทึกไว้ก่อนอัปเกรดยังไม่ปฏิเสธอะไร จนกว่าผู้ดูแลจะกด
+*Save and enforce* ในหน้าตั้งค่า (ดู [certificate-lifecycle.md](certificate-lifecycle.md))
+
+**เส้นทาง API ที่ถูกตัดออก** เส้นทางเหล่านี้ใช้งานไม่ได้อยู่เดิม ถ้าต้องการ API key ของอุปกรณ์
+ให้ใช้ `POST /api/v1/devices/<id>/regenerate-api-key`
+
+- `/api/v1/devices/<id>/api-key`
+- `/api/v1/devices/api-keys/stats`
+- `/api/v1/devices/<id>/auth/regenerate`
+- `/api/v1/certificates/bulk/regenerate`
+- `/api/v1/certificates/bulk/jobs`
+
 ## การจัดการตัวแปร .env ใหม่
 
 เมื่ออัปเกรดอาจมีตัวแปรใหม่ใน `.env.example` ที่ `.env` ของคุณยังไม่มี ให้เพิ่มเข้าไปด้วยมือ
