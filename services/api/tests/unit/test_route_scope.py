@@ -249,6 +249,15 @@ def test_a_member_still_edits_their_organizations_device(routes, actor):
         assert answered(routes, f'{method} /api/v1/devices/<device_id>', actor) not in REFUSED
 
 
+def test_a_member_issues_credentials_only_for_their_own_devices(routes):
+    asked = [r for r in routes if 'own-colleague' in r]
+    assert {name(r) for r in asked} == {f'POST /api/v1/devices/<device_id>/{ending}' for ending in
+                                        ('reset-password', 'reset-mqtt-password', 'regenerate-api-key')}
+    for r in asked:
+        assert r['own-colleague']['status'] == 403, r['endpoint']
+        assert r['own-org-user']['status'] not in REFUSED, r['endpoint']
+
+
 def test_an_organization_key_reads_its_own_and_no_other(routes):
     reading = 'GET /api/v1/devices/<device_id>/telemetry/last'
     assert answered(routes, reading, 'own-key') == 200

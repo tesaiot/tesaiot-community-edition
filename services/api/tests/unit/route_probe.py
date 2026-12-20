@@ -247,6 +247,8 @@ PEOPLE = {
     'own-org-user': {'_id': oid(7), 'email': 'member@victim.test', 'role': 'org_user', 'organization_id': VICTIM},
     'outsider-role-admin': {'_id': oid(8), 'email': 'dept@other.test', 'role': 'admin', 'organization_id': OTHER},
     'outsider-org-user': {'_id': oid(9), 'email': 'member@other.test', 'role': 'org_user', 'organization_id': OTHER},
+    # in the victim organization, with no devices of their own
+    'own-colleague': {'_id': oid(10), 'email': 'colleague@victim.test', 'role': 'org_user', 'organization_id': VICTIM},
 }
 # organisation API keys, with every scope such a key can hold
 KEYS = {'own-key': (VICTIM, 'tesaiot_org_victim_' + 'a' * 32), 'outsider-key': (OTHER, 'tesaiot_org_other_' + 'b' * 32)}
@@ -539,6 +541,8 @@ def main(only=None):
                   'outsider-role-admin', 'outsider-org-user', 'outsider-key']
         if method != 'GET' or 'download' in rule or 'bundle' in rule or 'credential' in rule or 'password' in rule:
             actors.append('viewer')
+        if '<device_id>' in rule and ('/reset-' in rule or '/regenerate-' in rule):
+            actors.append('own-colleague')
         entry = {'method': method, 'rule': rule, 'endpoint': endpoint, 'arguments': arguments}
         for actor in actors:
             entry[actor] = ask(client, method, fill(rule), actor, BODY)

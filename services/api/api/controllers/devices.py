@@ -2959,6 +2959,9 @@ def reset_device_password(device_id):
                 'message': 'Device not found'
             }), 404
         
+        if not RBAC.holds_device(g.current_user, device):
+            return jsonify({'error': 'Permission denied', 'code': 'AUTH_FORBIDDEN'}), 403
+        
         # Check auth mode
         auth_mode = device.get('auth_mode') or device.get('auth_type', '')
         if auth_mode != 'server_tls':
@@ -3179,6 +3182,8 @@ def regenerate_device_api_key_endpoint(device_id):
                 'error': 'DEVICE_NOT_FOUND',
                 'message': 'Device not found or access denied'
             }), 404
+        if not RBAC.holds_device(g.current_user, device):
+            return jsonify({'error': 'Permission denied', 'code': 'AUTH_FORBIDDEN'}), 403
         
         # Check rate limiting (max 5 regenerations per hour per device)
         redis = get_redis()
