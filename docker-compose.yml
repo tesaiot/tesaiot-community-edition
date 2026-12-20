@@ -563,7 +563,7 @@ services:
       # Verified TLS to the broker's serverTLS listener, validated against the
       # Vault-agent-rendered CA chain on the shared emqx-certs volume. The
       # plaintext 1883 listener stays local/dev-only (loopback publish).
-      MQTT_PORT: "8884"
+      MQTT_PORT: "8885"   # the broker's listener for the bridge, not published
       MQTT_USE_TLS: "true"
       MQTT_CA_FILE: /vault/certs/vault-ca-bundle.pem
       # Full hostname verification: 'tesa-emqx' is in the EMQX cert SANs

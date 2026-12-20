@@ -22,6 +22,8 @@ import time
 import requests
 import logging
 import threading
+import queue
+import hashlib
 from datetime import datetime, timezone
 from urllib.parse import quote
 import os
@@ -46,6 +48,9 @@ HEALTH_FILE = os.environ.get('HEALTH_FILE', '/tmp/mqtt-bridge-healthy')
 
 # Maximum accepted MQTT payload size (bytes) before parsing/logging.
 MAX_PAYLOAD_BYTES = int(os.environ.get('MAX_PAYLOAD_BYTES', '1048576'))
+
+# Readings sent to the API in one request.
+MAX_BATCH = 100
 
 
 def touch_health_file():
@@ -192,6 +197,14 @@ class MQTTTelemetryBridge:
         self.key_file = os.environ.get('MQTT_KEY_FILE', f'{self.cert_dir}/server.key')
         self.ca_file = os.environ.get('MQTT_CA_FILE', f'{self.cert_dir}/ca.crt')
         
+        # A message is acknowledged to the broker only after the API has answered
+        # for it. Until then it waits here, or in the broker's queue for this
+        # client, also while the bridge restarts (persistent session).
+        self.inbox = queue.Queue()
+        self.unacked = set()  # packet ids received and not yet acknowledged
+        self.session = 0      # counts broker sessions; packet ids belong to one
+        self.ack_lock = threading.Lock()
+
         # Stats
         self.messages_received = 0
         self.messages_forwarded = 0
@@ -401,7 +414,7 @@ class MQTTTelemetryBridge:
         """Connect to MQTT broker with TLS using Vault-issued certificates"""
         # Use certificate CN as client ID, or fall back to a unique identifier
         client_id = self.get_certificate_common_name()
-        self.client = mqtt.Client(client_id=client_id)
+        self.client = mqtt.Client(client_id=client_id, clean_session=False, manual_ack=True)
         
         # Set username and password if provided
         if self.mqtt_username and self.mqtt_password:
@@ -499,6 +512,8 @@ class MQTTTelemetryBridge:
         
         def on_connect(client, userdata, flags, rc):
             if rc == 0:
+                if not flags.get('session present'):
+                    self.new_session()
                 protocol = "MQTTs (TLS)" if self.use_tls else "MQTT"
                 logger.info(f"✅ Connected to MQTT broker at {self.mqtt_host}:{self.mqtt_port} via {protocol}")
                 touch_health_file()
@@ -541,7 +556,7 @@ class MQTTTelemetryBridge:
                 logger.info("🔄 paho network loop will reconnect automatically (1-2s backoff)")
 
         def on_message(client, userdata, msg):
-            self.handle_telemetry_message(msg)
+            self.receive(msg)
             
         def on_subscribe(client, userdata, mid, granted_qos):
             logger.info(f"📬 Subscription confirmed with QoS {granted_qos}")
@@ -572,129 +587,180 @@ class MQTTTelemetryBridge:
             logger.error(f"❌ MQTT connection failed: {e}")
             return False
     
-    def handle_telemetry_message(self, msg):
-        """Process incoming telemetry message"""
-        try:
-            self.messages_received += 1
+    def new_session(self):
+        """The broker holds nothing from before: old packet ids mean nothing now."""
+        with self.ack_lock:
+            self.session += 1
+            self.unacked.clear()
 
-            # Cap payload size BEFORE any parsing/logging to avoid memory
-            # blow-ups and log flooding from misbehaving devices.
-            if len(msg.payload) > MAX_PAYLOAD_BYTES:
-                logger.warning(f"⚠️  Dropping oversize payload on {msg.topic}: "
-                               f"{len(msg.payload)} bytes > MAX_PAYLOAD_BYTES={MAX_PAYLOAD_BYTES}")
-                self.errors += 1
-                return
+    def receive(self, msg):
+        """Runs on the network thread: keep the message and return at once."""
+        with self.ack_lock:
+            if msg.dup and msg.mid in self.unacked:
+                return  # sent again while still in hand; the first copy answers
+            if msg.qos:
+                self.unacked.add(msg.mid)
+            session = self.session
+        self.messages_received += 1
+        self.inbox.put((session, msg))
 
-            # Extract device ID from topic (device(s)/{device_id}/telemetry or device(s)/{device_id}/data/{sensor})
-            topic_parts = msg.topic.split('/')
-            if len(topic_parts) < 3 or topic_parts[0] not in ['device', 'devices']:
-                logger.warning(f"⚠️  Invalid topic format: {msg.topic}")
+    def ack(self, session, msg):
+        with self.ack_lock:
+            if session != self.session:
                 return
-                
-            device_id = topic_parts[1]
-            message_type = topic_parts[2]  # telemetry, status, heartbeat
-            
-            # Parse JSON payload
+            self.unacked.discard(msg.mid)
+        self.client.ack(msg.mid, msg.qos)
+
+    def send_loop(self):
+        while self.running:
             try:
-                payload = json.loads(msg.payload.decode())
-            except json.JSONDecodeError as e:
-                logger.error(f"❌ Invalid JSON in message from {device_id}: {e}")
-                self.errors += 1
-                return
-            
-            logger.info(f"📨 Received {message_type} from {device_id}")
-            logger.debug(f"📨 Payload: {json.dumps(payload, indent=2)}")
-            
-            # Forward to API
-            if message_type == 'telemetry':
-                success = self.forward_telemetry_to_api(device_id, payload)
-            elif message_type == 'status':
-                success = self.forward_status_to_api(device_id, payload)
-            elif message_type == 'heartbeat':
-                success = self.forward_heartbeat_to_api(device_id, payload)
+                batch = [self.inbox.get(timeout=1)]
+            except queue.Empty:
+                continue
+            while len(batch) < MAX_BATCH:
+                try:
+                    batch.append(self.inbox.get_nowait())
+                except queue.Empty:
+                    break
+            try:
+                self.forward(batch)
+            except Exception as e:  # the thread must outlive one bad batch
+                logger.error(f"❌ Error forwarding a batch: {e}", exc_info=True)
+
+    def parse(self, msg):
+        """(device_id, message_type, payload), or None for a message that can never be stored."""
+        # Cap payload size BEFORE any parsing/logging to avoid memory
+        # blow-ups and log flooding from misbehaving devices.
+        if len(msg.payload) > MAX_PAYLOAD_BYTES:
+            logger.warning(f"⚠️  Dropping oversize payload on {msg.topic}: "
+                           f"{len(msg.payload)} bytes > MAX_PAYLOAD_BYTES={MAX_PAYLOAD_BYTES}")
+            return None
+        # device(s)/{device_id}/telemetry or device(s)/{device_id}/data/{sensor}
+        parts = msg.topic.split('/')
+        if len(parts) < 3 or parts[0] not in ['device', 'devices']:
+            logger.warning(f"⚠️  Invalid topic format: {msg.topic}")
+            return None
+        try:
+            payload = json.loads(msg.payload.decode())
+        except ValueError as e:
+            logger.error(f"❌ Invalid JSON in message from {parts[1]}: {e}")
+            return None
+        if not isinstance(payload, dict):
+            logger.error(f"❌ Message from {parts[1]} is not a JSON object")
+            return None
+        return parts[1], parts[2], payload
+
+    def forward(self, batch):
+        """Send one batch. Returns when every message in it is acknowledged, or on stop."""
+        readings = []
+        for session, msg in batch:
+            parsed = self.parse(msg)
+            if parsed and parsed[1] == 'telemetry':
+                try:
+                    body = self.telemetry_body(parsed[0], parsed[2])
+                except Exception as e:
+                    logger.error(f"❌ Cannot read the reading of {parsed[0]}: {e}")
+                else:
+                    # the same delivery gives the same key, so the API can tell a
+                    # repeat from a new reading with the same values
+                    key = hashlib.sha256(f"{msg.topic}|{msg.mid}|".encode() + msg.payload).hexdigest()
+                    readings.append((session, msg, {'key': key, 'redelivery': bool(msg.dup), 'body': body}))
+                    continue
+            if parsed and parsed[1] == 'status':
+                success = self.forward_status_to_api(parsed[0], parsed[2])
+            elif parsed and parsed[1] == 'heartbeat':
+                success = self.forward_heartbeat_to_api(parsed[0], parsed[2])
             else:
-                logger.warning(f"⚠️  Unknown message type: {message_type}")
-                return
-                
+                success = False
+                if parsed:
+                    logger.warning(f"⚠️  Unknown message type: {parsed[1]}")
             if success:
                 self.messages_forwarded += 1
-                logger.info(f"✅ Forwarded {message_type} for {device_id} to API")
             else:
                 self.errors += 1
-                logger.error(f"❌ Failed to forward {message_type} for {device_id}")
-                
-        except Exception as e:
-            logger.error(f"❌ Error processing message: {e}")
-            self.errors += 1
-    
-    def forward_telemetry_to_api(self, device_id, payload):
-        """Forward telemetry data to API"""
-        try:
-            # Fix the payload format for PSoC devices
-            fixed_payload = fix_telemetry_payload(payload)
-            
-            # Log if any fixes were applied
-            if fixed_payload != payload:
-                logger.info(f"🔧 Applied format fixes for device {device_id}")
-                logger.debug(f"   Original: {json.dumps(payload, indent=2)}")
-                logger.debug(f"   Fixed: {json.dumps(fixed_payload, indent=2)}")
-            
-            # Flatten nested telemetry data for API compatibility
-            flattened_data = flatten_telemetry_data(fixed_payload)
-            
-            # Log if flattening was needed
-            if flattened_data != fixed_payload:
-                logger.info(f"📊 Flattened nested telemetry data for device {device_id}")
-                logger.debug(f"   Before flattening: {json.dumps(fixed_payload, indent=2)}")
-                logger.debug(f"   After flattening: {json.dumps(flattened_data, indent=2)}")
-            
-            # Prepare telemetry data for general telemetry endpoint format
-            api_payload = {
-                "device_id": device_id,  # Required by /api/v1/telemetry endpoint
-                "data": flattened_data,  # Main telemetry data
-                "metadata": {
-                    "source": "mqtt_bridge_vault" if self.use_tls else "mqtt_bridge",
-                    "bridge_timestamp": datetime.now().isoformat(),
-                    "original_device_id": device_id,
-                    "pki_enabled": self.use_tls,
-                    "format_fixed": fixed_payload != payload,  # Track if fixes were applied
-                    "data_flattened": flattened_data != fixed_payload  # Track if flattening was applied
-                }
+            self.ack(session, msg)
+        self.send_readings(readings)
+
+    def send_readings(self, pending):
+        """Until the API has stored or refused every reading; nothing is given up."""
+        url = f"{self.api_base_url}/api/v1/telemetry/bridge/batch"
+        delay = 1
+        while pending:
+            results = None
+            try:
+                response = self.api_request('POST', url, {'messages': [item for _, _, item in pending]}, timeout=30)
+                if response is not None and response.status_code == 200:
+                    results = response.json()['results']
+                    if len(results) != len(pending):
+                        results = None
+                elif response is not None:
+                    logger.error(f"❌ API returned status {response.status_code} for a batch of {len(pending)}")
+            except Exception as e:
+                logger.error(f"❌ API not reachable: {e}")
+            if results is not None:
+                left = []
+                for (session, msg, item), result in zip(pending, results):
+                    if result.get('status') == 'retry':
+                        left.append((session, msg, item))
+                        continue
+                    if result.get('status') == 'stored':
+                        self.messages_forwarded += 1
+                    else:
+                        self.errors += 1
+                        logger.warning(f"⚠️  Not stored, {msg.topic}: {result.get('error')}")
+                    self.ack(session, msg)
+                if len(left) < len(pending):
+                    logger.info(f"✅ Forwarded {len(pending) - len(left)} readings to API")
+                    delay = 1
+                pending = left
+            if pending:
+                if not self.running:
+                    return
+                for _, _, item in pending:
+                    item['redelivery'] = True  # part of it may have been written
+                time.sleep(delay)
+                delay = min(delay * 2, 5)
+
+    def telemetry_body(self, device_id, payload):
+        """The reading as POST /api/v1/telemetry takes it."""
+        # Fix the payload format for PSoC devices
+        fixed_payload = fix_telemetry_payload(payload)
+
+        # Log if any fixes were applied
+        if fixed_payload != payload:
+            logger.info(f"🔧 Applied format fixes for device {device_id}")
+            logger.debug(f"   Original: {json.dumps(payload, indent=2)}")
+            logger.debug(f"   Fixed: {json.dumps(fixed_payload, indent=2)}")
+
+        # Flatten nested telemetry data for API compatibility
+        flattened_data = flatten_telemetry_data(fixed_payload)
+
+        # Log if flattening was needed
+        if flattened_data != fixed_payload:
+            logger.info(f"📊 Flattened nested telemetry data for device {device_id}")
+            logger.debug(f"   Before flattening: {json.dumps(fixed_payload, indent=2)}")
+            logger.debug(f"   After flattening: {json.dumps(flattened_data, indent=2)}")
+
+        # Prepare telemetry data for general telemetry endpoint format
+        api_payload = {
+            "device_id": device_id,  # Required by /api/v1/telemetry endpoint
+            "data": flattened_data,  # Main telemetry data
+            "metadata": {
+                "source": "mqtt_bridge_vault" if self.use_tls else "mqtt_bridge",
+                "bridge_timestamp": datetime.now().isoformat(),
+                "original_device_id": device_id,
+                "pki_enabled": self.use_tls,
+                "format_fixed": fixed_payload != payload,  # Track if fixes were applied
+                "data_flattened": flattened_data != fixed_payload  # Track if flattening was applied
             }
-            
-            # The API decides whether to trust the device's own time; without one
-            # it uses the time of arrival.
-            reported = payload.get('timestamp') if isinstance(payload, dict) else None
-            if reported is not None:
-                api_payload['device_timestamp'] = reported
+        }
 
-            # Use the general telemetry endpoint that supports API key or mTLS authentication.
-            # api_request() handles auth, 401-invalidate-and-retry-once, and headers.
-            url = f"{self.api_base_url}/api/v1/telemetry"
-
-            response = self.api_request('POST', url, api_payload)
-            if response is None:
-                return False
-
-            if response.status_code in [200, 201]:
-                logger.debug(f"✅ Telemetry forwarded successfully for {device_id}")
-                return True
-            else:
-                logger.error(f"❌ API returned status {response.status_code}: {response.text}")
-                # Log the request details for debugging
-                logger.debug(f"   Request URL: {url}")
-                logger.debug(f"   Request payload: {json.dumps(api_payload, indent=2)}")
-                return False
-                
-        except requests.exceptions.Timeout:
-            logger.error(f"⏰ Timeout forwarding telemetry for {device_id}")
-            return False
-        except requests.exceptions.ConnectionError:
-            logger.error(f"🔌 Connection error forwarding telemetry for {device_id}")
-            return False
-        except Exception as e:
-            logger.error(f"❌ Error forwarding telemetry for {device_id}: {e}")
-            return False
+        # The API decides whether to trust the device's own time; without one
+        # it uses the time of arrival.
+        reported = payload.get('timestamp') if isinstance(payload, dict) else None
+        if reported is not None:
+            api_payload['device_timestamp'] = reported
+        return api_payload
     
     def forward_status_to_api(self, device_id, payload):
         """Forward device status updates to API"""
@@ -804,6 +870,7 @@ class MQTTTelemetryBridge:
         # Start statistics thread
         stats_thread = threading.Thread(target=self.stats_worker, daemon=True)
         stats_thread.start()
+        threading.Thread(target=self.send_loop, daemon=True).start()
         
         try:
             # Start MQTT loop

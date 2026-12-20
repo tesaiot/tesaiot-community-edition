@@ -187,86 +187,7 @@ class TelemetryTimescaleIntegration:
             with conn.cursor() as cursor:
                 # For generic table, we store everything in JSONB
                 if table_name == 'telemetry_generic':
-                    if not self._schema_ready:
-                        # Every API worker prepares the tables with its first sample. At the
-                        # same moment, CREATE ... IF NOT EXISTS fails or deadlocks and the
-                        # sample is lost, so they take turns until the commit.
-                        cursor.execute("SELECT pg_advisory_xact_lock(hashtext('tesaiot.telemetry_schema'))")
-                        # Ensure table exists (should already exist from initialization)
-                        cursor.execute("""
-                            CREATE TABLE IF NOT EXISTS telemetry_generic (
-                                time TIMESTAMPTZ NOT NULL,
-                                device_id TEXT NOT NULL,
-                                device_type VARCHAR(255),
-                                organization_id VARCHAR(255),
-                                data JSONB,
-                                metadata JSONB
-                            );
-
-                            SELECT create_hypertable('telemetry_generic', 'time', if_not_exists => TRUE);
-                        """)
-                    
-                        # Create indexes if not exist
-                        cursor.execute("""
-                            CREATE INDEX IF NOT EXISTS idx_telemetry_generic_device_id 
-                            ON telemetry_generic(device_id, time DESC);
-                        
-                            CREATE INDEX IF NOT EXISTS idx_telemetry_generic_device_type 
-                            ON telemetry_generic(device_type, time DESC);
-                        
-                            CREATE INDEX IF NOT EXISTS idx_telemetry_generic_org 
-                            ON telemetry_generic(organization_id, time DESC);
-                        """)
-                    
-                    # Device IDs are arbitrary strings (e.g. "test-sensor-001"),
-                    # not UUIDs, so device_id is stored as TEXT (see CREATE above)
-                    # and inserted as-is.
-                    insert_sql = """
-                        INSERT INTO telemetry_generic (time, device_id, device_type, organization_id, data, metadata)
-                        VALUES (%s, %s, %s, %s, %s, %s)
-                    """
-
-                    cursor.execute(insert_sql, (
-                        timestamp,
-                        device_id,
-                        device_type,
-                        organization_id or 'default',
-                        json.dumps(data),
-                        json.dumps(metadata) if metadata else json.dumps({})
-                    ))
-
-                    # ✅ DUAL STORAGE: Also write to device_telemetry (metric_name/metric_value format) for BDH AI
-                    # a metric the table refuses must not undo the row above
-                    cursor.execute("SAVEPOINT metrics")
-                    try:
-                        self._store_metrics_format(cursor, device_id, timestamp, data, metadata, organization_id)
-                        cursor.execute("RELEASE SAVEPOINT metrics")
-                    except Exception as e:
-                        logger.warning(f"Failed to store metrics format: {e}")
-                        cursor.execute("ROLLBACK TO SAVEPOINT metrics")
-
-                    if not self._schema_ready:
-                        # Also update device metadata table (created on demand; a
-                        # missing table here must not roll back the telemetry write).
-                        cursor.execute("""
-                            CREATE TABLE IF NOT EXISTS device_telemetry_metadata (
-                                device_type VARCHAR(255) PRIMARY KEY,
-                                table_name VARCHAR(255),
-                                schema_definition JSONB,
-                                created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-                                updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
-                            );
-                        """)
-                    cursor.execute("""
-                        INSERT INTO device_telemetry_metadata (device_type, table_name, schema_definition)
-                        VALUES (%s, %s, %s)
-                        ON CONFLICT (device_type) DO UPDATE
-                        SET updated_at = CURRENT_TIMESTAMP
-                    """, (
-                        device_type,
-                        f'telemetry_{device_type.lower()}',
-                        json.dumps({'fields': list(data.keys())})
-                    ))
+                    self._write_generic(cursor, device_id, device_type, timestamp, data, metadata, organization_id)
                 else:
                     # Legacy path for specific tables (kept for backward compatibility)
                     # Get table columns
@@ -335,6 +256,142 @@ class TelemetryTimescaleIntegration:
                 pass  # no connection to roll back
             return False
     
+    def _write_generic(self, cursor, device_id, device_type, timestamp, data, metadata, organization_id=None):
+        """One reading into telemetry_generic and device_telemetry. The caller commits."""
+        if not self._schema_ready:
+            # Every API worker prepares the tables with its first sample. At the
+            # same moment, CREATE ... IF NOT EXISTS fails or deadlocks and the
+            # sample is lost, so they take turns until the commit.
+            cursor.execute("SELECT pg_advisory_xact_lock(hashtext('tesaiot.telemetry_schema'))")
+            # Ensure table exists (should already exist from initialization)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS telemetry_generic (
+                    time TIMESTAMPTZ NOT NULL,
+                    device_id TEXT NOT NULL,
+                    device_type VARCHAR(255),
+                    organization_id VARCHAR(255),
+                    data JSONB,
+                    metadata JSONB
+                );
+
+                SELECT create_hypertable('telemetry_generic', 'time', if_not_exists => TRUE);
+            """)
+
+            # Create indexes if not exist
+            cursor.execute("""
+                CREATE INDEX IF NOT EXISTS idx_telemetry_generic_device_id 
+                ON telemetry_generic(device_id, time DESC);
+
+                CREATE INDEX IF NOT EXISTS idx_telemetry_generic_device_type 
+                ON telemetry_generic(device_type, time DESC);
+
+                CREATE INDEX IF NOT EXISTS idx_telemetry_generic_org 
+                ON telemetry_generic(organization_id, time DESC);
+            """)
+
+        # Device IDs are arbitrary strings (e.g. "test-sensor-001"),
+        # not UUIDs, so device_id is stored as TEXT (see CREATE above)
+        # and inserted as-is.
+        insert_sql = """
+            INSERT INTO telemetry_generic (time, device_id, device_type, organization_id, data, metadata)
+            VALUES (%s, %s, %s, %s, %s, %s)
+        """
+
+        cursor.execute(insert_sql, (
+            timestamp,
+            device_id,
+            device_type,
+            organization_id or 'default',
+            json.dumps(data),
+            json.dumps(metadata) if metadata else json.dumps({})
+        ))
+
+        # ✅ DUAL STORAGE: Also write to device_telemetry (metric_name/metric_value format) for BDH AI
+        # a metric the table refuses must not undo the row above
+        cursor.execute("SAVEPOINT metrics")
+        try:
+            self._store_metrics_format(cursor, device_id, timestamp, data, metadata, organization_id)
+            cursor.execute("RELEASE SAVEPOINT metrics")
+        except Exception as e:
+            logger.warning(f"Failed to store metrics format: {e}")
+            cursor.execute("ROLLBACK TO SAVEPOINT metrics")
+
+        if not self._schema_ready:
+            # Also update device metadata table (created on demand; a
+            # missing table here must not roll back the telemetry write).
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS device_telemetry_metadata (
+                    device_type VARCHAR(255) PRIMARY KEY,
+                    table_name VARCHAR(255),
+                    schema_definition JSONB,
+                    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+                );
+            """)
+        cursor.execute("""
+            INSERT INTO device_telemetry_metadata (device_type, table_name, schema_definition)
+            VALUES (%s, %s, %s)
+            ON CONFLICT (device_type) DO UPDATE
+            SET updated_at = CURRENT_TIMESTAMP
+        """, (
+            device_type,
+            f'telemetry_{device_type.lower()}',
+            json.dumps({'fields': list(data.keys())})
+        ))
+
+    def store_batch(self, rows):
+        """Store many readings in one transaction.
+
+        "written", "present" (a repeat that is already there) or "failed" (the
+        database refuses this reading) for each row. Raises when the database
+        cannot be used, with nothing committed.
+        """
+        import psycopg2
+        from ..core.database import get_db, get_postgres
+
+        conn = get_postgres()
+        if not conn:
+            raise RuntimeError('TimescaleDB not available')
+        outcomes = []
+        try:
+            with conn.cursor() as cursor:
+                for row in rows:
+                    device_type = row['device_type']
+                    if device_type is None:
+                        known = get_db().device_auth.find_one({'device_id': row['device_id']}) or {}
+                        device_type = known.get('device_type', 'sensor')
+                    cursor.execute("SAVEPOINT reading")
+                    try:
+                        if row['check']:
+                            cursor.execute(
+                                "SELECT 1 FROM telemetry_generic WHERE device_id = %s AND time = %s "
+                                "AND data = %s::jsonb LIMIT 1",
+                                (row['device_id'], row['timestamp'], json.dumps(row['data'])))
+                            if cursor.fetchone():
+                                outcomes.append('present')
+                                cursor.execute("RELEASE SAVEPOINT reading")
+                                continue
+                        self._write_generic(cursor, row['device_id'], device_type, row['timestamp'],
+                                            row['data'], row['metadata'], row['organization_id'])
+                        cursor.execute("RELEASE SAVEPOINT reading")
+                        outcomes.append('written')
+                    except (psycopg2.OperationalError, psycopg2.InterfaceError):
+                        raise
+                    except Exception as e:
+                        logger.error(f"TimescaleDB refused a reading of {row['device_id']}: {e}")
+                        cursor.execute("ROLLBACK TO SAVEPOINT reading")
+                        outcomes.append('failed')
+            conn.commit()
+        except Exception:
+            try:
+                conn.rollback()
+            except Exception:
+                pass  # no connection to roll back
+            raise
+        if 'written' in outcomes:
+            self._schema_ready = True
+        return outcomes
+
     def _flatten_data(self, data: Dict[str, Any]) -> Dict[str, Any]:
         """
         Flatten nested data structure

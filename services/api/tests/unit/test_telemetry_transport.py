@@ -32,6 +32,7 @@ WRITERS = [
     'api/api/controllers/device_api.py', 'api/api/controllers/device_api_key.py',
     'api/api/controllers/device_auth.py', 'api/api/controllers/telemetry.py',
     'api/api/services/device_auth_service.py', 'api/api/services/device_service.py',
+    'api/api/services/relay_ingest.py',
     'mqtt-bridge/mqtt_telemetry_bridge.py',
 ]
 SERVICES = Path(__file__).resolve().parents[3]

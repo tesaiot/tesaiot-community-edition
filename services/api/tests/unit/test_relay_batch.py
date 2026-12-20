@@ -1,0 +1,204 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Readings from the MQTT bridge in batches: stored once, acknowledged only when stored."""
+import importlib.util
+import sys
+import types
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+SERVICES = Path(__file__).resolve().parents[3]
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+relay = load('relay_ingest_under_test', SERVICES / 'api' / 'api' / 'services' / 'relay_ingest.py')
+
+
+class Collection:
+    def __init__(self, documents=()):
+        self.documents = list(documents)
+
+    def find(self, query):
+        (field, wanted), = query.items()
+        return [document for document in self.documents if document.get(field) in wanted['$in']]
+
+    def insert_many(self, documents, ordered=True):
+        self.documents.extend(documents)
+
+    def create_index(self, *args, **kwargs):
+        pass
+
+
+class Database:
+    def __init__(self):
+        self.devices = Collection([{'device_id': 'a', 'organization_id': 'o1'},
+                                   {'device_id': 'other', 'organization_id': 'o2'}])
+        self.telemetry = Collection()
+
+
+class Series:
+    def __init__(self):
+        self.rows, self.down = [], False
+
+    def __call__(self, rows):
+        if self.down:
+            raise RuntimeError('not available')
+        outcomes = []
+        for row in rows:
+            same = (row['device_id'], row['timestamp'], row['data'])
+            if row['check'] and same in self.rows:
+                outcomes.append('present')
+            else:
+                self.rows.append(same)
+                outcomes.append('written')
+        return outcomes
+
+
+def validate(body):
+    if not body.get('data'):
+        return False, 'data field is required', None
+    return True, None, {'device_id': body['device_id'], 'data': body['data'], 'metadata': {},
+                        'timestamp': datetime.now(timezone.utc), 'received_at': datetime.now(timezone.utc)}
+
+
+def message(key, device='a', value=1, redelivery=False):
+    return {'key': key, 'redelivery': redelivery, 'body': {'device_id': device, 'data': {'v': value}}}
+
+
+dropped = []
+
+
+def send(db, series, messages, may_send=lambda device: True):
+    return relay.store(db, messages, validate, may_send, lambda r: (r['data'], r['metadata']), series,
+                       dropped.append)
+
+
+def statuses(results):
+    return [result['status'] for result in results]
+
+
+def test_every_reading_is_answered_in_order():
+    db, series = Database(), Series()
+    bad = {'key': 'k2', 'body': {'device_id': 'a', 'data': {}}}
+    results, added = send(db, series, [message('k1'), bad, {'body': {}}, message('k3', value=3)])
+    assert statuses(results) == ['stored', 'rejected', 'rejected', 'stored']
+    assert [d['data'] for d in db.telemetry.documents] == [{'v': 1}, {'v': 3}]
+    assert len(added) == len(series.rows) == 2
+    assert 'a' in dropped  # the read routes forget what they cached
+
+
+def test_a_device_the_sender_may_not_write_for_is_refused():
+    db, series = Database(), Series()
+    results, _ = send(db, series, [message('k1'), message('k2', device='other')],
+                      may_send=lambda device: device['organization_id'] == 'o1')
+    assert statuses(results) == ['stored', 'rejected']
+    assert [d['device_id'] for d in db.telemetry.documents] == ['a']
+
+
+def test_a_repeat_is_not_written_twice():
+    db, series = Database(), Series()
+    send(db, series, [message('k1')])
+    results, added = send(db, series, [message('k1', redelivery=True)])
+    assert statuses(results) == ['stored'] and added == []
+    assert len(db.telemetry.documents) == len(series.rows) == 1
+
+
+def test_equal_values_that_are_not_a_repeat_are_both_kept():
+    db, series = Database(), Series()
+    send(db, series, [message('k1')])
+    send(db, series, [message('k1')])  # a later packet that reuses the id is not flagged
+    assert len(db.telemetry.documents) == len(series.rows) == 2
+
+
+def test_when_the_time_series_store_is_down_nothing_is_reported_stored_and_the_retry_completes():
+    db, series = Database(), Series()
+    series.down = True
+    with pytest.raises(RuntimeError):
+        send(db, series, [message('k1')])
+    series.down = False
+    results, added = send(db, series, [message('k1', redelivery=True)])
+    assert statuses(results) == ['stored'] and len(added) == 1
+    assert len(db.telemetry.documents) == len(series.rows) == 1
+
+
+class Msg:
+    def __init__(self, mid, payload=b'{"v": 1}', dup=False, topic='device/a/telemetry'):
+        self.mid, self.payload, self.dup, self.topic, self.qos = mid, payload, dup, topic, 1
+
+
+@pytest.fixture
+def bridge(monkeypatch):
+    requests = types.ModuleType('requests')
+    requests.exceptions = types.SimpleNamespace(Timeout=TimeoutError, ConnectionError=ConnectionError)
+    paho = types.ModuleType('paho')
+    paho.mqtt = types.ModuleType('paho.mqtt')
+    paho.mqtt.client = types.ModuleType('paho.mqtt.client')
+    for name, module in (('requests', requests), ('paho', paho),
+                         ('paho.mqtt', paho.mqtt), ('paho.mqtt.client', paho.mqtt.client)):
+        monkeypatch.setitem(sys.modules, name, module)
+    monkeypatch.setenv('BRIDGE_API_USER', 'bridge@localhost')
+    monkeypatch.setenv('BRIDGE_API_PASSWORD', 'not-a-real-password')
+    module = load('bridge_under_test_batch', SERVICES / 'mqtt-bridge' / 'mqtt_telemetry_bridge.py')
+    monkeypatch.setattr(module.signal, 'signal', lambda *a: None)
+    monkeypatch.setattr(module.time, 'sleep', lambda seconds: None)
+    instance = module.MQTTTelemetryBridge()
+    instance.running = True
+    instance.acked, instance.sent, instance.answers = [], [], []
+    instance.client = types.SimpleNamespace(ack=lambda mid, qos: instance.acked.append(mid))
+
+    def api_request(method, url, payload, timeout=10):
+        instance.sent.append([(item['key'], item['redelivery']) for item in payload['messages']])
+        answer = instance.answers.pop(0)
+        if answer is None:
+            assert instance.acked == [], 'acknowledged before the API stored it'
+            raise ConnectionError()
+        return types.SimpleNamespace(status_code=200, json=lambda: {'results': [{'status': s} for s in answer]})
+
+    instance.api_request = api_request
+    return instance
+
+
+def queued(instance):
+    batch = []
+    while not instance.inbox.empty():
+        batch.append(instance.inbox.get())
+    return batch
+
+
+def test_nothing_is_acknowledged_until_the_api_stored_it(bridge):
+    for mid in (1, 2):
+        bridge.receive(Msg(mid))
+    bridge.answers = [None, ['stored', 'retry'], ['stored']]
+    bridge.forward(queued(bridge))
+    assert bridge.acked == [1, 2]
+    keys = [key for key, _ in bridge.sent[0]]
+    assert bridge.sent[1] == [(keys[0], True), (keys[1], True)]  # the same keys, marked as repeats
+    assert bridge.sent[2] == [(keys[1], True)]
+
+
+def test_a_message_that_can_never_be_stored_is_acknowledged_and_counted(bridge):
+    bridge.receive(Msg(1, payload=b'not json'))
+    bridge.forward(queued(bridge))
+    assert bridge.acked == [1] and bridge.errors == 1 and bridge.sent == []
+
+
+def test_a_copy_sent_again_while_in_hand_is_not_queued_twice(bridge):
+    bridge.receive(Msg(1))
+    bridge.receive(Msg(1, dup=True))
+    assert len(queued(bridge)) == 1
+
+
+def test_after_the_broker_lost_the_session_old_ids_are_not_acknowledged(bridge):
+    bridge.receive(Msg(1))
+    old = queued(bridge)
+    bridge.new_session()
+    bridge.answers = [['stored']]
+    bridge.forward(old)
+    assert bridge.acked == []

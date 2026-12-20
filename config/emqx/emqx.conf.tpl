@@ -207,6 +207,46 @@ listeners.ssl.servertls {
   }
 }
 
+## The MQTT bridge's own listener, inside the Docker network only (not published).
+## Readings wait in the broker while the API is unavailable or the bridge
+## restarts, so this client's queue is far longer than a device's. They are kept
+## in memory: a broker that stops loses them.
+zones {
+  bridge {
+    mqtt {
+      max_mqueue_len = 20000
+    }
+  }
+}
+listeners.ssl.bridge {
+  bind = "0.0.0.0:8885"
+  zone = bridge
+  max_connections = 1024000
+  ssl_options {
+    keyfile = "/opt/emqx/etc/certs/key.pem"
+    certfile = "/opt/emqx/etc/certs/cert-with-chain.pem"
+    cacertfile = "/opt/emqx/etc/certs/vault-ca-bundle.pem"
+    verify = "verify_none"
+    fail_if_no_peer_cert = false
+    versions = ["tlsv1.2", "tlsv1.3"]
+    ciphers = [
+      "TLS_AES_256_GCM_SHA384",
+      "TLS_AES_128_GCM_SHA256",
+      "TLS_CHACHA20_POLY1305_SHA256",
+      "ECDHE-RSA-AES256-GCM-SHA384",
+      "ECDHE-RSA-AES128-GCM-SHA256",
+      "ECDHE-RSA-CHACHA20-POLY1305",
+      "ECDHE-ECDSA-AES256-GCM-SHA384",
+      "ECDHE-ECDSA-AES128-GCM-SHA256",
+      "ECDHE-ECDSA-CHACHA20-POLY1305",
+      "DHE-RSA-AES256-GCM-SHA384",
+      "DHE-RSA-AES128-GCM-SHA256",
+      "AES256-GCM-SHA384",
+      "AES128-GCM-SHA256"
+    ]
+  }
+}
+
 ## WebSocket-over-TLS listener (server TLS only).
 listeners.wss.default {
   bind = "0.0.0.0:8084"

@@ -29,6 +29,7 @@ from ..utils.device_time import resolve_time, unreadable
 from ..utils.timefmt import iso_from_utc_naive
 from ..services.telemetry_cache_service import invalidate_telemetry_cache_on_ingest
 from ..services.telemetry_transport import transport_of
+from ..services import relay_ingest
 
 # Protected Update (OTA) is out of scope for the Community Edition.
 logger = logging.getLogger(__name__)
@@ -43,6 +44,8 @@ def broadcast_telemetry_websocket(device_id, timestamp, data, metadata, organiza
 
 MAX_TELEMETRY_SIZE = 10 * 1024 * 1024
 MAX_BATCH_SIZE = 1000
+# One request of the MQTT bridge.
+MAX_RELAY_BATCH = 100
 
 def convert_device_telemetry_format(device_data):
     try:
@@ -1094,6 +1097,79 @@ def test_mtls_authentication():
             'code': 'MTLS_TEST_ERROR',
             'message': str(e)
         }), 500
+
+def _relay_series(rows):
+    """Time-series copy of a batch: "written", "present" or "failed" for each row."""
+    from ..services.telemetry_timescale_integration import get_telemetry_timescale_integration
+    integration = get_telemetry_timescale_integration()
+    if integration and integration.enabled:
+        return integration.store_batch(rows)
+    return ['written' if store_timescaledb_metrics(row['device_id'], row['timestamp'], row['data'],
+                                                   row['metadata'], row['organization_id']) else 'failed'
+            for row in rows]
+
+
+def _drop_read_cache(device_id):
+    try:
+        invalidate_telemetry_cache_on_ingest(device_id)
+    except Exception as e:  # never fail a write that succeeded
+        logger.warning(f"Could not drop the telemetry read cache for {device_id}: {e}")
+
+
+def _after_relay(db, added):
+    """What one request does after storing, once per batch where that is enough."""
+    by_device = {}
+    for reading in added:
+        by_device.setdefault(reading['device_id'], []).append(reading)
+    for device_id, readings in by_device.items():
+        latest = readings[-1]
+        try:
+            cache_latest_telemetry(device_id, latest['timestamp'], latest['data'])
+            for reading in readings:
+                broadcast_telemetry_websocket(device_id, reading['timestamp'],
+                                              flatten_telemetry_data(reading['data']), reading['metadata'],
+                                              reading['organization_id'], 'api')
+            if latest['device']:
+                db.devices.update_one(
+                    {'_id': latest['device']['_id']},
+                    {'$set': {'last_seen': latest['received_at'], 'last_telemetry': latest['received_at']},
+                     '$inc': {'telemetry_count': len(readings)}})
+        except Exception as e:
+            logger.warning(f"Stored, but the records of {device_id} were not updated: {e}")
+
+
+@telemetry_bp.route('/api/v1/telemetry/bridge/batch', methods=['POST'])
+@require_telemetry_ingest
+@validate_request_size(max_size=MAX_TELEMETRY_SIZE)
+def submit_bridge_batch():
+    """Readings the MQTT bridge collected; see services/relay_ingest.py.
+
+    {"messages": [{"key": "...", "redelivery": false, "body": {as POST /api/v1/telemetry}}]}
+    """
+    if getattr(g, 'auth_method', None) != 'service_relay':
+        return jsonify({'error': 'Only the MQTT bridge sends here', 'code': 'AUTH_FORBIDDEN'}), 403
+    body = request.get_json(silent=True)
+    messages = body.get('messages') if isinstance(body, dict) else None
+    if not isinstance(messages, list) or not 0 < len(messages) <= MAX_RELAY_BATCH:
+        return jsonify({'error': f'messages must hold 1 to {MAX_RELAY_BATCH} items', 'code': 'VALIDATION_ERROR'}), 400
+    try:
+        db = get_db()
+        results, added = relay_ingest.store(
+            db, messages,
+            validate=validate_telemetry_data,
+            may_send=lambda device: access_guard.key_may_send_for(g.get('api_key'), g.get('device_id'), device),
+            series_form=lambda reading: (flatten_telemetry_data(reading['data']),
+                                         _server_transport(reading['metadata'])),
+            write_series=_relay_series,
+            drop_telemetry_read_cache=_drop_read_cache)
+    except Exception as e:
+        logger.error(f"Batch of {len(messages)} readings not stored: {e}")
+        return jsonify({'error': 'Storage unavailable', 'code': 'STORE_UNAVAILABLE'}), 503
+    _after_relay(db, added)
+    stored = sum(1 for result in results if result['status'] == 'stored')
+    logger.info(f"Bridge batch: {stored} stored, {len(results) - stored} refused")
+    return jsonify({'results': results}), 200
+
 
 @telemetry_bp.route('/api/v1/telemetry/health', methods=['GET'])
 def telemetry_health():
