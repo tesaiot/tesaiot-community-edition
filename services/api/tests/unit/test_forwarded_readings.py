@@ -5,6 +5,7 @@
 proxy or the bridge route, and by a gateway for the devices behind it."""
 
 import asyncio
+import hashlib
 import types
 
 import pytest
@@ -118,6 +119,49 @@ class TestPhoneProxy:
     def test_not_a_user_who_may_only_view(self, api, client):
         assert self.send(api, client, user='viewer@one.test').status_code == 403
         assert api.db.telemetry.inserted == []
+
+
+class TestStandardKey:
+    """A key that names no device, as older installations issued them."""
+
+    KEY = 'standard-key-of-one'
+
+    class _Keys:
+        def __init__(self, organization):
+            self.record = {'name': 'old key', **({'organization_id': organization} if organization else {})}
+
+        def find_one(self, query, *_):
+            wanted = hashlib.sha256(TestStandardKey.KEY.encode()).hexdigest()
+            return dict(self.record) if query.get('key_hash') == wanted else None
+
+        def update_one(self, *_, **__):
+            pass
+
+    def send(self, api, client, endpoint, devices, organization='org-1'):
+        api.db.api_keys = self._Keys(organization)
+        rule = next(r.rule for r in client.application.url_map.iter_rules() if r.endpoint == endpoint)
+        readings = [{'device_id': d, 'data': {'t': 1}, 'activity': 'idle'} for d in devices]
+        body = {'telemetry': readings} if endpoint.endswith('batch') else readings[0]
+        return client.post(rule, headers={'X-API-KEY': self.KEY}, json=body)
+
+    SINGLE = ['telemetry.submit_telemetry', 'telemetry.submit_device_telemetry']
+
+    @pytest.mark.parametrize('endpoint', SINGLE)
+    def test_for_a_device_of_its_organization(self, api, client, endpoint):
+        assert self.send(api, client, endpoint, ['pump-1']).status_code == 200
+        assert [row[:2] for row in api.stored] == [('pump-1', 'org-1')]
+
+    @pytest.mark.parametrize('endpoint', SINGLE)
+    @pytest.mark.parametrize('device, organization', [('theirs-1', 'org-1'), ('nothing-1', 'org-1'),
+                                                      ('pump-1', None), ('child-1', None)])
+    def test_not_for_any_other(self, api, client, endpoint, device, organization):
+        assert self.send(api, client, endpoint, [device], organization).status_code == 404
+        assert api.stored == []
+
+    def test_a_batch_stores_only_the_organizations_own(self, api, client):
+        answer = self.send(api, client, 'telemetry.submit_telemetry_batch', ['theirs-1', 'pump-1'])
+        assert [row[:2] for row in api.stored] == [('pump-1', 'org-1')]
+        assert answer.get_json()['results']['errors'] == [{'index': 0, 'error': 'Device not found'}]
 
 
 class TestBridgeRoute:
