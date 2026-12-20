@@ -93,19 +93,22 @@ def test_redis_drops_what_ends_soonest():
         assert re.search(r'- --maxmemory-policy\s+- volatile-ttl\n', compose.read())
 
 
-@pytest.mark.parametrize('recorded, status', [(True, 200), (False, 503)])
-def test_the_logout_route_answers_what_happened(monkeypatch, recorded, status):
-    def require_auth(route):
+def route(monkeypatch, recorded):
+    """controllers/auth.py for a signed-in member, with a record that is or is not written."""
+    pytest.importorskip('bcrypt')
+
+    def require_auth(view):
         def signed_in():
             flask.g.current_user = {'_id': 'u1', 'email': 'member@one.test'}
-            return route()
-        signed_in.__name__ = route.__name__
+            flask.g.token_payload = {}
+            return view()
+        signed_in.__name__ = view.__name__
         return signed_in
 
-    pytest.importorskip('bcrypt')
     api = Api('ce_api_sign_out_route')
     keep = lambda f: f
-    api.stand_in('core.auth', require_auth=require_auth, blacklist_token=lambda *_: recorded)
+    api.stand_in('core.auth', require_auth=require_auth, blacklist_token=lambda *_: recorded,
+                 generate_token=lambda *a, **k: 'renewed')
     api.stand_in('core.database', get_db=lambda: None, get_redis=lambda: Redis(), get_vault=lambda: None)
     api.stand_in('core.rbac')
     api.stand_in('core.config')
@@ -117,5 +120,18 @@ def test_the_logout_route_answers_what_happened(monkeypatch, recorded, status):
     monkeypatch.setenv('JWT_SECRET', SECRET)
     app = flask.Flask('sign-out-route')
     app.register_blueprint(api.load('controllers.auth').auth_bp)
-    answer = app.test_client().post('/logout', headers={'Authorization': 'Bearer anything'})
+    client = app.test_client()
+    return lambda path: client.post(path, headers={'Authorization': 'Bearer anything'})
+
+
+@pytest.mark.parametrize('recorded, status', [(True, 200), (False, 503)])
+def test_the_logout_route_answers_what_happened(monkeypatch, recorded, status):
+    answer = route(monkeypatch, recorded)('/logout')
     assert answer.status_code == status, answer.get_json()
+
+
+@pytest.mark.parametrize('recorded, status, token', [(True, 200, 'renewed'), (False, 503, None)])
+def test_no_new_token_while_the_old_one_still_works(monkeypatch, recorded, status, token):
+    answer = route(monkeypatch, recorded)('/refresh')
+    assert answer.status_code == status, answer.get_json()
+    assert answer.get_json().get('token') == token

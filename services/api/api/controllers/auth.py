@@ -519,6 +519,7 @@ def refresh_token():
     Returns:
         200: New token
         401: Invalid token / session lifetime exceeded
+        503: The old token could not be ended, so no new one is handed out
     """
     # Absolute session lifetime check (anti indefinite sliding session)
     token_payload = getattr(g, 'token_payload', None) or {}
@@ -550,12 +551,13 @@ def refresh_token():
         'organization_id': g.current_user.get('organization_id', '')
     }, session_start=session_start)
     
-    # Blacklist old token
+    # Blacklist old token. No new token unless the old one can no longer be used.
     auth_header = request.headers.get('Authorization')
     if auth_header:
         try:
             old_token = auth_header.split(' ')[1]
-            blacklist_token(old_token)
+            if not blacklist_token(old_token):
+                return jsonify({'error': 'The session could not be renewed. Please try again.'}), 503
         except Exception as e:
             logger.error(f"Error blacklisting old token: {e}")
     
