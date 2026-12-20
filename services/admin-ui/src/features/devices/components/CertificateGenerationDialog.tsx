@@ -1699,8 +1699,8 @@ export const CertificateGenerationDialog: React.FC<CertificateGenerationDialogPr
                     </Button>
                     )}
 
-                    {/* Only show public key download for Vault PKI certificates */}
-                    {device && !isCSRDevice() && (
+                    {/* The public key is offered once one is registered, for Vault PKI certificates */}
+                    {hasRegisteredKey && !isCSRDevice() && (
                       <Button
                         variant="outline"
                         className="w-full justify-between group"
