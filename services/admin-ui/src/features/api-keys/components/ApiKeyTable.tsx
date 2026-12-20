@@ -89,6 +89,8 @@ interface ApiKey {
   last_used_at: string | null;
   expires_at: string;
   status: 'active' | 'suspended' | 'revoked';
+  /** issued by an older installation: it can only be revoked */
+  legacy?: boolean;
   usage_limits: {
     requests_per_minute: number;
     requests_per_day: number;
@@ -178,7 +180,8 @@ export function ApiKeyTable({
             <TableRow key={apiKey.id}>
               <TableCell>
                 <div>
-                  <div className="font-medium">{apiKey.name}</div>
+                  <div className="font-medium">{apiKey.name || '-'}</div>
+                  {apiKey.legacy && <Badge variant="outline" className="text-xs">Older key</Badge>}
                   {apiKey.description && (
                     <div className="text-sm text-muted-foreground">
                       {apiKey.description}
@@ -212,12 +215,12 @@ export function ApiKeyTable({
               </TableCell>
               <TableCell>
                 <div className="text-sm">
-                  {format(new Date(apiKey.created_at), 'MMM d, yyyy')}
+                  {apiKey.created_at ? format(new Date(apiKey.created_at), 'MMM d, yyyy') : '-'}
                 </div>
               </TableCell>
               <TableCell>
                 <div className="text-sm">
-                  {format(new Date(apiKey.expires_at), 'MMM d, yyyy')}
+                  {apiKey.expires_at ? format(new Date(apiKey.expires_at), 'MMM d, yyyy') : '-'}
                 </div>
               </TableCell>
               <TableCell>{getStatusBadge(apiKey.status)}</TableCell>
@@ -233,14 +236,14 @@ export function ApiKeyTable({
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
                       onClick={() => onViewUsage(apiKey.id)}
-                      disabled={apiKey.status !== 'active'}
+                      disabled={apiKey.status !== 'active' || apiKey.legacy}
                     >
                       <Activity className="h-4 w-4 mr-2" />
                       View Usage
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       onClick={() => onRotate(apiKey.id)}
-                      disabled={apiKey.status !== 'active'}
+                      disabled={apiKey.status !== 'active' || apiKey.legacy}
                     >
                       <RotateCw className="h-4 w-4 mr-2" />
                       Rotate Key

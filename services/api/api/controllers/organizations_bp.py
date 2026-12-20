@@ -30,6 +30,7 @@ from flask import Blueprint, jsonify, g, request
 from ..core.config import Config
 from ..core.exceptions import NotFoundError
 from ..core.auth import require_auth
+from ..core.access_guard import crosses_organizations
 from ..services import organization_service
 from ..services import org_api_key_service
 
@@ -190,11 +191,22 @@ def _caller_org_id():
     return user.get('organization_id') or Config.DEFAULT_ORG_ID
 
 
+def _older_keys_access():
+    """(may manage the keys of older installations, also those of no organization)"""
+    user = getattr(g, 'current_user', None) or {}
+    role = user.get('role')
+    system = crosses_organizations(user) or (role == 'admin' and _caller_org_id() == Config.DEFAULT_ORG_ID)
+    return system or role in ('organization_admin', 'org_admin', 'admin'), system
+
+
 @organizations_bp.route('/<org_id>/api-keys', methods=['GET'])
 @require_auth
 def list_org_api_keys(org_id):
     try:
         keys = org_api_key_service.list_api_keys(_caller_org_id())
+        may_manage, unowned = _older_keys_access()
+        if may_manage:
+            keys += org_api_key_service.list_legacy_keys(_caller_org_id(), unowned)
         return jsonify({'api_keys': keys, 'total': len(keys)}), 200
     except Exception as e:
         logger.error(f"Error listing API keys: {e}")
@@ -231,7 +243,13 @@ def create_org_api_key(org_id):
 @require_auth
 def revoke_org_api_key(org_id, key_id):
     try:
-        ok = org_api_key_service.revoke_api_key(_caller_org_id(), key_id)
+        if key_id.startswith(org_api_key_service.LEGACY_PREFIX):
+            may_manage, unowned = _older_keys_access()
+            if not may_manage:
+                return jsonify({'error': 'Insufficient permissions'}), 403
+            ok = org_api_key_service.revoke_legacy_key(_caller_org_id(), key_id, unowned)
+        else:
+            ok = org_api_key_service.revoke_api_key(_caller_org_id(), key_id)
         if not ok:
             return jsonify({'error': 'API key not found'}), 404
         return jsonify({'success': True}), 200

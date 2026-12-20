@@ -23,6 +23,8 @@ import hashlib
 from datetime import datetime, timedelta
 from uuid import uuid4
 
+from bson import ObjectId
+
 from ..core.database import get_db
 
 logger = logging.getLogger(__name__)
@@ -65,6 +67,33 @@ def list_api_keys(organization_id: str):
     db = get_db()
     docs = db[COLLECTION].find({'organization_id': organization_id, 'status': {'$ne': 'deleted'}})
     return [_public(d) for d in docs]
+
+
+# Keys of older installations live in ``api_keys``: they name no device and send
+# readings for their organization. They are listed so that they can be revoked.
+LEGACY_PREFIX = 'legacy-'
+
+
+def _legacy_query(organization_id, unowned):
+    owners = [organization_id] + ([None, ''] if unowned else [])
+    return {'organization_id': {'$in': owners}, 'key_type': {'$ne': 'device_api_key'}}
+
+
+def list_legacy_keys(organization_id, unowned=False):
+    """``unowned`` adds the keys that carry no organization."""
+    keys = []
+    for doc in get_db().api_keys.find(_legacy_query(organization_id, unowned)):
+        status = 'active' if doc.get('status') == 'active' else 'revoked'
+        keys.append({**_public(doc), 'id': LEGACY_PREFIX + str(doc['_id']), 'status': status,
+                     'key_prefix': doc.get('key_prefix') or '-', 'legacy': True})
+    return keys
+
+
+def revoke_legacy_key(organization_id, key_id, unowned=False):
+    raw = key_id[len(LEGACY_PREFIX):]
+    query = {'_id': ObjectId(raw) if ObjectId.is_valid(raw) else raw, **_legacy_query(organization_id, unowned)}
+    res = get_db().api_keys.update_one(query, {'$set': {'status': 'revoked', 'revoked_at': datetime.utcnow()}})
+    return res.matched_count > 0
 
 
 def create_api_key(organization_id, name, description='', scopes=None,
