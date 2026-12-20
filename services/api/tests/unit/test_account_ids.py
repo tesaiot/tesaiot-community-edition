@@ -25,11 +25,16 @@ def hashed(password):
 
 class Users:
     def __init__(self, document):
-        self.document, self.read_only = document, False
+        self.document, self.read_only, self.deleted = document, False, False
 
     def find_one(self, query, *_):
-        ours = type(query['_id']) is type(self.document['_id']) and query['_id'] == self.document['_id']
+        ours = all(type(self.document.get(k)) is type(v) and self.document.get(k) == v for k, v in query.items())
         return dict(self.document) if ours else None
+
+    def delete_one(self, query):
+        found = self.find_one(query) is not None
+        self.deleted = found
+        return types.SimpleNamespace(deleted_count=int(found))
 
     def update_one(self, query, update):
         found = self.find_one(query) is not None and not self.read_only
@@ -58,6 +63,11 @@ def service():
         package.__path__ = [API_DIR]
         patch.setitem(sys.modules, 'api', package)
         state.module = api.load('services.user_service')
+        api.stand_in('services.otp_service')
+        api.stand_in('services.email_service')
+        api.stand_in('core.auth', generate_token=lambda *a, **k: 'signed')
+        api.stand_in('core.database', get_db=lambda: None, get_redis=lambda: None, get_vault=lambda: None)
+        state.otp = api.load('controllers.otp_auth')
     return state
 
 
@@ -123,3 +133,27 @@ def test_a_sign_in_password_is_kept_as_a_hash(service, account):
 def test_an_edit(service, account):
     assert service.module.update_user(HEX, {'name': 'Edited'}, ADMIN)
     assert account.document['name'] == 'Edited'
+
+
+def test_the_account_is_found(service, account):
+    assert service.module.get_user_by_id(HEX, ADMIN)['email'] == 'member@one.test'
+
+
+def test_nobody_deletes_their_own_account(service, account):
+    myself = {**ADMIN, '_id': HEX}  # as require_auth gives it: a string
+    assert service.module.delete_user(HEX, myself) == (False, 'Cannot delete your own account')
+    assert not account.deleted
+    assert service.module.delete_user(HEX, {**myself, '_id': '65f000000000000000000002'})[0]
+
+
+@pytest.mark.parametrize('route, purpose', [('set-initial-password', 'password_setup'),
+                                            ('forgot-password/reset-password', 'password_reset')])
+def test_choosing_a_password_after_the_code_by_e_mail(service, account, route, purpose):
+    flask = pytest.importorskip('flask')
+    service.otp.verify_token = lambda _: ({'purpose': purpose, 'user_id': HEX, 'email': 'member@one.test'}, None)
+    service.otp.get_db = lambda: service.db
+    app = flask.Flask('accounts')
+    app.register_blueprint(service.otp.otp_auth_bp)
+    answer = app.test_client().post('/' + route, json={'temp_token': 't', 'password': 'chosen-password'})
+    assert answer.status_code == 200, answer.get_json()
+    assert opens(account, 'chosen-password') and not opens(account, 'old-password')
