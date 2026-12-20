@@ -165,7 +165,9 @@ you changed `listeners.ssl.servertls` or `listeners.wss.default` in
 `config/emqx/emqx.conf.tpl` (cipher suites or limits), make the same change in
 `config/mqtt-edge/nginx.conf`: devices now reach that file's settings.
 
-Check the result with `bash scripts/pqc-check.sh localhost config/tls/ca-bundle.pem`.
+The web page and HTTPS API offer the new key exchange once `make init-pki`
+(step 5) has reloaded nginx. Check the result with
+`bash scripts/pqc-check.sh localhost config/tls/ca-bundle.pem`.
 
 ---
 

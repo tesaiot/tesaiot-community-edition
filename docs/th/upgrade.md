@@ -141,7 +141,8 @@ mongo 'for (const c of ["devices","users","api_keys"]) print(c, db[c].updateMany
 หรือ `listeners.wss.default` ใน `config/emqx/emqx.conf.tpl` (ชุด cipher หรือเพดาน)
 ให้แก้แบบเดียวกันใน `config/mqtt-edge/nginx.conf` เพราะอุปกรณ์ใช้ค่าในไฟล์นั้นแล้ว
 
-ตรวจผลด้วย `bash scripts/pqc-check.sh localhost config/tls/ca-bundle.pem`
+หน้าเว็บและ HTTPS API เริ่มรับการแลกกุญแจแบบใหม่หลัง `make init-pki` (ขั้นที่ 5) สั่ง nginx
+โหลดค่าใหม่ ตรวจผลด้วย `bash scripts/pqc-check.sh localhost config/tls/ca-bundle.pem`
 
 ## การจัดการตัวแปร .env ใหม่
 
