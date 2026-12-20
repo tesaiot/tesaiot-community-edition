@@ -158,6 +158,14 @@ if [ -f "${WORK}/.env" ]; then
   fi
   put "${WORK}/.env" "${ENV_FILE}" || die "could not restore .env"
   chmod 600 "${ENV_FILE}"
+  # Everyone signs in again after a restore: the list of ended sessions is not in the archive.
+  SIGNIN_SECRET="$(gen_secret 48)"
+  [ "${#SIGNIN_SECRET}" -ge 32 ] || die "could not make a new JWT_SECRET"
+  ( umask 077
+    { grep -v '^JWT_SECRET=' "${ENV_FILE}" || true; printf 'JWT_SECRET=%s\n' "${SIGNIN_SECRET}"; } > "${ENV_FILE}.tmp" )
+  mv "${ENV_FILE}.tmp" "${ENV_FILE}" || die "could not write .env"
+  unset SIGNIN_SECRET
+  ENV_RESTORED=1
 fi
 if [ -f "${WORK}/config/mongodb-keyfile" ]; then
   put "${WORK}/config/mongodb-keyfile" "${ROOT_DIR}/config/mongodb/mongodb-keyfile" || failed "mongodb keyfile"
@@ -255,6 +263,13 @@ else
   err "TimescaleDB restore failed - the current database was left as it was"
   failed "TimescaleDB"
   if [ "${TS_SWAPPING}" -eq 1 ]; then ts_cleanup; fi
+fi
+
+# An API container made before this restore still holds the old values, and `compose restart` does not read .env
+# again: recreate it now. On a new machine there is none yet, and `make install` makes it from the restored .env.
+if [ "${ENV_RESTORED:-0}" -eq 1 ] && docker inspect tesa-api >/dev/null 2>&1; then
+  log "recreating the API with the restored settings..."
+  compose up -d --no-deps api >/dev/null || warn "the API was not recreated: run 'make up' before anyone uses it"
 fi
 
 step "Done"

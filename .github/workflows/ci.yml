@@ -45,6 +45,8 @@ jobs:
           fi
           # -x lets shellcheck follow `source ./lib.sh`; warnings are non-fatal.
           shellcheck -x -S warning "${files[@]}"
+      - name: A restore asks everyone to sign in again
+        run: bash scripts/test-restore-signin.sh
 
   versions:
     name: Version files agree

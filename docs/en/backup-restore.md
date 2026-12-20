@@ -73,7 +73,7 @@ make health
 `restore.sh` will:
 
 1. Extract the archive to a temp dir.
-2. Restore `.env` (keeping the previous one as `.env.bak.<epoch>`), the mongo
+2. Restore `.env` (keeping the previous one as `.env.bak.<epoch>`; `JWT_SECRET` is made new, so **everyone signs in again after a restore**), the mongo
    keyfile, `config/tls/`, the vault-agent AppRole, the API token, and the
    rendered runtime configs.
 3. Restore the `vault-data` / `emqx-data` volume snapshots (stopping and
