@@ -1103,10 +1103,19 @@ def _relay_series(rows):
     from ..services.telemetry_timescale_integration import get_telemetry_timescale_integration
     integration = get_telemetry_timescale_integration()
     if integration and integration.enabled:
+        if not integration.should_store_in_timescale(rows[0]['device_id'])[0]:
+            return ['failed'] * len(rows)  # switched off, as for a single reading
         return integration.store_batch(rows)
     return ['written' if store_timescaledb_metrics(row['device_id'], row['timestamp'], row['data'],
                                                    row['metadata'], row['organization_id']) else 'failed'
             for row in rows]
+
+
+def _unavailable(error):
+    """A database that cannot be reached now, as opposed to a batch that cannot be stored."""
+    import psycopg2
+    from pymongo.errors import ConnectionFailure
+    return isinstance(error, (ConnectionFailure, psycopg2.OperationalError, psycopg2.InterfaceError, RuntimeError))
 
 
 def _drop_read_cache(device_id):
@@ -1154,18 +1163,20 @@ def submit_bridge_batch():
         return jsonify({'error': f'messages must hold 1 to {MAX_RELAY_BATCH} items', 'code': 'VALIDATION_ERROR'}), 400
     try:
         db = get_db()
-        results, added = relay_ingest.store(
+        results = relay_ingest.store(
             db, messages,
             validate=validate_telemetry_data,
             may_send=lambda device: access_guard.key_may_send_for(g.get('api_key'), g.get('device_id'), device),
             series_form=lambda reading: (flatten_telemetry_data(reading['data']),
                                          _server_transport(reading['metadata'])),
             write_series=_relay_series,
-            drop_telemetry_read_cache=_drop_read_cache)
+            drop_telemetry_read_cache=_drop_read_cache,
+            on_new=lambda readings: _after_relay(db, readings))
     except Exception as e:
-        logger.error(f"Batch of {len(messages)} readings not stored: {e}")
-        return jsonify({'error': 'Storage unavailable', 'code': 'STORE_UNAVAILABLE'}), 503
-    _after_relay(db, added)
+        logger.error(f"Batch of {len(messages)} readings not stored: {e}", exc_info=True)
+        if _unavailable(e):
+            return jsonify({'error': 'Storage unavailable', 'code': 'STORE_UNAVAILABLE'}), 503
+        return jsonify({'error': 'Failed to store the batch', 'code': 'PROCESSING_ERROR'}), 500
     stored = sum(1 for result in results if result['status'] == 'stored')
     logger.info(f"Bridge batch: {stored} stored, {len(results) - stored} refused")
     return jsonify({'results': results}), 200

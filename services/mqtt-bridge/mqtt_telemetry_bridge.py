@@ -24,6 +24,7 @@ import logging
 import threading
 import queue
 import hashlib
+import uuid
 from datetime import datetime, timezone
 from urllib.parse import quote
 import os
@@ -48,8 +49,15 @@ HEALTH_FILE = os.environ.get('HEALTH_FILE', '/tmp/mqtt-bridge-healthy')
 # Maximum accepted MQTT payload size (bytes) before parsing/logging.
 MAX_PAYLOAD_BYTES = int(os.environ.get('MAX_PAYLOAD_BYTES', '1048576'))
 
-# Readings sent to the API in one request.
+# Readings sent to the API in one request: how many, and how many payload bytes
+# (the request must stay under the API's 10 MiB).
 MAX_BATCH = 100
+MAX_BATCH_BYTES = 1024 * 1024
+# QoS 0 messages are not held back by the broker; no more than this wait in memory.
+MAX_WAITING = 10000
+# Longer than the API's own request timeout (120 s), so a request is never sent
+# again while the first one is still being served.
+BATCH_TIMEOUT = 130
 
 
 def touch_health_file():
@@ -208,6 +216,7 @@ class MQTTTelemetryBridge:
         self.messages_received = 0
         self.messages_forwarded = 0
         self.errors = 0
+        self.dropped = 0  # QoS 0 messages there was no room for
         
         # Setup signal handlers for certificate reload
         signal.signal(signal.SIGHUP, self.handle_cert_reload)
@@ -589,7 +598,11 @@ class MQTTTelemetryBridge:
                 self.unacked.add(msg.mid)
             session = self.session
         self.messages_received += 1
-        self.inbox.put((session, msg))
+        if not msg.qos and self.inbox.qsize() >= MAX_WAITING:
+            self.dropped += 1
+            return
+        # the key names this received message and no other
+        self.inbox.put((session, msg, uuid.uuid4().hex))
 
     def ack(self, session, msg):
         with self.ack_lock:
@@ -604,11 +617,13 @@ class MQTTTelemetryBridge:
                 batch = [self.inbox.get(timeout=1)]
             except queue.Empty:
                 continue
-            while len(batch) < MAX_BATCH:
+            size = len(batch[0][1].payload)
+            while len(batch) < MAX_BATCH and size < MAX_BATCH_BYTES:
                 try:
                     batch.append(self.inbox.get_nowait())
                 except queue.Empty:
                     break
+                size += len(batch[-1][1].payload)
             try:
                 self.forward(batch)
             except Exception as e:  # the thread must outlive one bad batch
@@ -640,7 +655,7 @@ class MQTTTelemetryBridge:
     def forward(self, batch):
         """Send one batch. Returns when every message in it is acknowledged, or on stop."""
         readings = []
-        for session, msg in batch:
+        for session, msg, key in batch:
             parsed = self.parse(msg)
             if parsed and parsed[1] == 'telemetry':
                 try:
@@ -648,10 +663,12 @@ class MQTTTelemetryBridge:
                 except Exception as e:
                     logger.error(f"❌ Cannot read the reading of {parsed[0]}: {e}")
                 else:
-                    # the same delivery gives the same key, so the API can tell a
-                    # repeat from a new reading with the same values
-                    key = hashlib.sha256(f"{msg.topic}|{msg.mid}|".encode() + msg.payload).hexdigest()
-                    readings.append((session, msg, {'key': key, 'redelivery': bool(msg.dup), 'body': body}))
+                    # "delivery" is the same when the broker delivers this message
+                    # again after a restart of the bridge
+                    delivery = hashlib.sha256(f"{msg.topic}|{msg.mid}|".encode() + msg.payload).hexdigest()
+                    readings.append((session, msg, {
+                        'key': key, 'delivery': delivery if msg.qos else None,
+                        'redelivery': False, 'dup': bool(msg.dup and msg.qos), 'body': body}))
                     continue
             if parsed and parsed[1] == 'status':
                 success = self.forward_status_to_api(parsed[0], parsed[2])
@@ -668,22 +685,46 @@ class MQTTTelemetryBridge:
             self.ack(session, msg)
         self.send_readings(readings)
 
-    def send_readings(self, pending):
-        """Until the API has stored or refused every reading; nothing is given up."""
+    def post_readings(self, pending):
+        """(HTTP status or None, one result per reading or None)."""
         url = f"{self.api_base_url}/api/v1/telemetry/bridge/batch"
+        try:
+            response = self.api_request('POST', url, {'messages': [item for _, _, item in pending]},
+                                        timeout=BATCH_TIMEOUT)
+            if response is None:
+                return None, None
+            if response.status_code == 200:
+                results = response.json()['results']
+                return 200, results if len(results) == len(pending) else None
+            logger.error(f"❌ API returned status {response.status_code} for a batch of {len(pending)}")
+            return response.status_code, None
+        except Exception as e:
+            logger.error(f"❌ API not reachable: {e}")
+            return None, None
+
+    def one_by_one(self, pending):
+        """The API cannot take the batch as a whole: find the reading it cannot take."""
+        results = []
+        for entry in pending:
+            status, result = self.post_readings([entry])
+            if result is not None:
+                results.append(result[0])
+                continue
+            item = entry[2]
+            item['failures'] = item.get('failures', 0) + (status == 500)
+            if status in (400, 413) or item['failures'] >= 5:
+                results.append({'status': 'rejected', 'error': f'the API refuses this reading (status {status})'})
+            else:
+                results.append({'status': 'retry'})
+        return results
+
+    def send_readings(self, pending):
+        """Until the API has stored or refused every reading; an outage gives nothing up."""
         delay = 1
         while pending:
-            results = None
-            try:
-                response = self.api_request('POST', url, {'messages': [item for _, _, item in pending]}, timeout=30)
-                if response is not None and response.status_code == 200:
-                    results = response.json()['results']
-                    if len(results) != len(pending):
-                        results = None
-                elif response is not None:
-                    logger.error(f"❌ API returned status {response.status_code} for a batch of {len(pending)}")
-            except Exception as e:
-                logger.error(f"❌ API not reachable: {e}")
+            status, results = self.post_readings(pending)
+            if results is None and status in (400, 413, 500):
+                results = self.one_by_one(pending)
             if results is not None:
                 left = []
                 for (session, msg, item), result in zip(pending, results):
@@ -803,7 +844,7 @@ class MQTTTelemetryBridge:
         """Print periodic statistics"""
         while self.running:
             time.sleep(60)  # Print stats every minute
-            logger.info(f"📊 Bridge Stats: Received={self.messages_received}, Forwarded={self.messages_forwarded}, Errors={self.errors}")
+            logger.info(f"📊 Bridge Stats: Received={self.messages_received}, Forwarded={self.messages_forwarded}, Errors={self.errors}, Dropped={self.dropped}, Waiting={self.inbox.qsize()}")
             # Healthcheck heartbeat (also touched by the main loop while the
             # MQTT connection is up)
             if self.client and self.client.is_connected():

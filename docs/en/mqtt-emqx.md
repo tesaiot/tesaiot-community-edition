@@ -90,7 +90,10 @@ minutes). What the bridge's session holds is kept in memory:
 - a reading without its own `timestamp` is stamped when the API receives it,
   which after a wait is later than when it was sent.
 
-Devices have to publish with QoS 1 for a message to be acknowledged at all.
+All of this holds for QoS 1. A QoS 0 message is never acknowledged: it can be
+lost when the bridge stops, and past 10,000 waiting in the bridge it is dropped
+(`Dropped=` in the bridge's statistics line). While either database is
+unavailable, readings wait in the broker the same way.
 
 `init-emqx.sh` provisions / updates the `mqtt-bridge` user in the built-in auth
 DB from `.env`; it is also seeded by the bootstrap CSV on first boot.

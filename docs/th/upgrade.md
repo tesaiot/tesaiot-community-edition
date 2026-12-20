@@ -72,12 +72,15 @@ make init-pki
 
 ### จาก 1.4.3
 
-- **restart EMQX หลัง `make up`** ก่อนขั้น init: ตอนนี้ MQTT bridge มี listener ของตัวเอง
-  และ `make up` อย่างเดียวไม่ทำให้ EMQX อ่านค่าใหม่ อุปกรณ์จะหลุดชั่วครู่แล้วต่อใหม่
+- **restart EMQX หลัง `make secrets` และ `make build` ก่อน `make up`:** ตอนนี้ MQTT bridge มี listener
+  ของตัวเอง และ `make up` อย่างเดียวไม่ทำให้ EMQX อ่านค่าใหม่ อุปกรณ์จะหลุดชั่วครู่แล้วต่อใหม่
 
   ```bash
   docker compose restart emqx
   ```
+
+- **ถ้าจะกลับไป 1.4.3:** หลัง `make up` ที่รุ่นนั้น ให้ restart แบบเดียวกัน เพื่อให้ EMQX ทิ้งสิ่งที่พักไว้ให้
+  bridge รุ่น 1.4.4 ค่าที่ยังรออยู่จะหาย
 
 - ค่าที่ bridge ยังไม่ได้เก็บจะรออยู่ใน EMQX ข้อจำกัดดูใน [mqtt-emqx.md](mqtt-emqx.md)
 

@@ -26,8 +26,10 @@ class Collection:
         self.documents = list(documents)
 
     def find(self, query):
-        (field, wanted), = query.items()
-        return [document for document in self.documents if document.get(field) in wanted['$in']]
+        def match(document):
+            return all(document.get(field) in rule['$in'] if '$in' in rule else document[field] >= rule['$gte']
+                       for field, rule in query.items())
+        return [document for document in self.documents if match(document)]
 
     def insert_many(self, documents, ordered=True):
         self.documents.extend(documents)
@@ -68,16 +70,19 @@ def validate(body):
                         'timestamp': datetime.now(timezone.utc), 'received_at': datetime.now(timezone.utc)}
 
 
-def message(key, device='a', value=1, redelivery=False):
-    return {'key': key, 'redelivery': redelivery, 'body': {'device_id': device, 'data': {'v': value}}}
+def message(key, device='a', value=1, redelivery=False, delivery=None, dup=False):
+    return {'key': key, 'redelivery': redelivery, 'delivery': delivery, 'dup': dup,
+            'body': {'device_id': device, 'data': {'v': value}}}
 
 
 dropped = []
 
 
 def send(db, series, messages, may_send=lambda device: True):
-    return relay.store(db, messages, validate, may_send, lambda r: (r['data'], r['metadata']), series,
-                       dropped.append)
+    added = []
+    results = relay.store(db, messages, validate, may_send, lambda r: (r['data'], r['metadata']), series,
+                          dropped.append, added.extend)
+    return results, added
 
 
 def statuses(results):
@@ -112,9 +117,35 @@ def test_a_repeat_is_not_written_twice():
 
 def test_equal_values_that_are_not_a_repeat_are_both_kept():
     db, series = Database(), Series()
-    send(db, series, [message('k1')])
-    send(db, series, [message('k1')])  # a later packet that reuses the id is not flagged
+    send(db, series, [message('k1', delivery='p1')])
+    # a later message with the same packet id and values, sent again by the bridge
+    results, _ = send(db, series, [message('k2', delivery='p1', redelivery=True)])
+    assert statuses(results) == ['stored']
     assert len(db.telemetry.documents) == len(series.rows) == 2
+
+
+def test_a_message_the_broker_delivers_again_after_a_restart_is_not_written_twice():
+    db, series = Database(), Series()
+    send(db, series, [message('before-restart', delivery='p1')])
+    send(db, series, [message('after-restart', delivery='p1', dup=True)])
+    assert len(db.telemetry.documents) == len(series.rows) == 1
+
+
+def test_a_value_the_database_cannot_hold_stops_only_that_reading():
+    db, series = Database(), Series()
+    results, _ = send(db, series, [message('k1'), message('k2', value=2 ** 64), message('k3', value='\ud800'),
+                                   message('k4', value=4)])
+    assert statuses(results) == ['stored', 'rejected', 'rejected', 'stored']
+
+
+def test_the_records_of_a_device_follow_even_while_the_time_series_store_is_down():
+    db, series = Database(), Series()
+    series.down = True
+    added = []
+    with pytest.raises(RuntimeError):
+        relay.store(db, [message('k1')], validate, lambda d: True, lambda r: (r['data'], r['metadata']),
+                    series, dropped.append, added.extend)
+    assert len(added) == 1
 
 
 def test_when_the_time_series_store_is_down_nothing_is_reported_stored_and_the_retry_completes():
@@ -124,7 +155,7 @@ def test_when_the_time_series_store_is_down_nothing_is_reported_stored_and_the_r
         send(db, series, [message('k1')])
     series.down = False
     results, added = send(db, series, [message('k1', redelivery=True)])
-    assert statuses(results) == ['stored'] and len(added) == 1
+    assert statuses(results) == ['stored'] and added == []  # the device was recorded the first time
     assert len(db.telemetry.documents) == len(series.rows) == 1
 
 
@@ -163,6 +194,33 @@ def bridge(monkeypatch):
 
     instance.api_request = api_request
     return instance
+
+
+def test_a_reading_the_api_cannot_take_does_not_hold_back_the_others(bridge):
+    bridge.receive(Msg(1))
+    bridge.receive(Msg(2))
+
+    def api_request(method, url, payload, timeout=10):
+        keys = [item['body']['device_id'] for item in payload['messages']]
+        bad = any(item['body']['data'] == {'v': 1} and len(payload['messages']) > 0 and item['key'] == first
+                  for item in payload['messages'])
+        return types.SimpleNamespace(status_code=413 if bad else 200,
+                                     json=lambda: {'results': [{'status': 'stored'} for _ in keys]})
+
+    batch = queued(bridge)
+    first = batch[0][2]
+    bridge.api_request = api_request
+    bridge.forward(batch)
+    assert sorted(bridge.acked) == [1, 2] and bridge.errors == 1 and bridge.messages_forwarded == 1
+
+
+def test_qos_0_messages_do_not_fill_the_memory(bridge, monkeypatch):
+    monkeypatch.setitem(bridge.receive.__globals__, 'MAX_WAITING', 2)
+    for _ in range(5):
+        msg = Msg(0)
+        msg.qos = 0
+        bridge.receive(msg)
+    assert len(queued(bridge)) == 2 and bridge.dropped == 3
 
 
 def queued(instance):

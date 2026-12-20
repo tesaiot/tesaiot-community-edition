@@ -61,6 +61,12 @@ else
   ok "Replica set rs0 initiated (node is PRIMARY)"
 fi
 
+# the MQTT bridge's batches: a reading sent again is stored once (the API makes the same indexes)
+docker exec "${MONGO_C}" sh -c 'mongosh --quiet -u "$1" -p "$2" --authenticationDatabase admin "$MONGO_INITDB_DATABASE" --eval "
+  db.telemetry.createIndex({relay_key: 1}, {unique: true, partialFilterExpression: {relay_key: {\$exists: true}}});
+  db.telemetry.createIndex({relay_delivery: 1}, {sparse: true})"' sh "${MROOT_USER}" "${MROOT_PASS}" >/dev/null \
+  && ok "telemetry indexes present" || warn "telemetry indexes not made now; the API makes them with the first batch"
+
 # ---------------------------------------------------------------------------
 step "2/2  TimescaleDB hypertable"
 # ---------------------------------------------------------------------------

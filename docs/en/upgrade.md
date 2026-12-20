@@ -84,13 +84,17 @@ make init-pki
 
 ### From 1.4.3
 
-- **Restart EMQX after `make up`**, before the init steps: the MQTT bridge now has
-  its own listener, and `make up` alone does not make EMQX read it. Devices
-  disconnect for a moment and connect again.
+- **Restart EMQX after `make secrets` and `make build`, before `make up`:** the
+  MQTT bridge now has its own listener, and `make up` alone does not make EMQX
+  read it. Devices disconnect for a moment and connect again.
 
   ```bash
   docker compose restart emqx
   ```
+
+- **Going back to 1.4.3:** after `make up` there, run the same restart, so that
+  EMQX drops what it was holding for the 1.4.4 bridge. Readings still waiting
+  are lost.
 
 - Readings the bridge has not stored yet now wait in EMQX; the limits are in
   [mqtt-emqx.md](mqtt-emqx.md#4-the-internal-mqtt-bridge).
