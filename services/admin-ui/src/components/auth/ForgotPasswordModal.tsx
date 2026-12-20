@@ -75,7 +75,7 @@ export default function ForgotPasswordModal({ open, onClose }: ForgotPasswordMod
         handleClose();
         navigate(`/auth/verify?email=${encodeURIComponent(email)}&reset=true`);
       } else {
-        setError(data.message || 'Failed to send verification code');
+        setError(data.error || data.message || 'Failed to send verification code');
       }
     } catch (error) {
       console.error('Error sending OTP:', error);
