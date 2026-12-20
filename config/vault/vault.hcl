@@ -34,6 +34,3 @@ cluster_name = "tesa-vault-cluster"
 # PKI tuning
 raw_storage_endpoint = true
 introspection_endpoint = true
-
-# Plugin directory
-plugin_directory = "/vault/plugins"

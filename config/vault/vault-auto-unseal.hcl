@@ -58,9 +58,6 @@ cluster_name = "tesa-vault-cluster"
 raw_storage_endpoint = true
 introspection_endpoint = true
 
-# Plugin directory
-plugin_directory = "/vault/plugins"
-
 # Enterprise features (if available)
 # license_path = "/vault/config/vault.hclic"
 

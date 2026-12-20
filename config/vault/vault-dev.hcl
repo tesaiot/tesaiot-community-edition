@@ -28,6 +28,3 @@ telemetry {
 
 # Cluster configuration for single-node development
 cluster_name = "tesa-vault-dev-cluster"
-
-# Plugin directory
-plugin_directory = "/vault/plugins"

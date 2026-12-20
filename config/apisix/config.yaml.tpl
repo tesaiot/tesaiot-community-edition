@@ -68,7 +68,6 @@ plugins:
   - cors
   - ip-restriction
   - key-auth
-  - jwt-auth
   - limit-count
   - limit-req
   - limit-conn
