@@ -90,6 +90,16 @@ def test_no_function_stores_a_reading_the_dashboard_cannot_count():
                 continue
             if node.name == 'store_mongodb_telemetry':  # its callers write both
                 continue
+            if path.name == 'relay_ingest.py' and 'write_series(' in body:
+                continue  # the writer is passed in; checked below
             if 'record_https_sample(' not in body and 'store_telemetry_timeseries(' not in body:
                 missing.append(f'{path.relative_to(_API)}:{node.name}')
     assert missing == []
+
+    route = (_API / 'controllers' / 'telemetry.py').read_text()
+    writer = next(ast.unparse(node) for node in ast.walk(ast.parse(route))
+                  if isinstance(node, ast.FunctionDef) and node.name == '_relay_series')
+    assert 'write_series=_relay_series' in route
+    assert 'store_batch(' in writer and 'store_timescaledb_metrics(' in writer
+    # and the rows handed to it are marked with the transport the server saw
+    assert '_server_transport(reading[' in route
