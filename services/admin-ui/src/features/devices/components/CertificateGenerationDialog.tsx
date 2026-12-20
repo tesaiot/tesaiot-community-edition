@@ -164,6 +164,9 @@ export const CertificateGenerationDialog: React.FC<CertificateGenerationDialogPr
   const secureElement = metadata.secure_element || metadata.secureElement;
   const trustProfile = device?.trust_profile || metadata.trust_profile;
   const factoryUid = metadata.factory_uid;
+  // A pair the platform generated itself is not a registration: nobody holds its private half.
+  const registeredKey = device.device_public_key;
+  const hasRegisteredKey = Boolean(device.key_encryption_enabled && registeredKey && !registeredKey.auto_generated);
   const isTrustMDevice = authMode === 'optiga_trust_mtls'
     || authMode === 'trustm_mtls'
     || authMode === 'optiga_trustm'
@@ -1553,7 +1556,7 @@ export const CertificateGenerationDialog: React.FC<CertificateGenerationDialogPr
                     </CardTitle>
                     <CardDescription className="flex items-center justify-between">
                       <span>Download individual components or the complete bundle</span>
-                      {device.key_encryption_enabled && device.device_public_key && (
+                      {hasRegisteredKey && (
                         <TooltipProvider>
                           <Tooltip>
                             <TooltipTrigger asChild>
@@ -1638,7 +1641,7 @@ export const CertificateGenerationDialog: React.FC<CertificateGenerationDialogPr
                         <div className="flex items-center gap-2">
                           <Key className="h-4 w-4" />
                           <span>Private Key</span>
-                        {device.key_encryption_enabled && device.device_public_key ? (
+                        {hasRegisteredKey ? (
                           <TooltipProvider>
                             <Tooltip>
                               <TooltipTrigger asChild>
@@ -1690,7 +1693,7 @@ export const CertificateGenerationDialog: React.FC<CertificateGenerationDialogPr
                           <Progress value={downloadProgress['device-key']} className="w-20 h-2" />
                         )}
                         <span className="text-xs text-muted-foreground group-hover:text-foreground">
-                          {device.key_encryption_enabled && device.device_public_key ? '.json' : '.pem'}
+                          {hasRegisteredKey ? '.json' : '.pem'}
                         </span>
                       </div>
                     </Button>
@@ -1863,7 +1866,7 @@ export const CertificateGenerationDialog: React.FC<CertificateGenerationDialogPr
 
                 {/* Hide encryption alerts for Trust M devices - they don't need encrypted downloads */}
                 {!isTrustMDevice && (
-                  device.key_encryption_enabled && device.device_public_key ? (
+                  hasRegisteredKey ? (
                     <Alert className="border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-950/30">
                       <Shield className="h-4 w-4 text-green-600 dark:text-green-400" />
                       <AlertDescription className="text-green-800 dark:text-green-200 text-sm">
