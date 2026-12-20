@@ -158,8 +158,9 @@ def web(modules, monkeypatch):
     app.register_blueprint(otp.otp_auth_bp)
     client = app.test_client()
 
-    def post(route, **body):
-        answer = client.post('/' + route, json=body)
+    def post(route, headers=None, **body):
+        # as behind the gateway: the peer is nginx, which names the client
+        answer = client.post('/' + route, json=body, headers=headers, environ_base={'REMOTE_ADDR': '172.19.0.9'})
         return answer.status_code, answer.get_json()
 
     def code_for(purpose='password_reset', email=KNOWN):
@@ -308,3 +309,46 @@ def test_the_documented_reset_routes_use_the_same_steps(modules, web, monkeypatc
     assert answer.status_code == 200, answer.get_json()
     assert opens(web, 'next-password') and not opens(web, 'old-password')
     assert client.post('/reset-password', json={'token': token, 'password': 'third-password'}).status_code == 400
+
+
+def test_an_address_typed_with_capitals_is_the_same_account(web):
+    typed = ' Member@One.Test '
+    assert web.post('forgot-password/send-otp', email=typed)[0] == 200
+    assert [m['to_email'] for m in web.mail] == [KNOWN]
+    code = web.mail[-1]['template_data']['otp_code']
+    assert web.post('forgot-password/verify-otp', email=typed, otp=code)[0] == 200
+
+
+def behind_nginx(client, forged=''):
+    chain = f'{forged}, {client}' if forged else client
+    return {'X-Real-IP': client, 'X-Forwarded-For': chain}
+
+
+def test_two_people_do_not_share_the_limit(web):
+    web.service.rate_limit_per_ip_minute = 1
+    for person, email in (('192.168.1.10', KNOWN), ('192.168.1.11', UNKNOWN)):
+        status, body = web.post('forgot-password/send-otp', headers=behind_nginx(person), email=email)
+        assert status == 200, body
+
+
+def test_a_forwarded_header_does_not_escape_the_limit(web):
+    web.service.rate_limit_per_ip_minute = 1
+    answers = [web.post('forgot-password/send-otp', headers=behind_nginx('192.168.1.10', forged),
+                        email=email)[0] for forged, email in (('', KNOWN), ('10.9.9.9', UNKNOWN))]
+    assert answers == [200, 429]
+
+
+def test_the_code_is_not_written_to_the_log(web, caplog):
+    code = web.code_for('verification')
+    with caplog.at_level('DEBUG'):
+        assert web.post('verify-otp', email=KNOWN, otp=code)[0] == 200
+    assert 'OTP: ' not in caplog.text
+
+
+@pytest.mark.parametrize('role, status', [('organization_admin', 502), ('org_user', 200)])
+def test_an_administrator_hears_that_the_mail_did_not_go(web, monkeypatch, role, status):
+    monkeypatch.setattr(web.otp, 'verify_token', lambda _: ({'role': role}, None), raising=False)
+    monkeypatch.setattr(web.otp.email_service, 'send_email_sync', lambda **_: {'success': False, 'error': 'refused'})
+    signed_in = {'Authorization': 'Bearer token'}
+    assert web.post('resend-otp', headers=signed_in, email=KNOWN, purpose='verification')[0] == status
+    assert web.post('resend-otp', email=KNOWN, purpose='verification')[0] == 200
