@@ -71,6 +71,14 @@ are no data migrations. Read "From 1.4.0" in
 - `/api/v1/auth/forgot-password` and `reset-password` use the same code and
   pages as the sign-in screen.
 - The public-key download button appears once a key is registered.
+- Asking for a code accepts an e-mail address typed with capitals.
+- The limit on asking for codes counts each visitor's address. Behind a load
+  balancer, its visitors still share one limit.
+- Invitation links work for addresses that contain `+`.
+- Codes are left out of the API log.
+- **Resend OTP** reports a failure when the e-mail cannot be sent.
+- At startup, a device whose organization cannot be worked out joins
+  `DEFAULT_ORG_ID`, not always `default-org`.
 
 ## [1.4.0] - 2026-12-19
 
