@@ -76,7 +76,7 @@ In the Admin UI, open **Devices & Identity → Provisioning**.
 | Method & path | Purpose |
 |---------------|---------|
 | `GET  /api/v1/devices/<id>/certificate/info` | Cert metadata (serial, expiry). |
-| `GET  /api/v1/devices/<id>/certificate/download/<type>` | Download cert / key / CA. |
+| `GET  /api/v1/certificates/devices/<id>/certificate/download/<type>` | Download cert / key / CA. |
 | `POST /api/v1/devices/<id>/certificate/renew` | Re-issue from Vault PKI. |
 | `POST /api/v1/devices/<id>/certificate/revoke` | Revoke the cert. |
 | `GET\|POST /api/v1/devices/<id>/public-key` | Manage / submit a device public key (CSR flow). |

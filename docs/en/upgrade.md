@@ -92,7 +92,8 @@ a device can send them again.
 
 **Records without an organization.** Accounts now reach only the records of
 their own organization, so a device or user with no `organization_id` is reached
-by `super_admin` alone. Count them, then give them the organization they belong
+by `super_admin` alone, and a standard API key with no organization can no longer
+send readings. Count all three, then give them the organization they belong
 to. The commands use the installation's own, `DEFAULT_ORG_ID` in `.env`
 (`default-org` unless you set another):
 
@@ -106,15 +107,24 @@ mongo() {
 ORG=$(sed -n 's/^DEFAULT_ORG_ID=//p' .env); ORG=${ORG:-default-org}
 
 # how many there are
-mongo 'for (const c of ["devices","users"]) print(c, db[c].countDocuments({organization_id: {$in: [null, ""]}}))'
+mongo 'for (const c of ["devices","users","api_keys"]) print(c, db[c].countDocuments({organization_id: {$in: [null, ""]}}))'
 
 # give them the installation's organization
-mongo 'for (const c of ["devices","users"]) print(c, db[c].updateMany({organization_id: {$in: [null, ""]}}, {$set: {organization_id: "'"$ORG"'"}}).modifiedCount)'
+mongo 'for (const c of ["devices","users","api_keys"]) print(c, db[c].updateMany({organization_id: {$in: [null, ""]}}, {$set: {organization_id: "'"$ORG"'"}}).modifiedCount)'
 ```
 
 **Certificate settings.** Settings saved before the upgrade refuse nothing until
 an administrator chooses *Save and enforce* on the settings page (see
 [certificate-lifecycle.md](certificate-lifecycle.md) §4.3).
+
+**Removed endpoints.** These could not run and are gone. For a device API key use
+`POST /api/v1/devices/<id>/regenerate-api-key`.
+
+- `/api/v1/devices/<id>/api-key`
+- `/api/v1/devices/api-keys/stats`
+- `/api/v1/devices/<id>/auth/regenerate`
+- `/api/v1/certificates/bulk/regenerate`
+- `/api/v1/certificates/bulk/jobs`
 
 ---
 

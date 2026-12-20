@@ -54,6 +54,12 @@ are no data migrations. Read "From 1.4.0" in
   there is nothing to show.
 - Telemetry received over HTTPS is counted on every route.
 - Editing a user who was invited by e-mail saves.
+- Resetting, changing and choosing a password work for invited accounts and for
+  the administrator made at installation, and a reset is reported only once the
+  new password is stored.
+- Profile, preferences, activate and deactivate find every account.
+- You can no longer delete your own account.
+- The HTTPS bundle's README lists the files that are in it.
 
 ## [1.4.0] - 2026-12-19
 
