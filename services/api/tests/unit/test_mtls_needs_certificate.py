@@ -10,10 +10,12 @@ real sign-in service; only the database is stood in for.
 
 import types
 
-import flask
 import pytest
 
-from loading import Api, Collection
+flask = pytest.importorskip('flask')
+pytest.importorskip('bson')
+
+from loading import Api, Collection  # noqa: E402
 
 SECRET = 'unit-test-webhook-secret'
 DEVICE = {'_id': 'd1', 'device_id': 'sensor-1', 'auth_mode': 'mtls', 'status': 'active',

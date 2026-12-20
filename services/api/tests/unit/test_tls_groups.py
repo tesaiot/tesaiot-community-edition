@@ -5,7 +5,9 @@
 import re
 from pathlib import Path
 
-import yaml
+import pytest
+
+yaml = pytest.importorskip('yaml')
 
 ROOT = Path(__file__).resolve().parents[4]
 GROUPS = "X25519MLKEM768:X25519:prime256v1:secp384r1"
