@@ -49,8 +49,9 @@ restarts what changed, runs the init steps and ends with a health check.
 - **Another release:** `make upgrade VERSION=v1.x.y`. A new major version is
   only taken when you name it.
 - **No question:** `make upgrade YES=1`.
-- **Files you edited** are never overwritten: it stops and names them. Your values
-  in `.env` stay as they are.
+- **Files you edited** are never overwritten: it stops and names them.
+- **Values you set in `.env`** are not changed. The system issues its own internal
+  keys again (`API_SECRET_ID`), as the upgrade by hand does.
 - **If it ends unhealthy**, it goes back to the release you had and prints where
   the backup is. A release that changes stored data says so before it starts, and
   is not undone by itself.
@@ -58,15 +59,16 @@ restarts what changed, runs the init steps and ends with a health check.
   `bash .git/upgrade.sh` and it goes on from there.
 - **While it runs**, readings can be lost, so choose a quiet time.
 
-**The first time, from 1.4.2 or 1.4.3**, which do not have the command yet, take
-it from the new release:
+**The first time, if you run 1.4.3 or earlier**, the command is not on your
+machine yet: take it from the new release with this line. From then on, use
+`make upgrade`. (Tried from 1.4.2 and 1.4.3.)
 
 ```bash
 git fetch --tags && git show v<new-version>:scripts/upgrade.sh > .git/upgrade.sh && bash .git/upgrade.sh
 ```
 
-Afterwards read the "From ..." notes below for the version you had: some ask
-something of you that the command does not do.
+Before you start, read the "From ..." notes below for the version you run: some
+ask something of you that the command does not do.
 
 ---
 

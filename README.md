@@ -461,8 +461,8 @@ make update     # is there a newer release? shows what changed, changes nothing
 make upgrade    # back up, upgrade and check; goes back if it ends unhealthy
 ```
 
-On 1.4.2 or 1.4.3, which do not have these commands yet, see the first-time line
-in the [upgrade guide](docs/en/upgrade.md).
+On 1.4.3 or earlier, which do not have these commands yet, use the first-time
+line in the [upgrade guide](docs/en/upgrade.md) once; after that, `make upgrade`.
 
 ## Documentation
 
