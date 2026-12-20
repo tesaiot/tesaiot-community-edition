@@ -71,6 +71,8 @@ TimescaleDB/MongoDB เชื่อมต่อ EMQX ภายในผ่าน
 EMQX (8885 serverTLS ภายใน) -> mqtt-bridge -> API (5566 ภายใน) -> TimescaleDB / MongoDB
 ```
 
+พอร์ต `8885` รับเฉพาะโทเคน (JWT) ที่ bridge ลงลายเซ็นด้วย `MQTT_BRIDGE_PASSWORD` broker ไม่เก็บบัญชีไว้ ถ้าเปลี่ยนค่านี้ ให้รัน `make secrets` แล้ว restart EMQX และ bridge
+
 **ค่าถูกเก็บไว้จนกว่าจะเขียนลงฐานข้อมูลแล้ว** bridge ส่งเป็นชุด และตอบรับข้อความหลังจาก API
 เขียนสำเร็จเท่านั้น ระหว่างที่ API ใช้ไม่ได้หรือ bridge เริ่มใหม่ ข้อความจะรออยู่ที่ broker ได้ถึง 20,000
 ข้อความ (`zones.bridge` ใน `emqx.conf` · ที่ 100 ข้อความ/วินาที คือนานกว่า 3 นาที)

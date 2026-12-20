@@ -221,21 +221,20 @@ zones {
 listeners.ssl.bridge {
   bind = "0.0.0.0:8885"
   zone = bridge
-  ## Only the bridge account may connect here: this list replaces the broker's
-  ## authentication chain for this listener. It is filled from the CSV file
-  ## (MQTT_BRIDGE_PASSWORD) when the broker starts.
+  ## Only the bridge may connect here: this list replaces the broker's
+  ## authentication chain for this listener. The bridge signs a token with
+  ## MQTT_BRIDGE_PASSWORD; the broker stores no account, so a changed password
+  ## takes effect when both restart.
   authentication = [
     {
-      mechanism = password_based
-      backend = built_in_database
+      mechanism = jwt
       enable = true
-      user_id_type = username
-      password_hash_algorithm {
-        name = plain
-        salt_position = disable
-      }
-      bootstrap_file = "/opt/emqx/etc/auth-built-in-db-bootstrap.csv"
-      bootstrap_type = plain
+      from = password
+      use_jwks = false
+      algorithm = "hmac-based"
+      secret = "CHANGEME_BRIDGE_MQTT_PASSWORD"
+      secret_base64_encoded = false
+      verify_claims = [{name = "sub", value = "mqtt-bridge"}]
     }
   ]
   max_connections = 1024000

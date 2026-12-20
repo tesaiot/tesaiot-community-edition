@@ -423,6 +423,7 @@ render "${EMQX_CONF}.tpl"
 subst "${EMQX_CONF}" "CHANGEME_WEBHOOK_SECRET"     "${WEBHOOK_SECRET}"
 subst "${EMQX_CONF}" "CHANGEME_DASHBOARD_PASSWORD" "${DASH_PASS}"
 subst "${EMQX_CONF}" "CHANGEME_EMQX_COOKIE"        "${EMQX_COOKIE}"
+subst "${EMQX_CONF}" "CHANGEME_BRIDGE_MQTT_PASSWORD" "${BRIDGE_PASS}"
 chmod 644 "${EMQX_CONF}"
 
 EMQX_CSV="${ROOT_DIR}/config/emqx/auth-built-in-db-bootstrap.csv"

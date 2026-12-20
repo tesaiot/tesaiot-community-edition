@@ -24,6 +24,7 @@ import logging
 import threading
 import queue
 import hashlib
+import hmac
 import uuid
 from datetime import datetime, timezone
 from urllib.parse import quote
@@ -279,6 +280,14 @@ class MQTTTelemetryBridge:
                 
         return all_exist
         
+    def mqtt_token(self):
+        """What the bridge listener takes: a token signed with the bridge password (JWT HS256)."""
+        def part(value):
+            return base64.urlsafe_b64encode(value).rstrip(b'=')
+        signed = part(b'{"alg":"HS256","typ":"JWT"}') + b'.' + part(json.dumps({'sub': self.mqtt_username}).encode())
+        signature = hmac.new(self.mqtt_password.encode(), signed, hashlib.sha256).digest()
+        return (signed + b'.' + part(signature)).decode()
+
     def client_id(self):
         """The same after every restart and upgrade, so the broker's session is found again.
 
@@ -415,7 +424,7 @@ class MQTTTelemetryBridge:
         # Set username and password if provided
         if self.mqtt_username and self.mqtt_password:
             logger.info(f"🔑 Using MQTT authentication with username: {self.mqtt_username}")
-            self.client.username_pw_set(self.mqtt_username, self.mqtt_password)
+            self.client.username_pw_set(self.mqtt_username, self.mqtt_token())
         else:
             logger.warning("⚠️  MQTT_PASSWORD not set - connection may fail if broker requires authentication")
         

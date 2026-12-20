@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Readings from the MQTT bridge in batches: stored once, acknowledged only when stored."""
+import json
+import hmac
+import hashlib
+import base64
 import importlib.util
 import sys
 import types
@@ -268,3 +272,13 @@ def test_the_client_id_stays_the_same_and_cannot_be_guessed(bridge):
     assert bridge.client_id() == first and first != 'mqtt-bridge'
     bridge.mqtt_password = 'two'
     assert bridge.client_id() != first
+
+
+def test_the_bridge_signs_in_with_a_token_made_from_its_password(bridge):
+    bridge.mqtt_username, bridge.mqtt_password = 'mqtt-bridge', 'secret-a'
+    header, claims, signature = bridge.mqtt_token().split('.')
+    decode = lambda part: base64.urlsafe_b64decode(part + '=' * (-len(part) % 4))
+    assert json.loads(decode(header))['alg'] == 'HS256' and json.loads(decode(claims)) == {'sub': 'mqtt-bridge'}
+    assert decode(signature) == hmac.new(b'secret-a', f'{header}.{claims}'.encode(), hashlib.sha256).digest()
+    bridge.mqtt_password = 'secret-b'
+    assert bridge.mqtt_token().split('.')[2] != signature

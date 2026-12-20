@@ -72,7 +72,7 @@ publish to `devices/<its-id>/#`).
 
 ## 4. The internal mqtt-bridge
 
-`tesa-mqtt-bridge` connects to EMQX over serverTLS `8885` (validating the broker cert against the vault-agent-rendered CA bundle) as user `mqtt-bridge`
+`tesa-mqtt-bridge` connects to EMQX over serverTLS `8885` (validating the broker cert against the vault-agent-rendered CA bundle) as user `mqtt-bridge` Listener `8885` takes only a token that the bridge signs with `MQTT_BRIDGE_PASSWORD` (JWT); the broker keeps no account for it, so after changing that value run `make secrets` and restart EMQX and the bridge.
 (password `MQTT_BRIDGE_PASSWORD`), subscribes to telemetry topics, and forwards
 messages to the API, which writes them to TimescaleDB/MongoDB. The bridge runs
 read-only with all capabilities dropped.
