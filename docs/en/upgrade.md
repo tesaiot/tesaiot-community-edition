@@ -82,7 +82,7 @@ make set-domain DOMAIN=<the same address>
 make init-pki
 ```
 
-### From 1.4.2
+### From 1.4.2 or 1.4.3
 
 **Every MQTT device disconnects during the update**, port 8883 included, while
 EMQX restarts, and readings sent in that time can be lost. Devices that
@@ -211,7 +211,7 @@ Always take a backup before any schema change so you can roll back.
 If an upgrade misbehaves:
 
 ```bash
-# 0. Only when going back to 1.4.2 or older: remove the MQTT edge, or it keeps
+# 0. Only when going back to 1.4.3 or older: remove the MQTT edge, or it keeps
 #    ports 8884 and 8084
 docker rm -f tesa-mqtt-edge
 
