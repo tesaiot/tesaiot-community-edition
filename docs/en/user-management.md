@@ -101,13 +101,16 @@ own organization, and cannot change an account above it. In order:
 `super_admin`, then `admin` and `organization_admin`, then `manager`, then
 `org_user`, `user`, `device`, `guest`, `viewer`, `operator` and
 `product_industrial_designer`. A role that is not in this list is refused.
-`org_user` can add devices and change the ones it added. `user`, `guest`,
+`org_user` can add devices, and can change, reset the password of and issue API
+keys for only the ones it created or owns. `user`, `guest`,
 `viewer`, `operator` and `product_industrial_designer` can change only their own
 profile and password.
 
 **Logs.** `super_admin` reads all system and security logs. Everyone else reads
 the rows of their own organization; the `admin` of the installation's own
-organization (`DEFAULT_ORG_ID`) also reads the rows that belong to none.
+organization (`DEFAULT_ORG_ID`) also reads the rows that belong to none. Those
+rows can name accounts of other organizations, so give that role only to people
+who may see them.
 
 ---
 
