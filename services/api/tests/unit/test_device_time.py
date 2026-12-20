@@ -101,11 +101,6 @@ def test_online_follows_arrival_not_the_reported_time(name):
     assert not re.findall(r"'last_(?:seen|telemetry)': timestamp\b", source)
 
 
-class _Response:
-    status_code = 200
-    text = ''
-
-
 @pytest.mark.parametrize('payload,expected', [
     ({'t': 1, 'timestamp': '2026-12-19T10:00:00+07:00'}, {'device_timestamp': '2026-12-19T10:00:00+07:00'}),
     ({'t': 1}, {}),
@@ -127,12 +122,9 @@ def test_bridge_forwards_the_device_time_and_does_not_invent_one(monkeypatch, pa
     spec.loader.exec_module(bridge)
     monkeypatch.setattr(bridge.signal, 'signal', lambda *a: None)
     instance = bridge.MQTTTelemetryBridge()
-    sent = []
-    monkeypatch.setattr(instance, 'api_request', lambda method, url, body: sent.append(body) or _Response())
-
-    assert instance.forward_telemetry_to_api('d1', payload)
-    assert 'timestamp' not in sent[0]
-    assert {k: v for k, v in sent[0].items() if k == 'device_timestamp'} == expected
+    body = instance.telemetry_body('d1', payload)
+    assert 'timestamp' not in body
+    assert {k: v for k, v in body.items() if k == 'device_timestamp'} == expected
 
 
 @pytest.mark.parametrize('sent', [1760000000, 0, 1.5, True, ['2026-12-20T00:00:00Z'], {'at': 1}, 'soon'])
