@@ -70,6 +70,19 @@ make set-domain DOMAIN=<ที่อยู่เดิม>
 make init-pki
 ```
 
+### จาก 1.4.2
+
+**อุปกรณ์ MQTT ทุกตัวจะหลุดระหว่างอัปเกรด** รวมทั้งพอร์ต 8883 ขณะที่ EMQX เริ่มใหม่
+ค่าที่ส่งในช่วงนั้นอาจหายได้ อุปกรณ์ที่ต่อกลับเองจะกลับมาเมื่อ `make health` เป็นสีเขียว
+
+**พอร์ต 8884 และ 8084 ย้ายไปคอนเทนเนอร์ใหม่ `tesa-mqtt-edge`** พอร์ตและใบรับรอง
+เหมือนเดิม อุปกรณ์และกฎไฟร์วอลล์จึงไม่ต้องแก้ ถ้าคุณเคยแก้ `listeners.ssl.servertls`
+หรือ `listeners.wss.default` ใน `config/emqx/emqx.conf.tpl` (ชุด cipher หรือเพดาน)
+ให้แก้แบบเดียวกันใน `config/mqtt-edge/nginx.conf` เพราะอุปกรณ์ใช้ค่าในไฟล์นั้นแล้ว
+
+หน้าเว็บและ HTTPS API เริ่มรับการแลกกุญแจแบบใหม่หลัง `make init-pki` (ขั้นที่ 5) สั่ง nginx
+โหลดค่าใหม่ ตรวจผลด้วย `bash scripts/pqc-check.sh localhost config/tls/ca-bundle.pem`
+
 ### จาก 1.4.3
 
 - **รัน `make secrets` ก่อน `make up`** (ขั้นที่ 4): ตอนนี้ MQTT bridge มี listener ของตัวเองใน EMQX
@@ -131,19 +144,6 @@ mongo 'for (const c of ["devices","users","api_keys"]) print(c, db[c].updateMany
 - `/api/v1/certificates/bulk/regenerate`
 - `/api/v1/certificates/bulk/jobs`
 
-### จาก 1.4.1
-
-**อุปกรณ์ MQTT ทุกตัวจะหลุดระหว่างอัปเกรด** รวมทั้งพอร์ต 8883 ขณะที่ EMQX เริ่มใหม่
-ค่าที่ส่งในช่วงนั้นอาจหายได้ อุปกรณ์ที่ต่อกลับเองจะกลับมาเมื่อ `make health` เป็นสีเขียว
-
-**พอร์ต 8884 และ 8084 ย้ายไปคอนเทนเนอร์ใหม่ `tesa-mqtt-edge`** พอร์ตและใบรับรอง
-เหมือนเดิม อุปกรณ์และกฎไฟร์วอลล์จึงไม่ต้องแก้ ถ้าคุณเคยแก้ `listeners.ssl.servertls`
-หรือ `listeners.wss.default` ใน `config/emqx/emqx.conf.tpl` (ชุด cipher หรือเพดาน)
-ให้แก้แบบเดียวกันใน `config/mqtt-edge/nginx.conf` เพราะอุปกรณ์ใช้ค่าในไฟล์นั้นแล้ว
-
-หน้าเว็บและ HTTPS API เริ่มรับการแลกกุญแจแบบใหม่หลัง `make init-pki` (ขั้นที่ 5) สั่ง nginx
-โหลดค่าใหม่ ตรวจผลด้วย `bash scripts/pqc-check.sh localhost config/tls/ca-bundle.pem`
-
 ## การจัดการตัวแปร .env ใหม่
 
 เมื่ออัปเกรดอาจมีตัวแปรใหม่ใน `.env.example` ที่ `.env` ของคุณยังไม่มี ให้เพิ่มเข้าไปด้วยมือ
@@ -177,7 +177,7 @@ git-ignore): `generate-secrets.sh` จะ render แต่ละไฟล์จ�
 หากอัปเกรดแล้วมีปัญหา:
 
 ```bash
-# 0. เฉพาะเมื่อกลับไป 1.4.1 หรือเก่ากว่า: ลบคอนเทนเนอร์ด่านหน้า MQTT ก่อน
+# 0. เฉพาะเมื่อกลับไป 1.4.2 หรือเก่ากว่า: ลบคอนเทนเนอร์ด่านหน้า MQTT ก่อน
 #    ไม่เช่นนั้นจะยังถือพอร์ต 8884 และ 8084 ไว้
 docker rm -f tesa-mqtt-edge
 

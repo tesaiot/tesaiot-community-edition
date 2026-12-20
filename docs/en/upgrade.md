@@ -82,6 +82,22 @@ make set-domain DOMAIN=<the same address>
 make init-pki
 ```
 
+### From 1.4.2
+
+**Every MQTT device disconnects during the update**, port 8883 included, while
+EMQX restarts, and readings sent in that time can be lost. Devices that
+reconnect by themselves come back once `make health` is green.
+
+**Ports 8884 and 8084 move to a new container, `tesa-mqtt-edge`.** The ports and
+the certificate stay the same, so devices and firewall rules need no change. If
+you changed `listeners.ssl.servertls` or `listeners.wss.default` in
+`config/emqx/emqx.conf.tpl` (cipher suites or limits), make the same change in
+`config/mqtt-edge/nginx.conf`: devices now reach that file's settings.
+
+The web page and HTTPS API offer the new key exchange once `make init-pki`
+(step 5) has reloaded nginx. Check the result with
+`bash scripts/pqc-check.sh localhost config/tls/ca-bundle.pem`.
+
 ### From 1.4.3
 
 - **Run `make secrets` before `make up`** (step 4): the MQTT bridge now has its
@@ -153,22 +169,6 @@ an administrator chooses *Save and enforce* on the settings page (see
 - `/api/v1/certificates/bulk/regenerate`
 - `/api/v1/certificates/bulk/jobs`
 
-### From 1.4.1
-
-**Every MQTT device disconnects during the update**, port 8883 included, while
-EMQX restarts, and readings sent in that time can be lost. Devices that
-reconnect by themselves come back once `make health` is green.
-
-**Ports 8884 and 8084 move to a new container, `tesa-mqtt-edge`.** The ports and
-the certificate stay the same, so devices and firewall rules need no change. If
-you changed `listeners.ssl.servertls` or `listeners.wss.default` in
-`config/emqx/emqx.conf.tpl` (cipher suites or limits), make the same change in
-`config/mqtt-edge/nginx.conf`: devices now reach that file's settings.
-
-The web page and HTTPS API offer the new key exchange once `make init-pki`
-(step 5) has reloaded nginx. Check the result with
-`bash scripts/pqc-check.sh localhost config/tls/ca-bundle.pem`.
-
 ---
 
 ## 3. Merging configuration changes
@@ -211,7 +211,7 @@ Always take a backup before any schema change so you can roll back.
 If an upgrade misbehaves:
 
 ```bash
-# 0. Only when going back to 1.4.1 or older: remove the MQTT edge, or it keeps
+# 0. Only when going back to 1.4.2 or older: remove the MQTT edge, or it keeps
 #    ports 8884 and 8084
 docker rm -f tesa-mqtt-edge
 
