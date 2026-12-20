@@ -165,8 +165,8 @@ export const CertificateGenerationDialog: React.FC<CertificateGenerationDialogPr
   const trustProfile = device?.trust_profile || metadata.trust_profile;
   const factoryUid = metadata.factory_uid;
   // A pair the platform generated itself is not a registration: nobody holds its private half.
-  const registeredKey = device.device_public_key;
-  const hasRegisteredKey = Boolean(device.key_encryption_enabled && registeredKey && !registeredKey.auto_generated);
+  const registeredKey = device?.device_public_key;
+  const hasRegisteredKey = Boolean(device?.key_encryption_enabled && registeredKey && !registeredKey.auto_generated);
   const isTrustMDevice = authMode === 'optiga_trust_mtls'
     || authMode === 'trustm_mtls'
     || authMode === 'optiga_trustm'
