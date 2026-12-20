@@ -249,12 +249,18 @@ def test_a_member_still_edits_their_organizations_device(routes, actor):
 
 
 def test_a_member_issues_credentials_only_for_their_own_devices(routes):
-    asked = [r for r in routes if 'own-colleague' in r]
+    asked = [r for r in routes if 'own-colleague' in r and r['method'] == 'POST']
     assert {name(r) for r in asked} == {f'POST /api/v1/devices/<device_id>/{ending}' for ending in
                                         ('reset-password', 'reset-mqtt-password', 'regenerate-api-key')}
     for r in asked:
         assert r['own-colleague']['status'] == 403, r['endpoint']
         assert r['own-org-user']['status'] not in REFUSED, r['endpoint']
+
+
+def test_a_member_sets_the_status_of_only_their_own_device(routes):
+    status = next(r for r in routes if name(r) == 'PUT /api/v1/devices/<device_id>/status')
+    assert status['own-colleague']['status'] in REFUSED
+    assert status['own-org-user']['status'] == 200
 
 
 def test_an_administrator_edits_a_user_of_their_organization(routes):
