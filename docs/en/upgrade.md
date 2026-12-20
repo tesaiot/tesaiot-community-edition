@@ -82,6 +82,36 @@ make set-domain DOMAIN=<the same address>
 make init-pki
 ```
 
+### From 1.4.0
+
+**Readings sent while `make up` runs can be lost.** The API and the MQTT bridge
+are recreated. The broker stays up, so MQTT devices stay connected and their
+publishes are acknowledged, but readings from those seconds are not stored
+(about 6 seconds on the test host). HTTPS requests in that time are refused and
+a device can send them again.
+
+**Records without an organization.** Accounts now reach only the records of
+their own organization, so a device or user with no `organization_id` is reached
+by `super_admin` alone. Count them, then give them the organization they belong
+to (`default-org` is the installation's own):
+
+```bash
+mongo() {
+  docker exec -e JS="$1" tesa-mongodb sh -c 'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" \
+    -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin "$MONGO_INITDB_DATABASE" --eval "$JS"'
+}
+
+# how many there are
+mongo 'for (const c of ["devices","users"]) print(c, db[c].countDocuments({organization_id: {$in: [null, ""]}}))'
+
+# give them the installation's organization
+mongo 'for (const c of ["devices","users"]) print(c, db[c].updateMany({organization_id: {$in: [null, ""]}}, {$set: {organization_id: "default-org"}}).modifiedCount)'
+```
+
+**Certificate settings.** Settings saved before the upgrade refuse nothing until
+an administrator chooses *Save and enforce* on the settings page (see
+[certificate-lifecycle.md](certificate-lifecycle.md) §4.3).
+
 ---
 
 ## 3. Merging configuration changes
