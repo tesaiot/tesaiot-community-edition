@@ -157,3 +157,15 @@ def test_choosing_a_password_after_the_code_by_e_mail(service, account, route, p
     answer = app.test_client().post('/' + route, json={'temp_token': 't', 'password': 'chosen-password'})
     assert answer.status_code == 200, answer.get_json()
     assert opens(account, 'chosen-password') and not opens(account, 'old-password')
+
+
+def test_asking_for_a_code_to_reset_a_forgotten_password(service, account):
+    flask = pytest.importorskip('flask')
+    service.otp.get_db = lambda: service.db
+    made = types.SimpleNamespace(success=True, message='made', otp_code='000000')
+    service.otp.otp_service = types.SimpleNamespace(generate_otp=lambda **_: made)
+    service.otp.email_service = types.SimpleNamespace(send_email_sync=lambda **_: {'success': True})
+    app = flask.Flask('accounts')
+    app.register_blueprint(service.otp.otp_auth_bp)
+    answer = app.test_client().post('/forgot-password/send-otp', json={'email': 'member@one.test'})
+    assert answer.status_code == 200, answer.get_json()

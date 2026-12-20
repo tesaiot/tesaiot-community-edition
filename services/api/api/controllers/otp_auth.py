@@ -75,11 +75,13 @@ def send_otp():
     Send OTP to user's email for verification.
     Used for new user activation and password reset.
     """
+    data = request.get_json(silent=True) or {}
+    # purpose: 'verification' or 'password_reset'
+    return _send_otp(data.get('email'), data.get('purpose', 'verification'))
+
+
+def _send_otp(email, purpose):
     try:
-        data = request.get_json()
-        email = data.get('email')
-        purpose = data.get('purpose', 'verification')  # 'verification' or 'password_reset'
-        
         if not email:
             return jsonify({'error': 'Email is required'}), 400
         
@@ -374,9 +376,7 @@ def forgot_password_send_otp():
         if not email:
             return jsonify({'error': 'Email is required'}), 400
         
-        # Call send_otp with password_reset purpose
-        request.json = {'email': email, 'purpose': 'password_reset'}
-        return send_otp()
+        return _send_otp(email, 'password_reset')
         
     except Exception as e:
         logger.error(f"Error in forgot_password_send_otp: {str(e)}")
