@@ -92,6 +92,9 @@ make init-pki
   docker compose restart emqx
   ```
 
+  Do not leave out `make secrets`: without it EMQX has no listener for the new
+  bridge and nothing is stored. Readings sent while `make up` runs can be lost.
+
 - **Going back to 1.4.3:** after `make up` there, run the same restart, so that
   EMQX drops what it was holding for the 1.4.4 bridge. Readings still waiting
   are lost.

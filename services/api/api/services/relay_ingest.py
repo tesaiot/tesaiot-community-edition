@@ -19,9 +19,12 @@ Flask-free: the route passes in what it needs.
 """
 from datetime import datetime, timedelta, timezone
 
-import bson
-from pymongo.errors import BulkWriteError
+import logging
 
+import bson
+from pymongo.errors import BulkWriteError, OperationFailure
+
+logger = logging.getLogger(__name__)
 SESSION = timedelta(hours=2)
 _DUPLICATE_KEY = 11000
 _index_ready = False
@@ -29,9 +32,20 @@ _index_ready = False
 
 def ensure_indexes(db):
     """Also made by ``make init-db``, with the same options."""
-    db.telemetry.create_index('relay_key', unique=True,
-                              partialFilterExpression={'relay_key': {'$exists': True}})
-    db.telemetry.create_index('relay_delivery', sparse=True)
+    try:
+        db.telemetry.create_index('relay_key', unique=True,
+                                  partialFilterExpression={'relay_key': {'$exists': True}})
+        db.telemetry.create_index('relay_delivery', sparse=True)
+    except OperationFailure as error:  # readings are still stored without them
+        logger.warning(f"Telemetry indexes not made: {error}")
+
+
+def settle(db, deliveries):
+    """The broker has the bridge's acknowledgement for these: it will not deliver them again,
+    so a later reading with the same topic, packet id and payload is a new one."""
+    names = [name for name in deliveries if isinstance(name, str)]
+    if names:
+        db.telemetry.update_many({'relay_delivery': {'$in': names}}, {'$unset': {'relay_delivery': ''}})
 
 
 def _milliseconds(moment):
@@ -161,6 +175,12 @@ def store(db, messages, validate, may_send, series_form, write_series,
                 raise
             for failure in failures:  # another request of the same reading got there first
                 new[failure['index']]['kept'] = True
+            taken = [reading for reading in new if reading['kept']]
+            first = {row['relay_key']: row for row in db.telemetry.find(
+                {'relay_key': {'$in': [reading['key'] for reading in taken]}})}
+            for reading in taken:  # the time it was first stored with, so it is found again
+                if reading['key'] in first:
+                    reading['timestamp'] = _milliseconds(first[reading['key']]['timestamp'])
             new = [reading for reading in new if not reading['kept']]
     if new:
         # after the rows are stored, as for a single reading

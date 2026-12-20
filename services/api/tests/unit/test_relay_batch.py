@@ -41,6 +41,11 @@ class Collection:
     def create_index(self, *args, **kwargs):
         pass
 
+    def update_many(self, query, change):
+        for document in self.find(query):
+            for field in change['$unset']:
+                document.pop(field, None)
+
 
 class Database:
     def __init__(self):
@@ -190,6 +195,7 @@ def bridge(monkeypatch):
 
     def api_request(method, url, payload, timeout=10):
         instance.sent.append([(item['key'], item['redelivery']) for item in payload['messages']])
+        instance.settled = payload.get('settled', [])
         answer = instance.answers.pop(0)
         if answer is None:
             assert instance.acked == [], 'acknowledged before the API stored it'
@@ -282,3 +288,78 @@ def test_the_bridge_signs_in_with_a_token_made_from_its_password(bridge):
     assert decode(signature) == hmac.new(b'secret-a', f'{header}.{claims}'.encode(), hashlib.sha256).digest()
     bridge.mqtt_password = 'secret-b'
     assert bridge.mqtt_token().split('.')[2] != signature
+
+
+def responses(bridge, decide):
+    """The API answers each request by the values in it: 200 with all stored, or a status."""
+    def api_request(method, url, payload, timeout=10):
+        values = [item['body']['data']['v'] for item in payload['messages']]
+        status = decide(values)
+        return types.SimpleNamespace(status_code=status,
+                                     json=lambda: {'results': [{'status': 'stored'} for _ in values]})
+    bridge.api_request = api_request
+
+
+def test_a_payload_that_cannot_be_sent_stops_only_itself(bridge):
+    for mid, payload in enumerate((b'{"v": NaN}', b'{"v": 1e999}', b'[' * 100000 + b']' * 100000, b'{"v": 4}'), 1):
+        bridge.receive(Msg(mid, payload=payload))
+    bridge.answers = [['stored']]
+    bridge.forward(queued(bridge))
+    assert sorted(bridge.acked) == [1, 2, 3, 4] and bridge.errors == 3 and bridge.messages_forwarded == 1
+
+
+def test_an_outage_that_answers_500_gives_nothing_up(bridge):
+    for mid in (1, 2):
+        bridge.receive(Msg(mid, payload=b'{"v": %d}' % mid))
+    calls = []
+    responses(bridge, lambda values: calls.append(values) or (500 if len(calls) < 100 else 200))
+    bridge.forward(queued(bridge))
+    assert sorted(bridge.acked) == [1, 2] and bridge.errors == 0 and bridge.messages_forwarded == 2
+
+
+def test_a_reading_the_api_cannot_store_is_given_up_only_while_others_go_in(bridge, monkeypatch):
+    bridge.receive(Msg(1, payload=b'{"v": 1}'))
+    later = iter(range(2, 40))
+
+    def newer(seconds):
+        mid = next(later)
+        bridge.receive(Msg(mid, payload=b'{"v": %d}' % mid))
+        assert mid < 30, 'never given up'
+
+    monkeypatch.setattr(bridge.send_readings.__globals__['time'], 'sleep', newer)
+    responses(bridge, lambda values: 500 if 1 in values else 200)
+    bridge.forward(queued(bridge))
+    assert 1 in bridge.acked and bridge.errors == 1 and bridge.messages_forwarded == len(bridge.acked) - 1
+
+
+def test_an_old_acknowledgement_is_reported_as_settled(bridge, monkeypatch):
+    bridge.receive(Msg(1))
+    bridge.answers = [['stored'], ['stored'], []]
+    bridge.forward(queued(bridge))
+    bridge.receive(Msg(2))
+    bridge.forward(queued(bridge))
+    assert bridge.settled == []  # too fresh to be sure the broker has it
+    monkeypatch.setitem(bridge.post_readings.__globals__, 'SETTLE_AFTER', 0)
+    bridge.post_readings([])
+    assert len(bridge.settled) == 2 and not bridge.acked_deliveries
+
+
+def test_a_settled_delivery_no_longer_counts_as_a_repeat():
+    db, series = Database(), Series()
+    send(db, series, [message('k1', delivery='p1')])
+    relay.settle(db, ['p1', 7])
+    send(db, series, [message('k2', delivery='p1', dup=True)])
+    assert len(db.telemetry.documents) == len(series.rows) == 2
+
+
+def test_a_reading_another_request_stored_first_keeps_its_time():
+    db, series = Database(), Series()
+    send(db, series, [message('k1')])
+    stored_at = db.telemetry.documents[0]['timestamp']
+
+    def already_there(documents, ordered=True):
+        raise relay.BulkWriteError({'writeErrors': [{'index': 0, 'code': 11000}]})
+
+    db.telemetry.insert_many = already_there
+    send(db, series, [message('k1')])  # arrived while the first was still being served
+    assert series.rows[-1][1] == stored_at and len(series.rows) == 1

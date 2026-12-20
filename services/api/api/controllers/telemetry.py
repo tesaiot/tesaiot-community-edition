@@ -46,6 +46,7 @@ MAX_TELEMETRY_SIZE = 10 * 1024 * 1024
 MAX_BATCH_SIZE = 1000
 # One request of the MQTT bridge.
 MAX_RELAY_BATCH = 100
+MAX_RELAY_SETTLED = 1000
 
 def convert_device_telemetry_format(device_data):
     try:
@@ -1153,16 +1154,24 @@ def _after_relay(db, added):
 def submit_bridge_batch():
     """Readings the MQTT bridge collected; see services/relay_ingest.py.
 
-    {"messages": [{"key": "...", "redelivery": false, "body": {as POST /api/v1/telemetry}}]}
+    {"messages": [{"key": "...", "redelivery": false, "body": {as POST /api/v1/telemetry}}],
+     "settled": ["delivery", ...]}
     """
     if getattr(g, 'auth_method', None) != 'service_relay':
         return jsonify({'error': 'Only the MQTT bridge sends here', 'code': 'AUTH_FORBIDDEN'}), 403
     body = request.get_json(silent=True)
     messages = body.get('messages') if isinstance(body, dict) else None
-    if not isinstance(messages, list) or not 0 < len(messages) <= MAX_RELAY_BATCH:
-        return jsonify({'error': f'messages must hold 1 to {MAX_RELAY_BATCH} items', 'code': 'VALIDATION_ERROR'}), 400
+    settled = body.get('settled', []) if isinstance(body, dict) else []
+    if (not isinstance(messages, list) or not isinstance(settled, list) or not (messages or settled)
+            or len(messages) > MAX_RELAY_BATCH or len(settled) > MAX_RELAY_SETTLED):
+        return jsonify({'error': f'messages must hold up to {MAX_RELAY_BATCH} items', 'code': 'VALIDATION_ERROR'}), 400
     try:
         db = get_db()
+        if db is None:
+            raise RuntimeError('no database connection')
+        relay_ingest.settle(db, settled)
+        if not messages:
+            return jsonify({'results': []}), 200
         results = relay_ingest.store(
             db, messages,
             validate=validate_telemetry_data,
