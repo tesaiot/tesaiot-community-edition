@@ -40,6 +40,8 @@ secrets/
 *.p12
 *.pfx
 *.jks
+# Not key material: the public ffdhe2048 group (RFC 7919) the MQTT edge offers.
+!config/mqtt-edge/ffdhe2048.pem
 
 # Data volumes / runtime state
 data/

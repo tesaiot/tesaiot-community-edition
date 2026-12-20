@@ -102,3 +102,13 @@ def test_websocket_listeners_use_the_connection_address():
         body = _listener(name)
         for key in ("proxy_address_header", "proxy_port_header"):
             assert re.search(r'(?m)^\s*websocket\.%s\s*=\s*""\s*$' % key, body), (name, key)
+
+
+def test_what_the_edge_mounts_is_carried_by_the_repository():
+    ignore = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+    for spec in _compose()["services"]["mqtt-edge"]["volumes"]:
+        source = spec.split(":")[0]
+        if source.startswith("./"):
+            assert (ROOT / source).is_file(), source
+            if source.endswith((".pem", ".key", ".crt")):  # ignored unless named
+                assert "!" + source[2:] in ignore, source
