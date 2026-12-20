@@ -492,6 +492,11 @@ Action: Please contact administrator or wait for synchronization
             # The bundle is how a platform-made key first reaches its owner. It
             # is sealed to the device's public key when one is registered, and
             # must be when the organization's policy says so.
+            # A stored key goes out only while the policy keeps keys.
+            withheld = bool(private_key) and not is_csr_device and not all(key_policy(db, organization_id))
+            if withheld:
+                private_key = None
+            has_key = bool(private_key) and not is_csr_device
             key_file, key_body, sealed = f'{device_id}.key', private_key, False
             if not is_csr_device and private_key:
                 policy = (db.org_policies.find_one({'organization_id': organization_id}) or {}).get('certificate', {})
@@ -584,6 +589,7 @@ BUNDLE CONTENTS
 {f'   It is encrypted to the registered public key: recover {device_id}.key with the matching private key.' if sealed else ''}
 
 {'⚠️  IMPORTANT: Private key not included (you manage it)' if is_csr_device else ''}
+{'⚠️  IMPORTANT: Private key not included: the certificate policy of the organization does not keep keys.' if withheld else ''}
 
 mTLS CONNECTION SETUP
 ====================
@@ -592,7 +598,7 @@ mTLS CONNECTION SETUP
    mosquitto_pub -h {MQTT_HOST} -p 8884 \\
      --cafile ca-chain.pem \\
      --cert {device_id}.pem \\
-     {'--key [YOUR_PRIVATE_KEY]' if is_csr_device else f'--key {device_id}.key'} \\
+     {f'--key {device_id}.key' if has_key else '--key [YOUR_PRIVATE_KEY]'} \\
      -t "devices/{device_id}/telemetry" \\
      -m '{{"temperature": 25.5}}'
 
@@ -600,7 +606,7 @@ mTLS CONNECTION SETUP
    curl {API_BASE_URL}/api/v1/devices/telemetry \\
      --cacert ca-chain.pem \\
      --cert {device_id}.pem \\
-     {'--key [YOUR_PRIVATE_KEY]' if is_csr_device else f'--key {device_id}.key'} \\
+     {f'--key {device_id}.key' if has_key else '--key [YOUR_PRIVATE_KEY]'} \\
      -H "Content-Type: application/json" \\
      -d '{{"device_id": "{device_id}", "data": {{}}}}'
 
@@ -612,7 +618,7 @@ mTLS CONNECTION SETUP
    client.tls_set(
        ca_certs="ca-chain.pem",
        certfile="{device_id}.pem",
-       keyfile={'[YOUR_PRIVATE_KEY]' if is_csr_device else f'"{device_id}.key"'},
+       keyfile={f'"{device_id}.key"' if has_key else '[YOUR_PRIVATE_KEY]'},
        cert_reqs=ssl.CERT_REQUIRED,
        tls_version=ssl.PROTOCOL_TLSv1_2  # Minimum per NIST SP 800-52
    )
@@ -628,7 +634,7 @@ SECURITY REQUIREMENTS
 
 {'PRIVATE KEY SECURITY (CSR Devices)' if is_csr_device else 'PRIVATE KEY SECURITY'}
 {'=' * 35}
-{'Your private key is NOT included in this bundle.' if is_csr_device else 'Private key IS included - PROTECT IT!'}
+{'Private key IS included - PROTECT IT!' if has_key else 'Your private key is NOT included in this bundle.'}
 {'You generated and manage the private key locally.' if is_csr_device else 'Store securely and limit access.'}
 {'Per NIST SP 800-57: Never share or transmit private keys.' if is_csr_device else 'Per NIST SP 800-57: Protect from unauthorized access.'}
 {'Use hardware security (TPM/HSM) when possible.' if True else ''}
