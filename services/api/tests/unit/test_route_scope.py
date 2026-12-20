@@ -60,7 +60,6 @@ GET /api/v1/certificates/device/<device_id>/status
 GET /api/v1/certificates/devices/<device_id>/certificate
 POST /api/v1/certificates/devices/<device_id>/certificate
 GET /api/v1/certificates/devices/<device_id>/certificate/download/<download_type>
-GET /api/v1/certificates/devices/<device_id>/certificate/download/<file_type>
 GET /api/v1/certificates/devices/<device_id>/certificate/info
 POST /api/v1/certificates/devices/<device_id>/certificate/sign-csr
 GET /api/v1/certificates/devices/<device_id>/history
