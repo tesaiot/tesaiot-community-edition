@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.3] - 2026-12-20
+
+Fixes that keep readings from being lost, and a clearer answer for a duplicate
+device ID. There are no data migrations and no extra upgrade steps.
+
 ### Fixed
 
 - Adding a device with an ID that is already in use answers `409`, not `500`.
