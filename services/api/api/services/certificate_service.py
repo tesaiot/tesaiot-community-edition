@@ -2532,9 +2532,10 @@ Need help? https://tesaiot.github.io/developer-hub
                     zip_file.writestr(key_file if sealed else f"{device_id}-private-key.pem", key_body)
                 else:
                     notice = (
-                        "Private key not included due to policy or CSR workflow.\n"
-                        "If your organization enables one-time encrypted delivery, use the UI\n"
-                        "to download the encrypted key (Device Private Key).\n"
+                        "The private key is not in this bundle.\n"
+                        "Get it with the 'Device Private Key' download in the UI, where your\n"
+                        "organization's certificate policy allows it. A device that made its\n"
+                        "own key for a CSR already holds it.\n"
                     )
                     zip_file.writestr("PRIVATE_KEY_README.txt", notice)
 
@@ -2550,16 +2551,14 @@ Need help? https://tesaiot.github.io/developer-hub
                 }, indent=2)
                 zip_file.writestr("endpoints.json", endpoints)
 
-                # README
+                # README: list what is really in the file
+                included = ''.join(f"- {name}\n" for name in zip_file.namelist())
                 readme = (
                     f"TESA IoT — HTTPS + mTLS Bundle\n"
                     f"Device: {device_id}\n"
                     f"Generated: {datetime.now().isoformat()}\n\n"
                     "Includes:\n"
-                    f"- {device_id}-certificate.pem\n"
-                    f"- {device_id}-ca-chain.pem (if available)\n"
-                    f"- {device_id}-private-key.pem (if policy allows)\n"
-                    "- endpoints.json\n\n"
+                    f"{included}\n"
                     "For support: contact your platform administrator\n"
                     "Documentation: https://tesaiot.github.io/developer-hub\n"
                 )
