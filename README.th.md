@@ -118,7 +118,7 @@ WebSocket B2B, cpp-ml-service, third-party services (BENTO IDE, Developer Hub, s
 
 ## สถาปัตยกรรมโดยย่อ
 
-stack ประกอบด้วย 11 services ที่จัดการผ่าน Docker Compose:
+stack ประกอบด้วย 12 services ที่จัดการผ่าน Docker Compose:
 
 | Service | อิมเมจ | บทบาท | พอร์ตที่เผยแพร่ |
 |---|---|---|---|
@@ -129,7 +129,8 @@ stack ประกอบด้วย 11 services ที่จัดการผ�
 | `redis` | redis:7.4.4-alpine | cache + rate-limit | — (ภายใน) |
 | `api` | tesa-api | API หลัก (Flask + FastAPI) | 5566 |
 | `admin-ui` | tesa-admin-ui | React SPA (nginx) | — (ภายใน) |
-| `emqx` | emqx/emqx:5.10.0 | MQTT broker | 1883, 8883, 8884, 8083, 8084, 18083 |
+| `emqx` | emqx/emqx:5.10.0 | MQTT broker | 1883, 8883, 8083, 18083 |
+| `mqtt-edge` | nginx:1.30.7-alpine | รับ TLS ของ MQTT แล้วส่งต่อให้ EMQX | 8884, 8084 |
 | `mqtt-bridge` | tesa-mqtt-bridge | สะพาน telemetry EMQX → API | — |
 | `nginx` | nginx:1.30.9-alpine | TLS termination + reverse proxy | 80, 443, 9444 |
 | `apisix` | apache/apisix:3.11.0-debian | API gateway (standalone YAML, ปิด HTTP/2) | 9080, 9443, 9180 |
@@ -211,6 +212,7 @@ stack ประกอบด้วย 11 services ที่จัดการผ�
 | MQTT ผ่าน TLS (ชื่อผู้ใช้และรหัสผ่าน) | 8884 | ทดสอบแล้ว |
 | MQTT แบบ mutual TLS (ใบรับรองอุปกรณ์ พร้อม device id และ API key) | 8883 | ทดสอบแล้ว |
 | MQTT ผ่าน WebSocket แบบเข้ารหัส | 8084 | ทดสอบแล้ว |
+| การแลกกุญแจแบบผสม X25519MLKEM768 ([รายละเอียด](docs/th/security-tls-mtls.md)) | 443, 9444, 8884, 8084 | ทดสอบกับลูกข่าย OpenSSL 3.5 แล้ว ยังไม่ปล่อยรุ่น |
 | ส่ง telemetry ผ่าน HTTPS ด้วยใบรับรองอุปกรณ์ | 9444 | ทดสอบแล้ว |
 | WebSocket ไม่เข้ารหัส และ MQTT ธรรมดา (ใช้ในเครื่อง) | 8083, 1883 | ยังไม่ทดสอบกับ v1.4.0 |
 
@@ -288,7 +290,7 @@ db init → restart services ที่ต้องใช้ใบรับรอ
 ตรวจสอบว่าทุก service ทำงานครบด้วย:
 
 ```bash
-make health      # ตารางสถานะ 11 services
+make health      # ตารางสถานะ 12 services
 make smoke       # ทดสอบ end-to-end (login → device → telemetry → MQTT → gateway)
 ```
 

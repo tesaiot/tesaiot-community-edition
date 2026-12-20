@@ -6,7 +6,7 @@ volume และการไหลของข้อมูล
 ## ภาพรวม
 
 Community Edition เป็น stack แบบ single-organization ที่จัดการด้วย Docker Compose ประกอบด้วย
-11 services โดยตัด multi-tenancy ออก (ยุบ `organization_id` เป็นค่า `DEFAULT_ORG_ID` เดียว)
+12 services โดยตัด multi-tenancy ออก (ยุบ `organization_id` เป็นค่า `DEFAULT_ORG_ID` เดียว)
 
 ```
                           อินเทอร์เน็ต / LAN
@@ -62,7 +62,8 @@ Docker ไม่ผ่าน edge bridge ออกแบบตามหลัก
 | nginx | 80, 443, 9444 | public (HTTP redirect / serverTLS / mTLS ingest) |
 | apisix | 9443 public; 9080, 9180 loopback | เฉพาะ 9443 หัน LAN |
 | api | (ไม่ publish) | **ภายใน Docker network เท่านั้น** (ผ่าน nginx/APISIX) |
-| emqx | 8883, 8884, 8084 public; 1883, 8083, 18083 loopback | เฉพาะ transport TLS หัน LAN |
+| emqx | 8883 public; 1883, 8083, 18083 loopback | เฉพาะ mTLS หัน LAN |
+| mqtt-edge | 8884, 8084 public | รับ TLS แล้วส่งต่อให้ emqx ภายใน |
 | vault | 8200 loopback | operator บนเครื่องเท่านั้น |
 | mongodb | (ไม่ publish) | **ภายใน Docker network เท่านั้น** |
 
@@ -102,7 +103,7 @@ JWT เซ็นด้วย `JWT_SECRET` (HS256) rate-limit การ login เ
 ### 3. การ ingest telemetry ผ่าน MQTT
 
 ```
-อุปกรณ์ -> emqx (8883 mTLS / 8884 serverTLS) -- auth/ACL webhook --> api
+อุปกรณ์ -> emqx (8883 mTLS) หรือ mqtt-edge (8884/8084) -> emqx -- auth/ACL webhook --> api
         -> mqtt-bridge สมัครรับ topic -> forward เข้า api -> เขียนลง DB
 ```
 

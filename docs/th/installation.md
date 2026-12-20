@@ -29,7 +29,7 @@ Stack นี้รันข้ามแพลตฟอร์มได้ ทั�
 image แบบ native อัตโนมัติ ข้อควรทราบสำหรับ Docker Desktop:
 
 - **ตั้งหน่วยความจำให้พอ** — Docker Desktop → **Settings → Resources → Memory** ต้อง
-  **อย่างน้อย 6 GB (แนะนำ 8 GB)** สำหรับ 11 services ค่าเริ่มต้น (มักเป็น 2–4 GB) ไม่พอ
+  **อย่างน้อย 6 GB (แนะนำ 8 GB)** สำหรับ 12 services ค่าเริ่มต้น (มักเป็น 2–4 GB) ไม่พอ
   และ MongoDB/TimescaleDB อาจถูก OOM-killed
 - **จุดที่เคยพังบน Docker Desktop ได้รับการแก้ในตัว distribution แล้ว** — ไม่ต้องทำ workaround เอง:
   - keyfile ของ MongoDB replica set จะถูก copy เข้า container แล้วแก้ permission ภายในตอนเริ่ม
@@ -166,7 +166,7 @@ make logs      # ดู log ทั้งหมด (หรือ make logs s=api 
 ```
 
 `make health` เรียก `scripts/healthcheck.sh` ซึ่งจะ probe แต่ละ service และพิมพ์ตาราง
-UP / WARN / DOWN ส่วน `make smoke` รัน `scripts/smoke-test.py` ทดสอบครบทั้ง 11 containers
+UP / WARN / DOWN ส่วน `make smoke` รัน `scripts/smoke-test.py` ทดสอบครบทั้ง 12 containers
 และฟลo IoT จริง (ควรได้ `SUMMARY: 28/28 checks passed, 0 failed`) — ดูเพิ่มเติมที่
 [verification.md](verification.md)
 

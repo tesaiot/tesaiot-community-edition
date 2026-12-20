@@ -248,5 +248,40 @@ For production-grade custody:
 - Off-host **backups** of `.env` (see [backup-restore.md](backup-restore.md))
   are part of the key custody story: treat the archive like the keys.
 
+## 7. Hybrid key exchange (X25519MLKEM768)
+
+A client that offers the hybrid key exchange X25519MLKEM768 gets it on the ports
+marked yes. It protects recorded traffic against a future quantum computer. A
+client that does not offer it connects as before, with X25519, P-256 or P-384,
+over TLS 1.2 or 1.3.
+
+| Port | Use | Hybrid key exchange |
+|---|---|---|
+| 443 | web page and HTTPS API | yes |
+| 9444 | device HTTPS with a client certificate | yes |
+| 8884 | MQTT with username and password | yes |
+| 8084 | MQTT over secure WebSocket | yes |
+| 8883 | MQTT with a client certificate | no |
+| 9443 | API gateway | no |
+
+Certificates and signatures are still RSA or ECDSA.
+
+Ports 8884 and 8084 are served by `tesa-mqtt-edge`, an nginx that ends TLS and
+passes MQTT to EMQX inside the Docker network, together with the device's
+address. It reloads the broker certificate by itself after a renewal or
+`make set-domain`; connected devices stay connected. Its settings are in
+`config/mqtt-edge/nginx.conf`.
+
+Check an installation:
+
+```bash
+bash scripts/pqc-check.sh <host> config/tls/ca-bundle.pem
+```
+
+It prints one line per port for 443, 9444, 8884 and 8084, and exits with 0 only
+when every answer is `yes`. It needs OpenSSL 3.5 on the computer, or Docker.
+
+---
+
 See also [certificate-lifecycle.md](certificate-lifecycle.md) and
 [mqtt-emqx.md](mqtt-emqx.md).

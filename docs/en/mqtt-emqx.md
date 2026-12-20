@@ -22,6 +22,14 @@ webhooks. Configuration lives in `config/emqx/emqx.conf`.
 | `ws.default` | `8083` | none | — | WebSocket (dev) |
 | `wss.default` | `8084` | serverTLS | not required | WebSocket over TLS |
 | dashboard | `18083` | http | — | admin UI (**keep private**) |
+| `tcp.edge` | `18884` | none, behind `mqtt-edge` | — | password MQTT arriving on 8884 (never published) |
+| `ws.edge` | `18085` | none, behind `mqtt-edge` | — | WebSocket arriving on 8084 (never published) |
+
+From outside, ports `8884` and `8084` belong to `tesa-mqtt-edge`, which ends TLS
+there and accepts the hybrid key exchange (see
+[security-tls-mtls.md](security-tls-mtls.md) §7). `ssl.servertls` and
+`wss.default` are not published; `mqtt-bridge` uses `ssl.servertls` inside the
+Docker network.
 
 Server cert/key and the CA bundle are rendered into `/opt/emqx/etc/certs` by the
 `vault-agent` (`key.pem`, `cert-with-chain.pem`, `vault-ca-bundle.pem`). Both

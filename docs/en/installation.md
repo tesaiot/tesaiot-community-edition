@@ -74,7 +74,7 @@ Windows, as long as Docker Engine and the Compose v2 plugin are available.
 
 | Tool | Why | Check |
 |------|-----|-------|
-| **Docker Engine** | runs all 11 containers | `docker --version` |
+| **Docker Engine** | runs all 12 containers | `docker --version` |
 | **Docker Compose v2 plugin** | orchestration (the legacy `docker-compose` is **not** supported) | `docker compose version` |
 | **openssl** | generates secrets, keyfile, first-run TLS | `openssl version` |
 | **python3** | patches the APISIX TLS material + SNI list during secret generation | `python3 --version` |
@@ -124,7 +124,7 @@ Apple Silicon — and Windows with WSL 2). All images are multi-arch, so Apple
 Silicon (arm64) pulls native images automatically. A few Docker-Desktop notes:
 
 - **Allocate enough memory.** Docker Desktop → **Settings → Resources → Memory**
-  must be **at least 6 GB (8 GB recommended)** for the 11 services. The default
+  must be **at least 6 GB (8 GB recommended)** for the 12 services. The default
   (often 2–4 GB) is not enough and MongoDB/TimescaleDB may be OOM-killed.
 - **The known Desktop gotchas are already handled in the distribution** — you do
   *not* need any manual workaround:

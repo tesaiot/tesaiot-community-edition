@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Hybrid key exchange (X25519MLKEM768)** on the web page, the HTTPS API,
+  device HTTPS and password MQTT (443, 9444, 8884 and 8084). Clients without it
+  connect as before. 8883 and 9443 are unchanged, and certificates are still RSA
+  or ECDSA. `scripts/pqc-check.sh` shows what an installation accepts.
+
+### Changed
+
+- Ports 8884 and 8084 are served by a new container, `tesa-mqtt-edge`, in front
+  of EMQX. Ports and certificate stay the same. Every MQTT device disconnects
+  while the update restarts EMQX; see "From 1.4.2" in
+  [docs/en/upgrade.md](docs/en/upgrade.md).
+- MQTT over WebSocket reports the address of the connection itself.
+- MQTT sign-in no longer depends on the port the broker reports.
+
 ## [1.4.4] - 2026-12-20
 
 Fixes lost readings. There are no data migrations. Read "From 1.4.3" in

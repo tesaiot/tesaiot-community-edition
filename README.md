@@ -189,6 +189,7 @@ Only what was actually run is marked as tested. Tested here means run against v1
 | MQTT over TLS (username and password) | 8884 | Tested |
 | MQTT with mutual TLS (client certificate, plus device id and API key) | 8883 | Tested |
 | MQTT over secure WebSocket | 8084 | Tested |
+| Hybrid key exchange X25519MLKEM768 ([details](docs/en/security-tls-mtls.md#7-hybrid-key-exchange-x25519mlkem768)) | 443, 9444, 8884, 8084 | Tested with OpenSSL 3.5 clients; not yet released |
 | HTTPS telemetry with a client certificate | 9444 | Tested |
 | WebSocket without TLS, and plain MQTT (local use) | 8083, 1883 | Not tested with v1.4.0 |
 
@@ -235,7 +236,7 @@ These protections are on by default. The links point to where each one is implem
 |---|---|
 | **Secrets** | Every install generates its own random secrets, and the API refuses to start in production while any secret is still a `CHANGEME` placeholder ([`scripts/generate-secrets.sh`](scripts/generate-secrets.sh), [`config.py`](services/api/api/core/config.py)). |
 | **Device identity** | A unique X.509 certificate per device from a two-tier Vault PKI. The certificate's common name is set by the server to the device id. Private keys stay in Vault. |
-| **Transport** | TLS 1.2 and 1.3 only, AEAD ciphers only (no CBC, no SHA-1). MQTT is offered only over TLS on the network. The mTLS listener requires a client certificate and checks revocation (CRL) during the handshake ([security-tls-mtls.md](docs/en/security-tls-mtls.md)). |
+| **Transport** | TLS 1.2 and 1.3 only. The web and API ports offer AEAD suites only; some MQTT ports also keep older suites for devices that need them. The web, HTTPS and password MQTT ports accept the hybrid key exchange X25519MLKEM768. MQTT is offered only over TLS on the network. The mTLS listener requires a client certificate and checks revocation (CRL) during the handshake ([security-tls-mtls.md](docs/en/security-tls-mtls.md)). |
 | **Authorization** | Each device can publish and subscribe only on its own topics. Organization API keys can read but cannot write. Unknown credentials fail closed. |
 | **Accounts** | bcrypt password hashing, per-IP and per-account lockout, `Retry-After` on every `429`, and constant-time secret comparison. |
 | **Attack surface** | The API and the databases are not published to the host, and management ports bind to `127.0.0.1`. Networks are segmented. Containers run with `no-new-privileges`, and the bridge also runs read-only with all capabilities dropped. |
@@ -350,8 +351,8 @@ certificate signed by the install's own Vault PKI, then mutual-TLS publish —
 ![TESAIoT Community Edition](architect/tesaiot-architecture.visual-check.1440x900.light.png)
 
 
-**11 containers:** `vault`, `vault-agent`, `mongodb`, `timescaledb`, `redis`,
-`api`, `admin-ui`, `emqx`, `mqtt-bridge`, `nginx`, `apisix`.
+**12 containers:** `vault`, `vault-agent`, `mongodb`, `timescaledb`, `redis`,
+`api`, `admin-ui`, `emqx`, `mqtt-edge`, `mqtt-bridge`, `nginx`, `apisix`.
 APISIX runs in standalone YAML mode, so **etcd is not required**.
 
 ---
@@ -413,7 +414,7 @@ login is `ADMIN_EMAIL` / `ADMIN_PASSWORD` from your generated `.env`.
 | IoT mTLS telemetry ingest | `https://localhost:9444/` |
 | APISIX gateway | `http://localhost:9080` (admin `:9180`, https `:9443`) |
 | EMQX dashboard | `http://localhost:18083` (user `admin`) |
-| EMQX MQTT | `:1883` plain · `:8883` mTLS · `:8884` serverTLS · `:8083/:8084` WS/WSS |
+| EMQX MQTT | `:1883` plain · `:8883` mTLS · `:8884` serverTLS · `:8083/:8084` WS/WSS (8884 and 8084 through `mqtt-edge`) |
 | Vault UI | `http://localhost:8200/ui` |
 
 > The first-run certificates are **self-signed** — your browser will warn until

@@ -27,6 +27,11 @@ Image: `emqx/emqx:5.10.0`.
 | 8884 | **serverTLS** | username/password over TLS | production devices |
 | 8084 | WSS (server TLS) | webhook | browser/dashboard |
 | 18083 | Dashboard (HTTP) | dashboard login | admin |
+| 18884, 18085 | TCP and WS behind the edge (PROXY protocol) | webhook | never published |
+
+Ports 8884 and 8084 are published by the `mqtt-edge` service, which ends TLS
+there (`config/mqtt-edge/nginx.conf`) and passes MQTT to 18884 and 18085. EMQX
+keeps its own 8884 listener for the internal `mqtt-bridge`.
 
 - **mTLS (8883):** `verify_peer` + `fail_if_no_peer_cert = true`. The client must
   present a Vault-PKI-issued certificate; the API webhook additionally validates
@@ -82,7 +87,7 @@ or by editing the config. **Never commit real values.**
 ```yaml
 emqx:
   image: emqx/emqx:5.10.0
-  ports: ["1883:1883","8883:8883","8884:8884","8084:8084","18083:18083"]
+  ports: ["1883:1883","8883:8883","18083:18083"]   # 8884 and 8084: mqtt-edge
   volumes:
     - ./config/emqx/emqx.conf:/opt/emqx/etc/emqx.conf:ro
     - ./config/emqx/auth-built-in-db-bootstrap.csv:/opt/emqx/etc/auth-built-in-db-bootstrap.csv:ro

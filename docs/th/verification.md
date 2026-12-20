@@ -43,7 +43,7 @@ make health
 
 ## 3. ทดสอบ end-to-end (smoke test)
 
-มี smoke test แบบครบในตัวที่ตรวจ **ทั้ง 11 containers พร้อมฟลo IoT จริง** —
+มี smoke test แบบครบในตัวที่ตรวจ **ทั้ง 12 containers พร้อมฟลo IoT จริง** —
 login (JWT), สร้าง device, ingest telemetry, MQTT bridge, edge (nginx / APISIX),
 broker (EMQX), Vault PKI และฐานข้อมูลทั้งสอง:
 

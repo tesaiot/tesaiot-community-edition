@@ -45,7 +45,7 @@ You should see every row marked `UP` and a summary of `N up, 0 down`.
 
 ## 3. End-to-end smoke test
 
-A self-contained smoke test exercises **all 11 containers plus the real IoT
+A self-contained smoke test exercises **all 12 containers plus the real IoT
 flows** — admin login (JWT), device create, telemetry ingest, the MQTT bridge,
 the edge (nginx / APISIX), the broker (EMQX), Vault PKI and both databases:
 

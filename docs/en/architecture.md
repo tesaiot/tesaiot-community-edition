@@ -56,7 +56,8 @@ network. The application reaches them by stable network aliases
 | nginx | 80, 443, 9444 | HTTP redirect / serverTLS / mTLS ingest | public |
 | apisix | 9443 public; 9080, 9180 loopback | HTTPS gateway / HTTP / admin API | only 9443 faces the LAN |
 | api | (none) | HTTP `:5566` | **not published** — internal Docker network only (via nginx/APISIX) |
-| emqx | 8883, 8884, 8084 public; 1883, 8083, 18083 loopback | mTLS / serverTLS / WSS / plain MQTT / WS / dashboard | only the TLS transports face the LAN |
+| emqx | 8883 public; 1883, 8083, 18083 loopback | mTLS / plain MQTT / WS / dashboard | only mTLS faces the LAN |
+| mqtt-edge | 8884, 8084 public | TLS for password MQTT and WSS | passes to emqx on the internal network |
 | vault | 8200 loopback | HTTP API + UI | local operator access only |
 | mongodb | (none) | MongoDB wire `:27017` | **not published** — internal Docker network only |
 
@@ -76,7 +77,8 @@ Browser --443 serverTLS--> nginx --/--> admin-ui (React SPA)
 
 ### 4.2 Device sending telemetry over MQTT
 ```
-Device --8883 mTLS / 8884 serverTLS--> EMQX
+Device --8883 mTLS--> EMQX
+Device --8884 serverTLS / 8084 WSS--> mqtt-edge --> EMQX
    EMQX --POST /api/v1/emqx/auth--> tesa-api   (authenticate)
    EMQX --POST /api/v1/emqx/acl --> tesa-api   (authorize topic/action)
    Device --PUBLISH telemetry--> EMQX --> mqtt-bridge --> tesa-api --> TimescaleDB

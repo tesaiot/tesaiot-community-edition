@@ -174,7 +174,8 @@ placeholders that `generate-secrets.sh` substitutes from `.env`.
 | `config/vault-policies/api-csr-signing.hcl` | vault (loaded by init) | API PKI policy. |
 | `config/mongodb/init-mongo.js` | mongodb | Creates app user, collections, default org. |
 | `config/timescaledb/init-timescale.sql` | timescaledb | Telemetry hypertables + aggregates. |
-| `config/emqx/emqx.conf` | emqx | Listeners (1883/8883/8884/8083/8084), auth/ACL webhooks. |
+| `config/emqx/emqx.conf` | emqx | Listeners (1883/8883/8884/8083/8084, and 18884/18085 behind the edge), auth/ACL webhooks. |
+| `config/mqtt-edge/nginx.conf` | mqtt-edge | TLS on 8884 and 8084: key exchange groups, cipher suites, timeouts. |
 | `config/emqx/acl.conf` | emqx | Fallback ACL. |
 | `config/emqx/auth-built-in-db-bootstrap.csv` | emqx | Seeds the `mqtt-bridge` user. |
 | `config/nginx/nginx.conf` + `conf.d/*.conf` | nginx | serverTLS (`20-admin-api.conf`) + mTLS (`30-iot-mtls.conf`) + redirect (`10-redirect.conf`). |
