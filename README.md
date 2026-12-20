@@ -245,6 +245,15 @@ These protections are on by default. The links point to where each one is implem
 
 How this maps to ETSI EN 303 645 and the NCSA Consumer IoT guidelines, including what is **not** covered yet, is in [compliance-en-303-645-ncsa.md](docs/en/compliance-en-303-645-ncsa.md). Two of the open items are that images are not yet signed and there is no standalone threat-model document. Operators still own their deployment: read the hardening checklist in [`SECURITY.md`](SECURITY.md#hardening-reminders-for-operators) before going live.
 
+### Hybrid key exchange (X25519MLKEM768)
+
+Four ports accept a key exchange that combines X25519 with ML-KEM-768, the post-quantum standard FIPS 203. Clients that do not offer it connect as before. The other two ports, certificates and signatures are still classical. Details and a check command: [security-tls-mtls.md](docs/en/security-tls-mtls.md#7-hybrid-key-exchange-x25519mlkem768).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/diagrams/hybrid-key-exchange.en.dark.png">
+  <img alt="Hybrid key exchange: ports 443, 9444, 8884 and 8084 accept X25519MLKEM768; 8883 and 9443 use the classical key exchange" src="docs/images/diagrams/hybrid-key-exchange.en.light.png">
+</picture>
+
 ---
 
 ## What it does

@@ -137,6 +137,15 @@ stack ประกอบด้วย 12 services ที่จัดการผ�
 
 > APISIX ทำงานในโหมด standalone YAML จึง **ไม่ต้องใช้ etcd**
 
+### การแลกกุญแจแบบผสม (X25519MLKEM768)
+
+สี่พอร์ตรับการแลกกุญแจที่รวม X25519 กับ ML-KEM-768 ซึ่งเป็นมาตรฐานหลังยุคควอนตัม FIPS 203 ลูกข่ายที่ยังไม่รองรับต่อได้เหมือนเดิม ส่วนอีกสองพอร์ต ใบรับรอง และลายเซ็น ยังเป็นแบบเดิม รายละเอียดและคำสั่งตรวจอยู่ใน [security-tls-mtls.md](docs/th/security-tls-mtls.md)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/diagrams/hybrid-key-exchange.th.dark.png">
+  <img alt="การแลกกุญแจแบบผสม: พอร์ต 443, 9444, 8884 และ 8084 รับ X25519MLKEM768 ส่วน 8883 และ 9443 ใช้แบบเดิม" src="docs/images/diagrams/hybrid-key-exchange.th.light.png">
+</picture>
+
 ## มีอะไรใหม่ใน v1.4.4
 
 แก้ปัญหาค่าจากอุปกรณ์ตกหล่น ไม่มีการย้ายข้อมูล อ่านหัวข้อ "จาก 1.4.3" ใน[คู่มืออัปเกรด](docs/th/upgrade.md) ก่อนเริ่ม: ต้องรัน `make secrets` ก่อน `make up`
