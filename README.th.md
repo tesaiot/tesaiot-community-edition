@@ -124,12 +124,12 @@ stack ประกอบด้วย 12 services ที่จัดการผ�
 |---|---|---|---|
 | `vault` | hashicorp/vault:1.18.3 | PKI + secrets engine | 8200 |
 | `vault-agent` | hashicorp/vault:1.18.3 | render/ต่ออายุใบรับรองอัตโนมัติ | — |
-| `mongodb` | mongo:8.0 | ทะเบียนผู้ใช้/อุปกรณ์/ใบรับรอง | — (ภายใน) |
+| `mongodb` | mongo:8.0.40 | ทะเบียนผู้ใช้/อุปกรณ์/ใบรับรอง | — (ภายใน) |
 | `timescaledb` | timescale/timescaledb:2.17.2-pg14 | telemetry time-series | — (ภายใน) |
-| `redis` | redis:7.4.4-alpine | cache + rate-limit | — (ภายใน) |
+| `redis` | redis:7.4.12-alpine | cache + rate-limit | — (ภายใน) |
 | `api` | tesa-api | API หลัก (Flask + FastAPI) | 5566 |
 | `admin-ui` | tesa-admin-ui | React SPA (nginx) | — (ภายใน) |
-| `emqx` | emqx/emqx:5.10.0 | MQTT broker | 1883, 8883, 8083, 18083 |
+| `emqx` | emqx/emqx:5.10.6 | MQTT broker | 1883, 8883, 8083, 18083 |
 | `mqtt-edge` | nginx:1.30.9-alpine | รับ TLS ของ MQTT แล้วส่งต่อให้ EMQX | 8884, 8084 |
 | `mqtt-bridge` | tesa-mqtt-bridge | สะพาน telemetry EMQX → API | — |
 | `nginx` | nginx:1.30.9-alpine | TLS termination + reverse proxy | 80, 443, 9444 |

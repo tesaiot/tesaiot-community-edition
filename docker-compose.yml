@@ -119,7 +119,7 @@ services:
   # MongoDB - device / user / certificate registry (single-node replica set)
   # ---------------------------------------------------------------------------
   mongodb:
-    image: mongo:8.0
+    image: mongo:8.0.40
     container_name: tesa-mongodb
     restart: unless-stopped
     logging: *default-logging
@@ -208,7 +208,7 @@ services:
   # flags). The password comes from .env, never from a file.
   # ---------------------------------------------------------------------------
   redis:
-    image: redis:7.4.4-alpine
+    image: redis:7.4.12-alpine
     container_name: tesa-redis
     restart: unless-stopped
     logging: *default-logging
@@ -482,7 +482,7 @@ services:
   # EMQX - MQTT broker (serverTLS + mTLS), auth/ACL via API webhooks
   # ---------------------------------------------------------------------------
   emqx:
-    image: emqx/emqx:5.10.0
+    image: emqx/emqx:5.10.6
     container_name: tesa-emqx
     hostname: tesa-emqx
     restart: unless-stopped

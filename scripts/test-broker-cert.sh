@@ -16,7 +16,7 @@ set -euo pipefail
 SRC="$(cd "${1:-$(dirname "${BASH_SOURCE[0]}")/..}" && pwd)"
 IP=192.0.2.5
 VAULT_IMG=hashicorp/vault:1.18.3
-EMQX_IMG=emqx/emqx:5.10.0
+EMQX_IMG=emqx/emqx:5.10.6
 EDGE_IMG=nginx:1.30.9-alpine
 P="ce-cert-test-$$"
 W="$(mktemp -d)"

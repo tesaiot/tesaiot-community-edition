@@ -33,12 +33,12 @@ Community Edition เป็น stack แบบ single-organization ที่จ�
 |---|---|---|
 | `vault` | hashicorp/vault:1.18.3 | PKI 2 ชั้น (pki-root → pki-int) + secrets engine, auto-unseal |
 | `vault-agent` | hashicorp/vault:1.18.3 | render + ต่ออายุใบรับรอง EMQX และ API token จาก Vault PKI อัตโนมัติ |
-| `mongodb` | mongo:8.0 | ทะเบียนผู้ใช้/อุปกรณ์/ใบรับรอง — single-node replica set (`rs0`) |
+| `mongodb` | mongo:8.0.40 | ทะเบียนผู้ใช้/อุปกรณ์/ใบรับรอง — single-node replica set (`rs0`) |
 | `timescaledb` | timescale/timescaledb:2.17.2-pg14 | telemetry time-series (hypertable) |
-| `redis` | redis:7.4.4-alpine | cache + rate-limit storage (maxmemory 512mb, allkeys-lru) |
+| `redis` | redis:7.4.12-alpine | cache + rate-limit storage (maxmemory 512mb, allkeys-lru) |
 | `api` | tesa-api | Flask monolith + FastAPI mount สำหรับ device-management (พอร์ต 5566) |
 | `admin-ui` | tesa-admin-ui | React SPA เสิร์ฟด้วย nginx (พอร์ต 80 ภายใน) |
-| `emqx` | emqx/emqx:5.10.0 | MQTT broker — serverTLS + mTLS, auth/ACL ผ่าน API webhook |
+| `emqx` | emqx/emqx:5.10.6 | MQTT broker — serverTLS + mTLS, auth/ACL ผ่าน API webhook |
 | `mqtt-bridge` | tesa-mqtt-bridge | สะพาน telemetry: EMQX → API → TimescaleDB/MongoDB |
 | `nginx` | nginx:1.30.9-alpine | TLS termination + reverse proxy (80/443/9444) |
 | `apisix` | apache/apisix:3.11.0-debian | API gateway โหมด standalone YAML (ไม่ใช้ etcd) ปิด HTTP/2 (CVE-2026-123007 ดู `SECURITY.md`) |

@@ -16,12 +16,12 @@ a single host for a single organization.
 |---|-----------|-------|------|
 | 1 | `tesa-vault` | `hashicorp/vault:1.18.3` | PKI (root + intermediate CA), KV secrets, device cert storage. |
 | 2 | `tesa-vault-agent` | `hashicorp/vault:1.18.3` | Authenticates via AppRole, renders & auto-renews the API token and EMQX/service certs. |
-| 3 | `tesa-mongodb` | `mongo:8.0` | Registry: users, devices, certificates, organizations, MQTT permissions, audit logs. Single-node replica set `rs0`. |
+| 3 | `tesa-mongodb` | `mongo:8.0.40` | Registry: users, devices, certificates, organizations, MQTT permissions, audit logs. Single-node replica set `rs0`. |
 | 4 | `tesa-timescaledb` | `timescale/timescaledb:2.17.2-pg14` | Time-series telemetry, events, audit (hypertables + continuous aggregates). |
-| 5 | `tesa-redis` | `redis:7.4.4-alpine` | Cache + rate-limit storage for the API. |
+| 5 | `tesa-redis` | `redis:7.4.12-alpine` | Cache + rate-limit storage for the API. |
 | 6 | `tesa-api` | built `tesa-api` (Flask, Python 3.11) | Core REST API on `:5566`: auth, users, devices, certs, telemetry, EMQX auth/ACL webhooks. |
 | 7 | `tesa-admin-ui` | built `tesa-admin-ui` (React SPA via nginx) | Admin console + the Telemetry Dashboard inside Device Details. |
-| 8 | `tesa-emqx` | `emqx/emqx:5.10.0` | MQTT broker: plain/serverTLS/mTLS listeners, webhook auth/ACL. |
+| 8 | `tesa-emqx` | `emqx/emqx:5.10.6` | MQTT broker: plain/serverTLS/mTLS listeners, webhook auth/ACL. |
 | 9 | `tesa-mqtt-bridge` | built `tesa-mqtt-bridge` | Subscribes to EMQX, forwards telemetry to the API → TimescaleDB/MongoDB. Runs read-only, no capabilities. |
 | 10 | `tesa-nginx` | `nginx:1.30.9-alpine` | Edge TLS termination + reverse proxy (`:80` redirect, `:443` serverTLS, `:9444` mTLS ingest). |
 | 11 | `tesa-apisix` | `apache/apisix:3.11.0-debian` | API gateway in standalone YAML mode (no etcd): API-key auth, rate limiting, serverTLS/mTLS. HTTP/2 is off (CVE-2026-123007; see `SECURITY.md`). |
