@@ -150,6 +150,18 @@ def verify_vault_password(username, password, user_data=None):
     
     return False
 
+def find_by_id(db, user_id):
+    """The account with this id. It is stored as a string or as an ObjectId, by
+    how the account was made; update it by the ``_id`` this returns."""
+    if not user_id:
+        return None
+    keys = [str(user_id)] + ([ObjectId(str(user_id))] if ObjectId.is_valid(str(user_id)) else [])
+    for key in keys:
+        user = db.users.find_one({'_id': key})
+        if user:
+            return user
+    return None
+
 def migrate_user_to_hybrid_auth(user_id, password):
     """
     Migrate existing Vault-only user to hybrid Vault/bcrypt authentication.
@@ -167,7 +179,7 @@ def migrate_user_to_hybrid_auth(user_id, password):
         if db is None:
             return False
         
-        user = db.users.find_one({'_id': user_id})
+        user = find_by_id(db, user_id)
         if not user:
             return False
         
@@ -182,7 +194,7 @@ def migrate_user_to_hybrid_auth(user_id, password):
         
         # Update user with bcrypt hash
         result = db.users.update_one(
-            {'_id': user_id},
+            {'_id': user['_id']},
             {'$set': {
                 'password_hash': password_hash,
                 'auth_migrated_at': datetime.now(),
@@ -842,34 +854,25 @@ def reset_user_password(user_id, current_user):
         # Generate new password
         new_password = secrets.token_urlsafe(12)
         
-        # Update in Vault with bcrypt fallback
         vault_user = user.get('vault_user')
-        if vault_user:
-            vault_success, password_hash = create_user_in_vault(vault_user, new_password)
-            if not vault_success:
-                return False, 'Failed to update password'
-            
-            # Update bcrypt hash in database if used
-            if password_hash:
-                db.users.update_one(
-                    {'_id': user_id},
-                    {'$set': {'password_hash': password_hash}}
-                )
-            else:
-                # Remove bcrypt hash if Vault was used
-                db.users.update_one(
-                    {'_id': user_id},
-                    {'$unset': {'password_hash': ''}}
-                )
-        
-        # Update password reset info
-        db.users.update_one(
-            {'_id': user_id},
+        if vault_user and not create_user_in_vault(vault_user, new_password)[0]:
+            return False, 'Failed to reset password'
+
+        # The sign-in checks password_hash before anything else, so it is written
+        # for every account, and the password is handed out only once it is stored.
+        rounds = Config.get_config().get_security_config().bcrypt_log_rounds
+        password_hash = bcrypt.hashpw(new_password.encode('utf-8'), bcrypt.gensalt(rounds=rounds)).decode('utf-8')
+        result = db.users.update_one(
+            {'_id': user['_id']},
             {'$set': {
+                'password_hash': password_hash,
                 'password_reset_at': datetime.now(),
                 'password_reset_by': current_user.get('email')
             }}
         )
+        if result.matched_count != 1:
+            logger.error(f"Password reset for user {user_id} was not stored")
+            return False, 'Failed to reset password'
         
         org_id_str = str(user.get('organization_id') or current_user.get('organization_id') or '')
         create_notification_safe({
@@ -1006,10 +1009,7 @@ def activate_user(user_id, current_user):
             return False, None
         
         # Find user by ID
-        try:
-            user = db.users.find_one({'_id': ObjectId(user_id)})
-        except:
-            user = db.users.find_one({'_id': user_id})
+        user = find_by_id(db, user_id)
         
         if not user:
             return False, None
@@ -1063,10 +1063,7 @@ def deactivate_user(user_id, current_user):
             return False, None
         
         # Find user by ID
-        try:
-            user = db.users.find_one({'_id': ObjectId(user_id)})
-        except:
-            user = db.users.find_one({'_id': user_id})
+        user = find_by_id(db, user_id)
         
         if not user:
             return False, None
@@ -1574,12 +1571,9 @@ def update_user_profile(user_id, profile_data):
     try:
         db = get_db()
         
-        # Convert string ID to ObjectId if needed
-        if isinstance(user_id, str):
-            try:
-                user_id = ObjectId(user_id)
-            except:
-                pass
+        user = find_by_id(db, user_id)
+        if not user:
+            return False
         
         # Prepare update data with proper nesting for profile fields
         update_fields = {}
@@ -1598,7 +1592,7 @@ def update_user_profile(user_id, profile_data):
         
         # Update the user document
         result = db.users.update_one(
-            {'_id': user_id},
+            {'_id': user['_id']},
             {'$set': update_fields}
         )
         
@@ -1606,12 +1600,7 @@ def update_user_profile(user_id, profile_data):
             logger.info(f"Updated profile for user {user_id}")
             return True
             
-        # Check if user exists but no changes were made
-        user = db.users.find_one({'_id': user_id})
-        if user:
-            return True  # User exists, possibly no changes needed
-            
-        return False
+        return True  # the account exists, possibly no changes needed
         
     except Exception as e:
         logger.error(f"Error updating user profile: {e}")
@@ -1632,15 +1621,9 @@ def change_user_password(user_id, current_password, new_password):
     try:
         db = get_db()
         
-        # Convert string ID to ObjectId if needed
-        if isinstance(user_id, str):
-            try:
-                user_id = ObjectId(user_id)
-            except:
-                pass
         
         # Get user to verify current password
-        user = db.users.find_one({'_id': user_id})
+        user = find_by_id(db, user_id)
         if not user:
             return False
         
@@ -1663,7 +1646,7 @@ def change_user_password(user_id, current_password, new_password):
         
         # Update password and track change time (use password_hash field to match existing schema)
         result = db.users.update_one(
-            {'_id': user_id},
+            {'_id': user['_id']},
             {
                 '$set': {
                     'password_hash': hashed_password.decode('utf-8'),
@@ -1698,17 +1681,8 @@ def get_user_preferences(user_id):
     try:
         db = get_db()
         
-        # Convert string ID to ObjectId if needed
-        if isinstance(user_id, str):
-            try:
-                user_id = ObjectId(user_id)
-            except:
-                pass
         
-        user = db.users.find_one(
-            {'_id': user_id},
-            {'preferences': 1}
-        )
+        user = find_by_id(db, user_id)
         
         if user:
             return user.get('preferences', {})
@@ -1733,12 +1707,9 @@ def update_user_preferences(user_id, preferences_data):
     try:
         db = get_db()
         
-        # Convert string ID to ObjectId if needed
-        if isinstance(user_id, str):
-            try:
-                user_id = ObjectId(user_id)
-            except:
-                pass
+        user = find_by_id(db, user_id)
+        if not user:
+            return False
         
         # Prepare update fields with proper nesting
         update_fields = {}
@@ -1754,7 +1725,7 @@ def update_user_preferences(user_id, preferences_data):
         
         # Update the user document
         result = db.users.update_one(
-            {'_id': user_id},
+            {'_id': user['_id']},
             {'$set': update_fields}
         )
         
@@ -1762,12 +1733,7 @@ def update_user_preferences(user_id, preferences_data):
             logger.info(f"Updated preferences for user {user_id}")
             return True
             
-        # Check if user exists
-        user = db.users.find_one({'_id': user_id})
-        if user:
-            return True  # User exists, possibly no changes needed
-            
-        return False
+        return True  # the account exists, possibly no changes needed
         
     except Exception as e:
         logger.error(f"Error updating user preferences: {e}")
