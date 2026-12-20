@@ -18,15 +18,16 @@ import os
 import secrets
 import threading
 from urllib.parse import quote
-from flask import Blueprint, request, jsonify, g
+from flask import Blueprint, request, jsonify
 from datetime import datetime
 
 from ..services.otp_service import OTPService
 from ..services.email_service import EmailService
 from ..services.user_service import find_by_id, new_password_hash
-from ..core.auth import generate_token
+from ..core.auth import generate_token, verify_token
 from ..core.database import get_db, get_redis
 from ..core.rbac import RBAC
+from ..utils.validation import get_proxy_client_ip
 
 # Create blueprint
 otp_auth_bp = Blueprint('otp_auth', __name__)
@@ -93,12 +94,18 @@ def _in_background(work):
     threading.Thread(target=work, daemon=True).start()
 
 
+def _typed_email(value):
+    """An address as sign-in reads it, or '' for anything that is not one."""
+    return value.lower().strip() if isinstance(value, str) else ''
+
+
 def send_reset_code(email):
     return _send_otp(email, 'password_reset')
 
 
-def _send_otp(email, purpose):
+def _send_otp(email, purpose, report_mail=False):
     try:
+        email = _typed_email(email)
         if not email:
             return jsonify({'error': 'Email is required'}), 400
         if not getattr(email_service, 'config', {}).get('enabled', True):
@@ -109,18 +116,12 @@ def _send_otp(email, purpose):
         user = db.users.find_one({'email': email})
         
         # Get client IP for rate limiting
-        client_ip = request.remote_addr
-        is_admin = False
-        
-        # Check if request is from admin (authenticated request)
-        if hasattr(g, 'current_user') and g.current_user:
-            is_admin = RBAC.is_admin(g.current_user)
+        client_ip = get_proxy_client_ip()
         
         # A code is made for every address, so limits and later steps behave alike
         result = otp_service.generate_otp(
             identifier=email,
             ip_address=client_ip,
-            is_admin=is_admin,
             context={'purpose': purpose},
             count_global=bool(user)
         )
@@ -129,8 +130,14 @@ def _send_otp(email, purpose):
             return _otp_rate_limit_response(result)  # 429 with Retry-After
         
         if user:
-            # after the answer is on its way: the mail server takes its time
-            _in_background(lambda: _mail_code(email, user, purpose, result.otp_code, client_ip))
+            def mail():
+                return _mail_code(email, user, purpose, result.otp_code, client_ip)
+
+            if not report_mail:
+                # after the answer is on its way: the mail server takes its time
+                _in_background(mail)
+            elif not mail():
+                return jsonify({'error': 'The e-mail could not be sent. Check the mail settings.'}), 502
         
         return jsonify({
             'success': True,
@@ -169,8 +176,10 @@ def _mail_code(email, user, purpose, otp_code, client_ip):
         )
         if not email_result['success']:
             logger.error(f"Failed to send OTP email to {email}: {email_result.get('error')}")
+        return bool(email_result['success'])
     except Exception as e:
         logger.error(f"Failed to send OTP email to {email}: {str(e)}")
+        return False
 
 @otp_auth_bp.route('/verify-otp', methods=['POST'])
 def verify_otp():
@@ -184,7 +193,7 @@ def verify_otp():
         otp_code = data.get('otp')
         
         # Debug logging
-        logger.info(f"Verify OTP request - Email: {email}, OTP: {otp_code[:2] if otp_code else 'None'}***")
+        logger.info(f"Verify OTP request - Email: {email}")
         
         if not email or not otp_code:
             return jsonify({'error': 'Email and OTP code are required'}), 400
@@ -367,7 +376,7 @@ def reset_password_with_otp():
     """
     try:
         data = request.get_json()
-        email = data.get('email')
+        email = _typed_email(data.get('email'))
         otp_code = data.get('otp')
         new_password = data.get('new_password')
         
@@ -438,7 +447,7 @@ def forgot_password_verify_otp():
     """
     try:
         data = request.get_json()
-        email = data.get('email')
+        email = _typed_email(data.get('email'))
         otp_code = data.get('otp')
         
         if not email or not otp_code:
@@ -542,4 +551,13 @@ def resend_otp():
     Resend OTP with cooldown protection. A new code replaces the old one.
     """
     data = request.get_json(silent=True) or {}
-    return _send_otp(data.get('email'), data.get('purpose', 'verification'))
+    # a signed-in administrator is told when the mail does not go out
+    return _send_otp(data.get('email'), data.get('purpose', 'verification'), report_mail=_admin_is_asking())
+
+
+def _admin_is_asking():
+    header = request.headers.get('Authorization', '')
+    if not header.startswith('Bearer '):
+        return False
+    payload, _ = verify_token(header[7:])
+    return bool(payload) and RBAC.is_admin_role(payload.get('role'))

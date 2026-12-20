@@ -141,6 +141,18 @@ def get_client_ip() -> str:
     real_ip = request.headers.get('X-Real-IP', '').strip()
     return real_ip or remote
 
+def get_proxy_client_ip() -> str:
+    """The client's address as the gateway saw it.
+
+    nginx writes X-Real-IP itself, replacing anything the client sent. It does
+    not rest on X-Forwarded-For, which a client on a private network could
+    prefill.
+    """
+    remote = (request.remote_addr or '').strip()
+    if remote and _is_trusted_proxy(remote):
+        return request.headers.get('X-Real-IP', '').strip() or remote
+    return remote or 'unknown'
+
 class ValidationError(Exception):
     """Custom validation error"""
     def __init__(self, message: str, field: str = None, code: str = None):

@@ -356,9 +356,9 @@ class DatabaseInitService:
                 if user and user.get('organization_id'):
                     org_id = user['organization_id']
             
-            # Default to 'default-org' if cannot determine
+            # The installation's organization if it cannot be determined
             if not org_id:
-                org_id = 'default-org'
+                org_id = os.getenv('DEFAULT_ORG_ID') or 'default-org'
             
             # Update device
             self.db.devices.update_one(

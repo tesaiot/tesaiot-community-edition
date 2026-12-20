@@ -15,6 +15,7 @@ Extensions to user service for OTP-based user creation and activation
 import logging
 import asyncio
 import os
+from urllib.parse import quote
 from datetime import datetime
 
 from .otp_service import OTPService
@@ -171,7 +172,7 @@ def create_user_with_otp(data, current_user):
                 'admin_name': current_user.get('name', 'Administrator'),
                 'platform_name': 'TESA IoT Platform',
                 'invited_by': current_user.get('name'),  # Pass inviting admin's name
-                'verification_url': f'https://{os.getenv("TESA_ADMIN_DOMAIN", "admin.localhost")}/auth/verify?email={email}',  # Add verification URL with email parameter
+                'verification_url': f'https://{os.getenv("TESA_ADMIN_DOMAIN", "admin.localhost")}/auth/verify?email={quote(email)}',  # Add verification URL with email parameter
                 'password_setup_url': f'https://{os.getenv("TESA_ADMIN_DOMAIN", "admin.localhost")}/auth/verify'  # Keep for backward compatibility
             }
         )
@@ -188,7 +189,7 @@ def create_user_with_otp(data, current_user):
                     user_name=name,
                     invited_by=current_user.get('name'),
                     organization_name=data.get('organization', 'Your Organization'),
-                    password_setup_url=f'https://{os.getenv("TESA_ADMIN_DOMAIN", "admin.localhost")}/auth/verify?email={email}'
+                    password_setup_url=f'https://{os.getenv("TESA_ADMIN_DOMAIN", "admin.localhost")}/auth/verify?email={quote(email)}'
                 )
                 if resend_result['success']:
                     logger.info(f"Email sent via Resend to {email}, ID: {resend_result.get('message_id')}")
