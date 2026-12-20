@@ -7,6 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-20
+
+Stricter permission checks across the API, and fixes. **Please update.** There
+are no data migrations. Read "From 1.4.0" in
+[docs/en/upgrade.md](docs/en/upgrade.md) before you start.
+
+### Changed
+
+- **Access is checked by organization and by role** on more routes. A device or
+  user with no `organization_id` is reached by `super_admin` alone; the upgrade
+  guide shows how to give it one.
+- `user`, `guest`, `viewer`, `operator` and `product_industrial_designer`
+  accounts read, and change their own profile and password.
+- An account gives a role only up to its own, and a role the platform does not
+  know is refused.
+- An `org_user` changes devices, resets their passwords and issues their API
+  keys only for the ones it created or owns.
+- A standard API key that names no device sends readings for the devices of its
+  organization.
+- An organization API key with scopes is limited to them: reading telemetry
+  needs `telemetry:read`.
+- **Reading system logs is stricter**, by organization and by role.
+- **Certificate settings apply once an administrator chooses Save and enforce.**
+  While the policy does not keep keys, downloads carry no stored private key,
+  bundles included.
+- A key pair the platform generated when a device was added is not used to
+  encrypt downloads, because its private half was never kept.
+- A device's registered public key must be a type the device can use; the error
+  lists the accepted types.
+- A downloaded file that holds a private key says so on the page.
+- Readings sent during the few seconds while `make up` recreates the API can be
+  lost.
+
+### Removed
+
+- Endpoints that could not run: `/api/v1/devices/<id>/api-key`,
+  `/api/v1/devices/api-keys/stats`, `/api/v1/devices/<id>/auth/regenerate`,
+  `/api/v1/certificates/bulk/regenerate` and `/api/v1/certificates/bulk/jobs`.
+  For a device API key use `POST /api/v1/devices/<id>/regenerate-api-key`.
+
+### Fixed
+
+- Gateway telemetry upload, and BLE device registration with a gateway API key.
+- The dashboard and certificate pages show measured figures only, and "-" where
+  there is nothing to show.
+- Telemetry received over HTTPS is counted on every route.
+- Editing a user who was invited by e-mail saves.
+
 ## [1.4.0] - 2026-12-19
 
 Commands to a device, and fixes. There are no data migrations. To upgrade from
