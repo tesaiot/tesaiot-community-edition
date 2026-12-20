@@ -10,8 +10,9 @@ Device Credentials Management Controller
 Handles MQTT password reset and credential management
 """
 
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, request, jsonify, g
 from ..core.auth import require_auth
+from ..core.rbac import RBAC
 from ..core.database import get_db
 from ..services.api_key_security_service import APIKeySecurityService
 import secrets
@@ -52,6 +53,9 @@ def reset_mqtt_password(device_id):
         if not device:
             return jsonify({"error": "Device not found"}), 404
             
+        if not RBAC.holds_device(g.current_user, device):
+            return jsonify({'error': 'Permission denied', 'code': 'AUTH_FORBIDDEN'}), 403
+
         # Check if user has permission for this device
         if user_info.get('role') != 'admin':
             if device.get('organization_id') != user_info.get('organization_id'):
@@ -145,6 +149,9 @@ def regenerate_api_key(device_id):
         device = devices_collection.find_one({"device_id": device_id})
         if not device:
             return jsonify({"error": "Device not found"}), 404
+
+        if not RBAC.holds_device(g.current_user, device):
+            return jsonify({'error': 'Permission denied', 'code': 'AUTH_FORBIDDEN'}), 403
 
         # Check if user has permission for this device
         if user_info.get('role') != 'admin':

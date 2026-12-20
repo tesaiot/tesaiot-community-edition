@@ -333,6 +333,16 @@ class RBAC:
     """Role-Based Access Control implementation"""
 
     @staticmethod
+    def holds_device(user: dict, device: dict) -> bool:
+        """An organization user changes only devices they created or own, as
+        with editing and deleting; other roles are decided elsewhere."""
+        if user.get('role') != 'org_user':
+            return True
+        mine = {str(user.get('_id') or ''), user.get('email')} - {'', None}
+        return (device.get('created_by') in mine
+                or device.get('owner_id', device.get('owner_email')) in mine)
+
+    @staticmethod
     def canonicalize_role(user_role: Optional[str]) -> str:
         """Return the canonical string for a given role alias."""
         if not user_role:
