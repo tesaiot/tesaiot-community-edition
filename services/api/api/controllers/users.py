@@ -412,7 +412,7 @@ def reset_user_password(user_id):
         success, result = user_service.reset_user_password(user_id, current_user)
         
         if not success:
-            return jsonify({'error': result}), 403
+            return jsonify({'error': result}), 500 if result == 'Failed to reset password' else 403
         
         return jsonify({
             'message': 'Password reset successfully',
