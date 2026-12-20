@@ -510,46 +510,6 @@ def _transform_emqx_to_vernemq_format(emqx_data):
             vernemq_format['peer_cert'] = emqx_data['cert_pem']
             logger.info(f"Full certificate found for client: {emqx_data.get('clientid')}")
     
-    # Check if we're on port 8883 (TLS port) but no certificate data
-    # Also handle when peerport is sent as literal ${peerport}
-    sockport = emqx_data.get('peerport', 0)
-    if isinstance(sockport, str) and sockport == '${peerport}':
-        # Assume TLS port if we see the literal placeholder
-        sockport = 8883
-        logger.warning(f"EMQX sent literal ${{peerport}} - assuming port 8883")
-    elif isinstance(sockport, str):
-        try:
-            sockport = int(sockport)
-        except ValueError:
-            sockport = 0
-    
-    if sockport == 8883:
-        cert_data_found = any([
-            'cert_subject' in emqx_data and emqx_data['cert_subject'] and emqx_data['cert_subject'] != '${cert_subject}',
-            'cert_common_name' in emqx_data and emqx_data['cert_common_name'] and emqx_data['cert_common_name'] != '${cert_common_name}',
-            'cert_pem' in emqx_data and emqx_data['cert_pem'] and emqx_data['cert_pem'] != '${cert_pem}'
-        ])
-        
-        if not cert_data_found:
-            # Check if we have CN/Subject but EMQX sent placeholders
-            if ('cert_common_name' in emqx_data and emqx_data['cert_common_name'] and 
-                emqx_data['cert_common_name'] != '${cert_common_name}'):
-                # We have CN from TLS handshake even if certificate wasn't expanded
-                vernemq_format['peer_cert_cn'] = emqx_data['cert_common_name']
-                vernemq_format['tls_validated'] = True
-                logger.info(f"Client {emqx_data.get('clientid')} has CN from TLS: {emqx_data['cert_common_name']}")
-            elif ('cert_subject' in emqx_data and emqx_data['cert_subject'] and 
-                  emqx_data['cert_subject'] != '${cert_subject}'):
-                # We have subject from TLS handshake
-                vernemq_format['peer_cert_subject'] = emqx_data['cert_subject']
-                vernemq_format['tls_validated'] = True
-                logger.info(f"Client {emqx_data.get('clientid')} has subject from TLS: {emqx_data['cert_subject']}")
-            else:
-                logger.info(f"Client {emqx_data.get('clientid')} connected on TLS port 8883 with server-only TLS (no client certificate)")
-                # This is likely a server-only TLS connection
-                # The device authenticated using TLS but without client certificate
-                vernemq_format['tls_validated'] = True
-    
     # Log what we found
     logger.info(f"Transformed format - has cert data: {'peer_cert_cn' in vernemq_format or 'peer_cert_subject' in vernemq_format}")
     logger.info(f"VerneMQ format fields: {list(vernemq_format.keys())}")

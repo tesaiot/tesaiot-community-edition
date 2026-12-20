@@ -615,11 +615,6 @@ def validate_mqtt_auth(webhook_data):
                 else:
                     logger.info(f"mTLS authentication successful for device: {client_id} (certificate validated by EMQX)")
                     
-            # Option C: Connection on TLS port with pre-validated certificate
-            elif webhook_data.get('tls_validated') and (webhook_data.get('peerport') == 8883 or webhook_data.get('sockport') == 8883):
-                # EMQX has already validated the certificate during TLS handshake
-                logger.info(f"TLS connection on port 8883 for device: {client_id} (certificate pre-validated by EMQX)")
-                
             else:
                 # Device requires mTLS but no certificate provided
                 # Check for API key fallback (allows mTLS devices to connect via server-TLS in emergency)
