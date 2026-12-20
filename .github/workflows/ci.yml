@@ -322,7 +322,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Read the image from docker-compose.yml
         id: nginx
-        run: echo "image=$(grep -m1 -oE 'image: nginx:[^ ]+' docker-compose.yml | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "image=$(grep -m1 -oE 'image: nginx:[^ ]+' docker-compose.yml | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
       - name: Trivy image scan (fail on HIGH/CRITICAL)
         uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8  # v0.36.0
         with:
