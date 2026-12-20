@@ -179,10 +179,16 @@ wait_healthy() {
   done
 }
 
+start_containers() {
+  # A run cut off while compose was replacing a container leaves the new one
+  # behind, never started, and the next "up" leaves it that way. Remove it first.
+  docker compose ps -a -q --status created | xargs -r docker rm > /dev/null || true
+  docker compose up -d --remove-orphans
+}
 bring_up() {  # ref-being-started  ref-it-replaces
   run "secrets and config" make secrets || return 1
   run "download images" get_images || return 1
-  run "start containers" docker compose up -d --remove-orphans || return 1
+  run "start containers" start_containers || return 1
   restart_changed "$2" "$1" || return 1
   run "Vault PKI" retry make init-pki || return 1
   run "databases" retry make init-db || return 1

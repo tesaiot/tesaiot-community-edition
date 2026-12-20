@@ -37,6 +37,8 @@ case "$*" in
   inspect*tesa-api) echo "ghcr.io/tesaiot/tesa-api:$(cat "$STUB/running")" ;;
   "compose config --services") printf 'api\nnginx\n' ;;
   "compose config --images") echo "nginx:1" ;;
+  "compose ps -a -q --status created") cat "$STUB/left-behind" 2>/dev/null ;;
+  "rm "*) rm -f "$STUB/left-behind" ;;
   "compose up -d --remove-orphans") cp VERSION.txt "$STUB/running" ;;
 esac
 exit 0
@@ -134,6 +136,14 @@ def test_upgrade_backs_up_applies_and_checks(install):
     assert calls.index('make backup') < calls.index('docker compose up -d --remove-orphans')
     assert 'docker compose restart nginx' in calls  # its config file changed
     assert not (install.work / '.git' / 'upgrade-state').exists()
+
+
+def test_a_container_left_half_replaced_is_removed_before_starting(install):
+    (install.stub / 'left-behind').write_text('abc123\n')
+
+    assert install.run(YES='1').returncode == 0
+    calls = install.calls()
+    assert calls.index('docker rm abc123') < calls.index('docker compose up -d --remove-orphans')
 
 
 def test_new_env_keys_are_added_and_old_values_stay(install):
