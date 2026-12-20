@@ -21,8 +21,7 @@ from ..core.rbac import Permission
 from ..core.rbac import RBAC
 from ..core.database import get_db, get_postgres, get_redis
 from ..core import access_guard
-from ..core.auth import (key_may_send_for, require_api_key, require_api_key_or_mtls, require_auth,
-                         require_telemetry_ingest)
+from ..core.auth import require_api_key, require_api_key_or_mtls, require_auth, require_telemetry_ingest
 from ..utils.validation import (
     validate_device_id, sanitize_string, validate_request_size
 )
@@ -453,7 +452,7 @@ def submit_telemetry():
         # Get device info for organization context
         db = get_db()
         device = db.devices.find_one({'device_id': device_id})
-        if not key_may_send_for(device):
+        if not access_guard.key_may_send_for(g.get('api_key'), g.get('device_id'), device):
             status, answer = access_guard.NOT_FOUND
             return jsonify(answer), status
         organization_id = device.get('organization_id') if device else None
@@ -646,7 +645,7 @@ def submit_telemetry_batch():
                 # Get device info
                 db = get_db()
                 device = db.devices.find_one({'device_id': device_id})
-                if not key_may_send_for(device):
+                if not access_guard.key_may_send_for(g.get('api_key'), g.get('device_id'), device):
                     results['failed'] += 1
                     results['errors'].append({'index': idx, 'error': 'Device not found'})
                     continue
@@ -806,7 +805,7 @@ def submit_device_telemetry():
         # Get device info for organization context
         db = get_db()
         device = db.devices.find_one({'device_id': device_id})
-        if not key_may_send_for(device):
+        if not access_guard.key_may_send_for(g.get('api_key'), g.get('device_id'), device):
             status, answer = access_guard.NOT_FOUND
             return jsonify(answer), status
         organization_id = device.get('organization_id') if device else None
