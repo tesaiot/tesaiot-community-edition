@@ -40,8 +40,7 @@ CHECKS_ITSELF = frozenset({
 })
 
 # GETs that answer with a private key or password, or replace one
-CERTIFICATE_FILES = frozenset({'certificate_downloads.download_certificate_component',
-                               'certificates.download_certificate', 'certificates_download_direct'})
+CERTIFICATE_FILES = frozenset({'certificate_downloads.download_certificate_component'})
 PUBLIC_FILES = ('ca-chain', 'device-cert', 'mqtt-broker-cert', 'endpoints')
 SECRET_READS = {
     'server_tls_bundle.download_server_tls_bundle': Permission.DEVICE_UPDATE,

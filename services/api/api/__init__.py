@@ -326,16 +326,6 @@ def create_app(config_name='production'):
         logger.warning(f"Failed to register certificate download routes: {e}")
 
     app.register_blueprint(certificates_bp, url_prefix='/api/v1/certificates')
-    try:
-        from .controllers.certificates import download_certificate as _download_cert
-        app.add_url_rule(
-            '/api/v1/certificates/devices/<device_id>/certificate/download/<file_type>',
-            endpoint='certificates_download_direct',
-            view_func=_download_cert,
-            methods=['GET'],
-        )
-    except Exception as e:
-        logger.warning(f"Could not bind direct certificate download route: {e}")
 
     try:
         from .controllers.device_certificate_api import device_cert_api_bp
