@@ -37,8 +37,8 @@ case "$*" in
   inspect*tesa-api) echo "ghcr.io/tesaiot/tesa-api:$(cat "$STUB/running")" ;;
   "compose config --services") printf 'api\nnginx\n' ;;
   "compose config --images") echo "nginx:1" ;;
-  "compose ps -a -q --status created") cat "$STUB/left-behind" 2>/dev/null ;;
-  "rm "*) rm -f "$STUB/left-behind" ;;
+  "compose ps -a -q --status "*) awk -v s="$6" '$2 == s {print $1}' "$STUB/containers" 2>/dev/null ;;
+  "compose ps -a -q") awk '{print $1}' "$STUB/containers" 2>/dev/null ;;
   "compose up -d --remove-orphans") cp VERSION.txt "$STUB/running" ;;
 esac
 exit 0
@@ -138,12 +138,21 @@ def test_upgrade_backs_up_applies_and_checks(install):
     assert not (install.work / '.git' / 'upgrade-state').exists()
 
 
-def test_a_container_left_half_replaced_is_removed_before_starting(install):
-    (install.stub / 'left-behind').write_text('abc123\n')
+def test_only_a_container_never_started_is_removed_before_starting(install):
+    (install.stub / 'containers').write_text('half created\nstopped exited\nup running\n')
 
     assert install.run(YES='1').returncode == 0
     calls = install.calls()
-    assert calls.index('docker rm abc123') < calls.index('docker compose up -d --remove-orphans')
+    assert [c for c in calls if c.startswith('docker rm')] == ['docker rm half']  # no -f, no -v
+    assert calls.index('docker rm half') < calls.index('docker compose up -d --remove-orphans')
+    assert not [c for c in calls if c.startswith('docker volume')]
+
+
+def test_a_service_you_stopped_is_not_removed(install):
+    (install.stub / 'containers').write_text('stopped exited\nup running\n')
+
+    assert install.run(YES='1').returncode == 0
+    assert not [c for c in install.calls() if c.startswith('docker rm')]
 
 
 def test_new_env_keys_are_added_and_old_values_stay(install):
