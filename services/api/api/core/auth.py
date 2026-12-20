@@ -402,32 +402,35 @@ def validate_device_api_key(db, api_key):
 
     api_key_prefix = APIKeySecurityService.extract_prefix(api_key)
 
+    # The prefix is built from the start of the device id, so devices with
+    # similar ids share it: check each device's record, not just the first.
+
     # 1) device_auth collection (hashed)
     device = None
-    auth_record = db.device_auth.find_one({
-        'api_key_prefix': api_key_prefix,
-        'is_active': True
-    })
-    if auth_record and auth_record.get('api_key_hash') and \
-            APIKeySecurityService.verify_api_key(api_key, auth_record['api_key_hash']):
-        device = db.devices.find_one({
-            'device_id': auth_record['device_id'],
-            'status': 'active'
-        })
-        if device:
-            logger.debug(f"Valid device API key (device_auth) for device {device.get('device_id')}")
+    seen = set()
+    for auth_record in db.device_auth.find({'api_key_prefix': api_key_prefix, 'is_active': True}):
+        # one record per device, the first: the one a new key is written to
+        if auth_record.get('device_id') in seen:
+            continue
+        seen.add(auth_record.get('device_id'))
+        if auth_record.get('api_key_hash') and \
+                APIKeySecurityService.verify_api_key(api_key, auth_record['api_key_hash']):
+            device = db.devices.find_one({
+                'device_id': auth_record['device_id'],
+                'status': 'active'
+            })
+            if device:
+                logger.debug(f"Valid device API key (device_auth) for device {device.get('device_id')}")
+                break
 
     # 2) devices collection by prefix (hashed)
     if not device:
-        device_by_prefix = db.devices.find_one({
-            'api_key_prefix': api_key_prefix,
-            'status': 'active'
-        })
-        if device_by_prefix:
-            stored_hash = device_by_prefix.get('api_key_hash')
+        for candidate in db.devices.find({'api_key_prefix': api_key_prefix, 'status': 'active'}):
+            stored_hash = candidate.get('api_key_hash')
             if stored_hash and APIKeySecurityService.verify_api_key(api_key, stored_hash):
-                device = device_by_prefix
+                device = candidate
                 logger.debug(f"Valid device API key (devices) for device {device.get('device_id')}")
+                break
 
     # 3) Legacy plaintext fallback - migrate to hashed storage on first use.
     if not device:
