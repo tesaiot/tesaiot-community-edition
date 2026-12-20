@@ -32,7 +32,7 @@ cp .env.example .env
 | `DOMAIN` | `localhost` | โดเมน/host สาธารณะ ใช้สร้าง TLS SAN และ public URL |
 | `DEFAULT_ORG_ID` | `default-org` | id ขององค์กรเดียว — **ห้ามเปลี่ยนหลัง boot ครั้งแรก** เพราะถูกเขียนลงข้อมูล |
 | `TZ` | `Asia/Bangkok` | โซนเวลา |
-| `BUILD_TAG` | เลขรุ่นของโค้ดที่ checkout | tag ของอิมเมจ · `.env` ที่สร้างจากรุ่นก่อนอาจยังมี `BUILD_TAG=latest` ให้ลบบรรทัดนั้นเพื่อใช้รุ่นที่ checkout |
+| `BUILD_TAG` | เลขรุ่นของโค้ดที่ checkout | tag ของอิมเมจ · `.env` ที่สร้างถึงรุ่น 1.4.0 มี `BUILD_TAG=latest` ซึ่ง `make secrets` จะปิดบรรทัดนั้นให้ |
 | `TESAIOT_REGISTRY` | `ghcr.io/tesaiot` | registry/namespace ของอิมเมจ pre-built (`api`, `admin-ui`, `mqtt-bridge`) — `docker compose pull` (หรือ `make install PREBUILT=1`) จะดึง `<registry>/tesa-*:<BUILD_TAG>` ส่วน `make build` จะ build แล้ว tag ชื่อเดียวกันในเครื่อง |
 | `SETUP_TOKEN` | สร้างอัตโนมัติ | token ใช้ครั้งเดียวที่ gate ตัวช่วยตั้งค่าครั้งแรก (`/setup`) ใช้ได้เฉพาะตอนยังไม่มี admin เท่านั้น หลังตั้งค่าเสร็จจะใช้ไม่ได้ถาวร (rotate ด้วย `make reset-setup`) |
 

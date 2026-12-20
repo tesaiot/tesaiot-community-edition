@@ -82,13 +82,26 @@ make set-domain DOMAIN=<the same address>
 make init-pki
 ```
 
+### From 1.4.1
+
+- **Image tag.** An `.env` made up to 1.4.0 holds `BUILD_TAG=latest`.
+  `make secrets` turns that line off, so the images carry the version you checked
+  out. To run another tag, set `BUILD_TAG` again afterwards.
+- **Older API keys** are now listed on the **API Keys** page for administrators.
+  Revoke the ones you do not use (see [verification.md](verification.md) §5).
+- **Removed endpoints.** `GET`, `POST` and `DELETE /api/v1/api-keys` never
+  worked and are gone. Use organization API keys.
+- **Device times** are stored as UTC. **Last Seen** saved earlier is corrected the
+  next time the device connects or sends; times recorded once, such as the first
+  connection, keep their old value.
+
 ### From 1.4.0
 
 **Readings sent while `make up` runs can be lost.** The API and the MQTT bridge
 are recreated. The broker stays up, so MQTT devices stay connected and their
 publishes are acknowledged, but readings from those seconds are not stored
-(about 6 seconds on the test host). HTTPS requests in that time are refused and
-a device can send them again.
+(about 40 seconds on a test host limited to one CPU core). HTTPS requests in
+that time are refused and a device can send them again.
 
 **Records without an organization.** Accounts now reach only the records of
 their own organization, so a device or user with no `organization_id` is reached

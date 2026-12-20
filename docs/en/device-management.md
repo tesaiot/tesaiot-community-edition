@@ -108,7 +108,8 @@ where the key is validated. There is no per-key rate limit.
 A device key sends for its own device. A standard API key that names no device
 can send readings for **any device of its organization**, and for no device of
 another: give it only to a system you would trust with all of them. A stored key
-that records no organization sends for none. See
+that records no organization sends for none. Administrators can revoke these
+keys on the **API Keys** page ([verification.md](verification.md) §5). See
 [api-gateway-apisix.md](api-gateway-apisix.md).
 
 An `org_user` can issue or reset a device's password and API key only for a

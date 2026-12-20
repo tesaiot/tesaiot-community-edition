@@ -118,6 +118,12 @@ curl -k https://localhost:9443/api/v1/devices/<device_id>/telemetry/last \
 The key is read-only and scoped to its organization; an invalid or revoked key
 returns `401`.
 
+**Older keys.** A key stored by an earlier release that is not an organization
+key can still send telemetry. The same page lists it with the label **Older
+key**, to administrators only. Choose **Revoke Key** to stop it: requests with
+it then return `401`. A key that records no organization is listed for the
+system administrator.
+
 ## 6. Device telemetry over MQTT (serverTLS and mTLS)
 
 Both device authentication modes publish to the same broker and land in the

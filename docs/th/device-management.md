@@ -68,6 +68,9 @@ X-API-Key: <device-api-key>
 
 API key ของอุปกรณ์ออกและตรวจสอบโดย API backend (`api_key_service.py`) — ไม่ได้ลงทะเบียนเป็น APISIX consumer ใน standalone YAML mode (ดู [api-gateway-apisix.md](api-gateway-apisix.md))
 
+คีย์แบบเก่าที่รุ่นก่อนบันทึกไว้และไม่ใช่คีย์ระดับองค์กร ผู้ดูแลยกเลิกได้ในหน้า **API Keys**
+([verification.md](verification.md) หัวข้อ 5)
+
 ## การส่ง telemetry ผ่าน MQTT
 
 อุปกรณ์ publish telemetry ไปยัง topic ที่ EMQX การยืนยันตัวตนและ ACL ตรวจผ่าน webhook ของ API
