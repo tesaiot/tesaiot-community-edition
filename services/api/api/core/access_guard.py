@@ -69,6 +69,16 @@ def _by_any_id(collection, fields, value):
     return [document for document in found if document]
 
 
+def key_may_send_for(record, bound_device, device):
+    """A standard API key names no device, so it sends only for the devices of
+    its own organization. A device credential is already held to
+    ``bound_device``, and an account to its organization, before the handler."""
+    if record is None or bound_device:
+        return True
+    organization = record.get('organization_id')
+    return bool(organization and device and device.get('organization_id') == organization)
+
+
 def devices_named(db, value):
     return _by_any_id(db.devices, ('device_id', 'certificate_serial'), value)
 

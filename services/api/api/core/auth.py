@@ -1080,17 +1080,6 @@ def require_api_key_or_mtls(f):
     return decorated_function
 
 
-def key_may_send_for(device):
-    """A standard API key names no device, so it sends only for the devices of
-    its own organization. A device credential is already held to its device,
-    and an account to its organization, before the handler runs."""
-    record = g.get('api_key')
-    if record is None or g.get('device_id'):
-        return True
-    organization = record.get('organization_id')
-    return bool(organization and device and device.get('organization_id') == organization)
-
-
 def _ingest_as_account(f):
     """After require_auth: may this account send readings for what it names?"""
     def decorated_function(*args, **kwargs):
