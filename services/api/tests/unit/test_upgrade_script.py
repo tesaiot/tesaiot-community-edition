@@ -129,7 +129,7 @@ def test_upgrade_backs_up_applies_and_checks(install):
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert install.version() == '1.0.1'
-    assert made(install) == ['backup', 'secrets', 'init-pki', 'init-db', 'init-emqx', 'init-apisix', 'health']
+    assert made(install) == ['health', 'backup', 'secrets', 'init-pki', 'init-db', 'init-emqx', 'init-apisix', 'health']
     calls = install.calls()
     assert calls.index('make backup') < calls.index('docker compose up -d --remove-orphans')
     assert 'docker compose restart nginx' in calls  # its config file changed
@@ -149,7 +149,7 @@ def test_it_asks_before_it_changes_anything(install):
     result = install.run()
 
     assert result.returncode != 0 and 'YES=1' in result.stderr
-    assert install.version() == '1.0.0' and made(install) == []
+    assert install.version() == '1.0.0' and 'backup' not in made(install)
 
 
 def test_an_edited_file_stops_it_and_is_named(install):
@@ -209,3 +209,34 @@ def test_a_change_that_cannot_be_undone_is_said_first_and_not_undone(install):
     assert 'NOT undone by itself' in result.stdout
     assert result.returncode != 0 and 'Rolling back' in result.stderr
     assert install.version() == '1.0.2'
+
+
+def test_a_step_that_stays_broken_goes_back_too(install):
+    make = (install.stub / 'make').read_text().replace(
+        'case "$1" in', 'if [ "$1" = secrets ] && [ "$version" = 1.0.1 ]; then exit 1; fi\ncase "$1" in')
+    (install.stub / 'make').write_text(make)
+
+    result = install.run(YES='1')
+
+    assert result.returncode != 0 and 'back on 1.0.0' in result.stderr
+    assert install.version() == '1.0.0'
+
+
+def test_a_checkout_with_its_own_commits_is_refused(install):
+    (install.work / 'mine.txt').write_text('mine\n')
+    git(install.work, 'add', 'mine.txt')
+    git(install.work, 'commit', '-qm', 'mine')
+
+    result = install.run(YES='1')
+
+    assert result.returncode != 0 and 'mine.txt' in result.stderr
+    assert made(install) == []
+
+
+def test_a_named_release_is_the_one_installed(install):
+    release(install.origin, '2.0.0', [('DOMAIN', 'localhost')], 'two')
+
+    result = install.run(VERSION='v2.0.0', YES='1')
+
+    assert result.returncode == 0, result.stderr
+    assert install.version() == '2.0.0'

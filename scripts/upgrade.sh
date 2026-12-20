@@ -137,7 +137,12 @@ add_env_keys() {  # from-ref
 
 # every download happens before a container is restarted
 get_images() {
-  local image
+  local image missing=""
+  for image in $(docker compose config --images | sort -u); do
+    docker image inspect "${image}" > /dev/null 2>&1 || missing=1
+  done
+  # going back: the images that were running are still here, so nothing is fetched
+  [ -n "${missing}" ] || [ -z "${KEEP_LOCAL:-}" ] || return 0
   docker compose pull api admin-ui mqtt-bridge || docker compose build api admin-ui mqtt-bridge || return 1
   for image in $(docker compose config --images | sort -u); do
     docker image inspect "${image}" > /dev/null 2>&1 || docker pull "${image}" || return 1
@@ -199,6 +204,7 @@ To go back, follow \"Rolling back\" in docs/en/upgrade.md with ${BACKUP}. Log: $
   say ""
   say "The upgrade did not finish. Going back to ${FROM}."
   save_state rollback
+  KEEP_LOCAL=1
   git checkout -q "${FROM_REF}" || die "could not check out ${FROM}. Run again: bash .git/upgrade.sh"
   if bring_up "${FROM_REF}" "v${TO}"; then
     rm -f "${STATE}"
@@ -235,12 +241,13 @@ main() {
   local mode="${1:-upgrade}" want="${VERSION:-}" root current="" target newest="" all="" answer resume=0
   root="$(git rev-parse --show-toplevel 2>/dev/null)" || die "run this inside the tesaiot-community-edition directory."
   cd "${root}"
+  unset MAKEFLAGS MFLAGS MAKELEVEL VERSION  # the make calls below are their own
   [ -f .env ] || die "there is no .env here: this is not an installation (make install)."
   STATE=.git/upgrade-state
   LOG=.git/upgrade.log
   want="${want#v}"
 
-  git fetch --quiet --tags origin || die "could not reach the repository; nothing was changed."
+  git fetch --quiet --tags origin || die "git fetch --tags failed (see above); nothing was changed."
 
   if [ -f "${STATE}" ]; then
     resume=1
@@ -264,7 +271,7 @@ main() {
   if [ "${mode}" != check ] && [ -z "${UPGRADE_COPY:-}" ]; then
     git show "v${target}:scripts/upgrade.sh" > .git/upgrade.sh.new 2>/dev/null || cp "$0" .git/upgrade.sh.new
     mv .git/upgrade.sh.new .git/upgrade.sh
-    UPGRADE_COPY=1 exec bash .git/upgrade.sh upgrade
+    UPGRADE_COPY=1 VERSION="${want}" exec bash .git/upgrade.sh upgrade
   fi
 
   if [ "${resume}" -eq 0 ]; then
@@ -288,6 +295,8 @@ main() {
   if [ "${resume}" -eq 0 ]; then
     check_files "${TO}"
     check_host
+    make health > /dev/null 2>&1 ||
+      say "Note: make health does not pass now. Going back after a failed upgrade returns to this state."
     if [ -n "$(irreversible "${FROM}" "${TO}")" ]; then
       say "This upgrade changes stored data and is NOT undone by itself if it fails:"
       irreversible "${FROM}" "${TO}"
