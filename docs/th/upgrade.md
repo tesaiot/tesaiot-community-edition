@@ -184,9 +184,11 @@ docker rm -f tesa-mqtt-edge
 # 1. กลับไปเวอร์ชันโค้ดเดิม
 git checkout v<เวอร์ชันเดิม>
 
-# 2. build + up
+# 2. สร้างไฟล์ config ใหม่ แล้ว build + up
+make secrets                   # รหัสลับเดิมไม่เปลี่ยน
 make build
 make up
+docker compose restart nginx   # ให้อ่านไฟล์ config ใหม่
 
 # 3. ถ้าข้อมูลเสียหาย ให้กู้คืนจาก backup ก่อนอัปเกรด
 make restore FILE=backups/tesaiot-community-edition-<timestamp>.tar.gz

@@ -218,8 +218,10 @@ docker rm -f tesa-mqtt-edge
 # 1. Return to the previous version
 git checkout v<previous-version>
 
-# 2. Rebuild and bring up
+# 2. Render the config files again, rebuild and bring up
+make secrets                   # keeps your secrets
 make build && make up
+docker compose restart nginx   # reads its config files again
 
 # 3. If data needs reverting, restore the pre-upgrade backup
 make restore FILE=backups/tesaiot-community-edition-<pre-upgrade-timestamp>.tar.gz
