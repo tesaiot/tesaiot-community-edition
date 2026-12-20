@@ -110,11 +110,15 @@ else
   row "apisix" fail "openresty not running"
 fi
 
-# mqtt-bridge (no http endpoint; check the container is running).
-if [ "$(docker inspect -f '{{.State.Running}}' tesa-mqtt-bridge 2>/dev/null)" = "true" ]; then
-  row "mqtt-bridge" ok "running"
+# mqtt-bridge (no http endpoint): a running container is not enough. It refreshes
+# a marker only while connected to the broker and subscribed; the same test as the
+# container's healthcheck, asked now.
+if [ "$(docker inspect -f '{{.State.Running}}' tesa-mqtt-bridge 2>/dev/null)" != "true" ]; then
+  row "mqtt-bridge" fail "not running: make logs s=mqtt-bridge"
+elif docker exec tesa-mqtt-bridge python -c "import os,sys,time; sys.exit(0 if time.time()-os.stat('/tmp/mqtt-bridge-healthy').st_mtime < 120 else 1)" >/dev/null 2>&1; then
+  row "mqtt-bridge" ok "connected to the broker"
 else
-  row "mqtt-bridge" fail "not running"
+  row "mqtt-bridge" fail "not receiving from the broker: make logs s=mqtt-bridge"
 fi
 
 printf -- "----------------------------------------------------------\n"

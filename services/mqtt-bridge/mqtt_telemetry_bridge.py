@@ -225,6 +225,7 @@ class MQTTTelemetryBridge:
         self.messages_forwarded = 0
         self.errors = 0
         self.dropped = 0  # QoS 0 messages there was no room for
+        self.ready, self.awaiting = False, set()
         self.acked_deliveries = collections.deque(maxlen=100000)  # (when, delivery)
         
         # Setup signal handlers for certificate reload
@@ -529,24 +530,8 @@ class MQTTTelemetryBridge:
                     self.new_session()
                 protocol = "MQTTs (TLS)" if self.use_tls else "MQTT"
                 logger.info(f"✅ Connected to MQTT broker at {self.mqtt_host}:{self.mqtt_port} via {protocol}")
-                touch_health_file()
                 logger.info(f"🔐 Connection details: TLS={self.use_tls}, Port={self.mqtt_port}, Username={self.mqtt_username}")
-                
-                # Subscribe to all device telemetry topics (supporting both device/ and devices/ patterns)
-                # Support singular "device" pattern used by PSoC devices
-                client.subscribe("device/+/telemetry/+", qos=1)  # PSoC pattern with sensor type
-                client.subscribe("device/+/telemetry", qos=1)    # PSoC pattern without sensor type
-                client.subscribe("device/+/data/+", qos=1)
-                client.subscribe("device/+/status", qos=1) 
-                client.subscribe("device/+/heartbeat", qos=1)
-                
-                # Also support plural "devices" pattern for backward compatibility
-                client.subscribe("devices/+/telemetry", qos=1)
-                client.subscribe("devices/+/data/+", qos=1)
-                client.subscribe("devices/+/status", qos=1) 
-                client.subscribe("devices/+/heartbeat", qos=1)
-                
-                logger.info("📡 Subscribed to telemetry topics: device/+/telemetry/+, device/+/telemetry, device/+/data/+, device/+/status, device/+/heartbeat (and devices/... patterns)")
+                self.subscribe_all(client)
             else:
                 logger.error(f"❌ Failed to connect to MQTT broker, return code {rc}")
                 # Common return codes:
@@ -561,6 +546,7 @@ class MQTTTelemetryBridge:
                     logger.error("❌ Not authorized - check user permissions")
         
         def on_disconnect(client, userdata, rc):
+            self.ready = False
             # IMPORTANT: never block here - this runs on paho's network
             # thread. Reconnection is handled by paho's own loop using the
             # backoff configured via reconnect_delay_set() below.
@@ -573,6 +559,7 @@ class MQTTTelemetryBridge:
             
         def on_subscribe(client, userdata, mid, granted_qos):
             logger.info(f"📬 Subscription confirmed with QoS {granted_qos}")
+            self.subscription_answered(mid, granted_qos)
             
         self.client.on_connect = on_connect
         self.client.on_disconnect = on_disconnect
@@ -600,6 +587,31 @@ class MQTTTelemetryBridge:
             logger.error(f"❌ MQTT connection failed: {e}")
             return False
     
+    def subscribe_all(self, client):
+        """Every device topic; the bridge counts as healthy once all are granted."""
+        self.ready = False
+        # "device" is what the PSoC devices use; "devices" is kept for older ones
+        self.awaiting = {client.subscribe(f"{root}/+/{leaf}", qos=1)[1]
+                         for root in ('device', 'devices')
+                         for leaf in ('telemetry/+', 'telemetry', 'data/+', 'status', 'heartbeat')
+                         if (root, leaf) != ('devices', 'telemetry/+')}
+        logger.info("📡 Subscribing to the device telemetry, data, status and heartbeat topics")
+
+    def subscription_answered(self, mid, granted_qos):
+        if mid not in self.awaiting:
+            return
+        if 128 in [int(getattr(q, 'value', q)) for q in granted_qos]:
+            logger.error("❌ The broker refused a subscription; the bridge is not receiving")
+            return
+        self.awaiting.discard(mid)
+        if not self.awaiting:
+            self.ready = True
+            touch_health_file()
+
+    def healthy_now(self):
+        """Connected to the broker and subscribed: what the healthcheck reports."""
+        return bool(self.ready and self.client and self.client.is_connected())
+
     def new_session(self):
         """The broker holds nothing from before: old packet ids mean nothing now."""
         with self.ack_lock:
@@ -900,7 +912,7 @@ class MQTTTelemetryBridge:
             logger.info(f"📊 Bridge Stats: Received={self.messages_received}, Forwarded={self.messages_forwarded}, Errors={self.errors}, Dropped={self.dropped}, Waiting={self.inbox.qsize()}")
             # Healthcheck heartbeat (also touched by the main loop while the
             # MQTT connection is up)
-            if self.client and self.client.is_connected():
+            if self.healthy_now():
                 touch_health_file()
             
             # Check certificate expiration
@@ -965,12 +977,12 @@ class MQTTTelemetryBridge:
             
             # Keep main thread alive; refresh the healthcheck heartbeat file
             # (~every 10s, well under the healthcheck's staleness window)
-            # only while the MQTT connection is actually up.
+            # only while connected and subscribed.
             last_health_touch = 0.0
             while self.running:
                 time.sleep(1)
                 now = time.time()
-                if now - last_health_touch >= 10 and self.client and self.client.is_connected():
+                if now - last_health_touch >= 10 and self.healthy_now():
                     touch_health_file()
                     last_health_touch = now
 

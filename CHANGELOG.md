@@ -21,6 +21,8 @@ before `make up`.
   it is stored, and its broker queue holds 20,000 messages. Limits are in
   [docs/en/mqtt-emqx.md](docs/en/mqtt-emqx.md#4-the-internal-mqtt-bridge).
 - Malformed readings are rejected one by one.
+- `make health` and `make install` report the MQTT bridge as down while it is not
+  connected to the broker and subscribed. A running container is no longer enough.
 - `make up` stops, before changing anything, when EMQX's configuration was not
   written by this release's `make secrets`.
 

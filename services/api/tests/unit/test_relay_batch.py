@@ -363,3 +363,23 @@ def test_a_reading_another_request_stored_first_keeps_its_time():
     db.telemetry.insert_many = already_there
     send(db, series, [message('k1')])  # arrived while the first was still being served
     assert series.rows[-1][1] == stored_at and len(series.rows) == 1
+
+
+def test_the_bridge_is_healthy_only_while_connected_and_subscribed(bridge, monkeypatch):
+    touched = []
+    monkeypatch.setitem(bridge.subscribe_all.__globals__, 'touch_health_file', lambda: touched.append(1))
+    mids = iter(range(1, 50))
+    connected = [True]
+    bridge.client = types.SimpleNamespace(subscribe=lambda topic, qos: (0, next(mids)),
+                                          is_connected=lambda: connected[0])
+    bridge.subscribe_all(bridge.client)
+    asked = sorted(bridge.awaiting)
+    assert len(asked) == 9 and not bridge.healthy_now()
+    for mid in asked[:-1]:
+        bridge.subscription_answered(mid, [1])
+    bridge.subscription_answered(asked[-1], [128])  # refused
+    assert not bridge.healthy_now() and not touched
+    bridge.subscription_answered(asked[-1], [1])
+    assert bridge.healthy_now() and touched
+    connected[0] = False
+    assert not bridge.healthy_now()
