@@ -257,6 +257,11 @@ def test_a_member_issues_credentials_only_for_their_own_devices(routes):
         assert r['own-org-user']['status'] not in REFUSED, r['endpoint']
 
 
+def test_an_administrator_edits_a_user_of_their_organization(routes):
+    user = next(r for r in routes if name(r) == 'PUT /api/v1/users/<user_id>')
+    assert [user[actor + '/edit']['status'] for actor in ('owner', 'own-admin')] == [200, 200]
+
+
 def test_an_organization_key_reads_its_own_and_no_other(routes):
     reading = 'GET /api/v1/devices/<device_id>/telemetry/last'
     assert answered(routes, reading, 'own-key') == 200
