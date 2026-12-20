@@ -114,6 +114,37 @@ $ make backup
 
 ---
 
+## What's new in v1.4.4
+
+Fixes lost readings. There are no data migrations. Read "From 1.4.3" in the [upgrade guide](docs/en/upgrade.md) before you start: EMQX has to be restarted.
+
+- **Readings are no longer dropped** when they arrive faster than the MQTT bridge could forward them one at a time, or while the API is unavailable or the bridge restarts. The bridge stores them in batches and acknowledges a message only after it is stored.
+- **This holds for QoS 1.** The limits are in [the MQTT guide](docs/en/mqtt-emqx.md#4-the-internal-mqtt-bridge).
+
+Full details are in [`CHANGELOG.md`](CHANGELOG.md#144---2026-12-20).
+
+## What's new in v1.4.3
+
+Fixes that keep readings from being lost. There are no data migrations and no extra upgrade steps.
+
+- **Readings that arrive together right after the API starts** are all stored in TimescaleDB.
+- **The MQTT bridge reconnects within about 2 seconds** of the broker coming back (before, up to 30 seconds), so fewer readings are missed after a restart.
+- **Adding a device with an ID that is already in use** answers `409`, not `500`.
+- **nginx is updated to 1.30.9.** `make pull` fetches it.
+
+Full details are in [`CHANGELOG.md`](CHANGELOG.md#143---2026-12-20).
+
+## What's new in v1.4.2
+
+Fixes. There are no data migrations. Read "From 1.4.1" in the [upgrade guide](docs/en/upgrade.md) before you start.
+
+- **Older keys:** the **API Keys** page lists keys stored by earlier releases to administrators, who can revoke them.
+- **`/api/v1/api-keys` is removed.** It never worked. Use organization API keys.
+- **Last Seen and the other connect and send times are stored as UTC**, so they no longer run ahead by the server's time-zone offset.
+- **After upgrading from 1.4.0 the images carry the version you checked out:** `make secrets` turns off the `BUILD_TAG=latest` left in `.env`.
+
+Full details are in [`CHANGELOG.md`](CHANGELOG.md#142---2026-12-20).
+
 ## What's new in v1.4.1
 
 **Please update.** Permission checks are stricter across the API. There are no data migrations. To upgrade from v1.4.0, check out `v1.4.1`, run `make backup`, `make secrets`, `make build` (or `make pull`), `make up` and the init steps, and read "From 1.4.0" in the [upgrade guide](docs/en/upgrade.md) first.
@@ -190,6 +221,9 @@ Only what was actually run is marked as tested. Tested here means run against v1
 | v1.3.9 | 17 Dec 2026 | Server certificate chain, installs by a non-root Linux user, OTP email |
 | v1.4.0 | 19 Dec 2026 | Commands to a device, backup and restore that work, CSV import works again |
 | v1.4.1 | 20 Dec 2026 | Stricter permission checks, password reset fixes |
+| v1.4.2 | 20 Dec 2026 | Old API keys can be seen and revoked, device times stored in UTC |
+| v1.4.3 | 20 Dec 2026 | Fewer readings lost after a restart |
+| v1.4.4 | 20 Dec 2026 | Readings are kept until they are stored |
 
 ---
 
