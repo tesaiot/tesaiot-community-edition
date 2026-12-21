@@ -226,6 +226,10 @@ for spec in "tesa-vault:/vault/data:vault-data" "tesa-emqx:/opt/emqx/data:emqx-d
     # a snapshot from before the broker had a fixed node name keeps its data under the old name
     if [ "${LABEL}" = "emqx-data" ]; then
       "${ROOT_DIR}/scripts/emqx-node-migrate.sh" dump || failed "EMQX data (node name)"
+      # the broker was not running: what dump read waits in the volume until the broker is up (make up, make install or import do it)
+      if [ "${WAS_RUNNING}" -eq 0 ] && docker run --rm -v "${VOL}:/data" alpine test -s /data/node-migrate.bin 2>/dev/null; then
+        EMQX_IMPORT_PENDING=1
+      fi
     fi
   else
     failed "${LABEL}"
@@ -286,8 +290,14 @@ if [ -n "${PENDING}" ]; then
   warn "NOT restored yet: ${PENDING}"
   warn "Next steps, then run this restore again: docs/en/backup-restore.md section 3."
   warn "On a new machine do not run 'make up' or 'make install' before that."
+  if [ "${EMQX_IMPORT_PENDING:-0}" -eq 1 ]; then
+    warn "EMQX: the broker was stopped, so its data from the archive (users, bans, retained messages) is not loaded yet. It is loaded by 'make up' and 'make install'; or run: bash scripts/emqx-node-migrate.sh import"
+  fi
   exit 2
 fi
 ok "Restore complete."
+if [ "${EMQX_IMPORT_PENDING:-0}" -eq 1 ]; then
+  warn "EMQX: the broker was stopped, so its data from the archive (users, bans, retained messages) is not loaded yet. When the broker is up run: bash scripts/emqx-node-migrate.sh import   ('make up' and 'make install' do it too)"
+fi
 log "Same machine:  make restart && make unseal && make health"
 log "New machine:   make install && make health"

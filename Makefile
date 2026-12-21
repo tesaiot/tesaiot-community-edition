@@ -57,7 +57,9 @@ pull: ## Pull pre-built images from the registry (api, admin-ui, mqtt-bridge)
 
 up: ## Start the full stack
 	@$(SCRIPTS)/check-emqx-conf.sh
+	@$(SCRIPTS)/emqx-node-migrate.sh dump
 	@$(COMPOSE) up -d
+	@$(SCRIPTS)/emqx-node-migrate.sh import
 
 down: ## Stop and remove containers (data kept)
 	@$(COMPOSE) down

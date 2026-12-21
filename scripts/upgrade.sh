@@ -188,8 +188,18 @@ start_containers() {
 # EMQX keeps its data under a directory named after its node; the name is fixed from 1.5.1
 broker_data() {
   [ -f scripts/emqx-node-migrate.sh ] || return 0   # an older release going back
-  rm -f .git/emqx-node-migrate.last
+  # a new run forgets the copy of an earlier upgrade (it is not this one's); a run that goes on after an
+  # interruption keeps the copy its first part made, until dump makes a new one
+  [ "${RESUME:-0}" = 1 ] || rm -f .git/emqx-node-migrate.last
   bash scripts/emqx-node-migrate.sh dump
+}
+# going back to a release that does not pin the node name: put the data of the fixed name aside (kept, not deleted),
+# or a later upgrade would find it and bring back what was changed since
+broker_retire() {
+  [ -f scripts/emqx-node-migrate.sh ] && return 0   # this release pins the name too
+  local s=.git/emqx-node-migrate.sh
+  [ -f "${s}" ] || git show "v${TO}:scripts/emqx-node-migrate.sh" > "${s}" 2>/dev/null || return 0
+  run "broker data (put aside)" bash "${s}" retire || true
 }
 # going back: the older broker names its data after its address, so it starts without
 # what the upgrade moved; load the copy the upgrade made (what it held before the upgrade)
@@ -226,6 +236,7 @@ To go back, follow \"Rolling back\" in docs/en/upgrade.md with ${BACKUP}. Log: $
   save_state rollback
   KEEP_LOCAL=1
   git checkout -q "${FROM_REF}" || die "could not check out ${FROM}. Run again: bash .git/upgrade.sh"
+  broker_retire
   if bring_up "${FROM_REF}" "v${TO}"; then
     broker_data_back
     rm -f "${STATE}"
@@ -335,6 +346,7 @@ main() {
   mkdir .git/upgrade.lock 2>/dev/null || {
     if kill -0 "$(cat .git/upgrade.lock/pid 2>/dev/null)" 2>/dev/null; then die "an upgrade is already running."; fi
   }
+  RESUME="${resume}"
   echo $$ > .git/upgrade.lock/pid
   trap 'rm -rf .git/upgrade.lock' EXIT
   trap 'printf "\nupgrade: interrupted. Run again to go on: bash .git/upgrade.sh\n" >&2; exit 130' INT TERM HUP
