@@ -144,5 +144,9 @@ t_Tguard() {
   fi
 }
 
+# leave nothing behind: the container name is the one of a real installation
+cleanup() { docker rm -f tesa-emqx >/dev/null 2>&1; docker volume rm -f "$VOL" >/dev/null 2>&1; docker network rm "$NET" >/dev/null 2>&1; rm -rf "$H"; }
+trap cleanup EXIT
+
 case "$WHICH" in Tapp) t_Tapp;; Tguard) t_Tguard;; T2) t_T2;; T3) t_T3;; T1m) t_T1m;; ALL) t_T2; t_T3; t_T1m; t_Tapp; t_Tguard;; esac
 echo "== $FAILS check(s) failed"; [ "$FAILS" = 0 ]
