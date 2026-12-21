@@ -906,17 +906,17 @@ class MQTTTelemetryBridge:
         ``updated_at``; the API stores neither ``status`` nor ``last_seen`` from it.
         So a retained status that the broker hands over again, and that adds
         nothing to the device's metadata, is not sent: it would only move
-        ``updated_at``. On any doubt (the device cannot be read, the answer is
-        not what is expected) it is sent, as before."""
+        ``updated_at``. The metadata is read with ``?fields=metadata``: the full
+        device read counts every telemetry row of the device, and this read waits
+        in front of the next reading. On any doubt (the device cannot be read,
+        the answer is not what is expected) it is sent, as before."""
         try:
-            response = self.api_request('GET', url, None, timeout=5)
+            response = self.api_request('GET', f"{url}?fields=metadata", None, timeout=5)
             if response is None or response.status_code != 200:
                 return False
             device = response.json()
             sent = api_payload.get('metadata')
             held = device.get('metadata') if isinstance(device, dict) else None
-            if held is None and isinstance(device, dict):
-                held = {}
             if not isinstance(sent, dict) or not isinstance(held, dict):
                 return False
             return all(key in held and held[key] == value for key, value in sent.items())

@@ -352,6 +352,9 @@ def get_device_details(device_id):
     Args:
         device_id: Device identifier (device_id or ObjectId)
     
+    Query:
+        fields=metadata: answer only {device_id, metadata}, without the telemetry summary
+
     Returns:
         200: Device details with telemetry summary
         404: Device not found
@@ -383,6 +386,14 @@ def get_device_details(device_id):
             logger.warning(f"Access denied: {g.current_user.get('email')} tried to access device in different organization")
             return jsonify({'error': 'Access denied'}), 403
         
+        # Light read for the MQTT bridge: the stored metadata only. It must not
+        # reach the telemetry collection below, which counts every row of the device.
+        if request.args.get('fields') == 'metadata':
+            return jsonify({
+                'device_id': device.get('device_id', device_id),
+                'metadata': device.get('metadata') or {}
+            }), 200
+
         # Convert ObjectId to string
         device['_id'] = str(device['_id'])
         

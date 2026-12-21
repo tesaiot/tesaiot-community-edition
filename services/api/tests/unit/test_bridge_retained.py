@@ -46,11 +46,14 @@ def bridge(monkeypatch):
         def json(self):
             return self.body
 
-    instance.device = {'device_id': 'a', 'status': 'active', 'metadata': {'certificate_algorithm': 'ECC-P256'}}
-    instance.read = lambda: Answer(instance.device)   # what GET answers; a test replaces it
+    # what the light read (GET ...?fields=metadata) answers; a test replaces `read`
+    instance.device = {'device_id': 'a', 'metadata': {'certificate_algorithm': 'ECC-P256'}}
+    instance.read = lambda: Answer(instance.device)
+    instance.timeouts = []
 
     def api_request(method, url, payload, timeout=10):
         instance.sent.append((method, url, payload))
+        instance.timeouts.append((method, timeout))
         return instance.read() if method == 'GET' else Answer()
 
     instance.api_request = api_request
@@ -80,6 +83,25 @@ def test_a_retained_status_that_adds_nothing_is_not_sent(bridge):
     assert bridge.messages_forwarded == 2 and bridge.errors == 0
 
 
+def gets(bridge):
+    return [call for call in bridge.sent if call[0] == 'GET']
+
+
+def test_the_look_up_is_the_light_read_of_the_metadata_with_a_short_timeout(bridge):
+    # the full device route counts every telemetry row of the device; the bridge
+    # asks for the metadata only, one reading at a time, so it must stay cheap
+    bridge.collect([(1, msg('device/a/status', {'status': 'online', 'metadata': {'certificate_algorithm': 'ECC-P256'}}, True), 'k1')])
+    (_, url, _), = gets(bridge)
+    assert url.endswith('/api/v1/devices/a?fields=metadata')
+    assert [t for m, t in bridge.timeouts if m == 'GET'] == [5]
+
+
+def test_the_light_read_adds_one_query_string_even_for_an_odd_device_id(bridge):
+    bridge.collect([(1, msg('device/a%2Fb/status', {'status': 'online'}, True), 'k1')])
+    (_, url, _), = gets(bridge)
+    assert url.endswith('?fields=metadata') and url.count('?') == 1
+
+
 def test_a_retained_status_with_new_metadata_is_sent_without_last_seen(bridge):
     bridge.collect([(1, msg('device/a/status', {'status': 'maintenance', 'metadata': {'zone': 'b'}}, True), 'k1')])
     (method, url, payload), = puts(bridge)
@@ -96,10 +118,14 @@ def test_a_retained_status_is_sent_when_the_device_cannot_be_read(bridge):
     for read in (lambda: types.SimpleNamespace(status_code=500, json=lambda: {}),
                  lambda: types.SimpleNamespace(status_code=403, json=lambda: {}),
                  lambda: types.SimpleNamespace(status_code=200, json=lambda: ['not', 'a', 'device']),
+                 lambda: types.SimpleNamespace(status_code=200, json=lambda: {'device_id': 'a'}),   # no metadata at all
+                 lambda: types.SimpleNamespace(status_code=200, json=lambda: {'metadata': 'text'}),
+                 lambda: types.SimpleNamespace(status_code=200, json=lambda: (_ for _ in ()).throw(ValueError('not json'))),
                  lambda: None, fail):
         bridge.sent.clear()
         bridge.read = read
         bridge.collect([(1, msg('device/a/status', {'status': 'online'}, True), 'k1')])
+        assert len(gets(bridge)) == 1
         (method, url, payload), = puts(bridge)
         assert 'last_seen' not in payload   # sent as before, never lost
 

@@ -45,8 +45,12 @@ data migrations. Read "From 1.5.0 or earlier" in
   unchanged. Limits: a device that sends no time and uses the same topic both
   retained and not retained can still get a repeat, as before; rows stored before
   this release carry no topic and count for every topic, so a device with several
-  retained telemetry topics can get one repeat after the upgrade. The look-up of
-  the last reading gives up after 50 ms and then stores the reading as before.
+  retained telemetry topics can get one repeat after the upgrade. There are two
+  look-ups per retained reading, and each gives up after 50 ms (worst case about
+  100 ms per retained value); the reading is then stored as before. Before a
+  retained status the bridge reads the device with the new `?fields=metadata`
+  option of `GET /api/v1/devices/<id>`, which answers the metadata only and does
+  not count the device's readings; any other value of `fields` is ignored.
 - Signing out answers 503 when it could not be recorded, instead of reporting
   success, and the admin screen says so. A token is not renewed unless the old one
   can be ended. When Redis is full it now drops what ends soonest
