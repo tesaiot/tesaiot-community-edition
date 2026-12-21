@@ -15,6 +15,12 @@ Two things make a reading a repeat, and only a repeat is not written twice:
   ``delivery`` (topic, packet id and payload) as a row of the last two hours,
   which is as long as the broker keeps a session.
 
+A retained message (``retained``) is the broker handing over, whenever the bridge
+subscribes, what a device sent earlier. It is stored only when it adds something:
+not when the last row of that device and topic holds the same values and the
+reading is not newer. One that differs is stored (the device sent it while the
+bridge was down); a message that is not retained is never compared.
+
 Flask-free: the route passes in what it needs.
 """
 from datetime import datetime, timedelta, timezone
@@ -68,7 +74,24 @@ def _document(reading):
     }
     if reading['delivery']:
         document['relay_delivery'] = reading['delivery']
+    if reading.get('topic'):
+        document['relay_topic'] = reading['topic']
     return document
+
+
+def _repeat_of_retained(db, reading):
+    """True when this retained reading adds nothing to the last row of its device and topic.
+
+    Rows made before the topic was kept carry none: they count for every topic."""
+    query = {'device_id': reading['device_id']}
+    if reading.get('topic'):
+        query['$or'] = [{'relay_topic': reading['topic']}, {'relay_topic': {'$exists': False}}]
+    last = db.telemetry.find_one(query, sort=[('timestamp', -1), ('created_at', -1)])
+    if last is None or last.get('data') != reading['data']:
+        return False
+    if reading.get('device_time') and _milliseconds(last['timestamp']) < reading['timestamp']:
+        return False  # the device says it is newer
+    return True
 
 
 def _earlier(db, readings):
@@ -125,8 +148,12 @@ def store(db, messages, validate, may_send, series_form, write_series,
             reject(index, error)
             continue
         delivery = message.get('delivery')
+        topic = message.get('topic')
         reading.update(index=index, key=key, delivery=str(delivery) if delivery else None,
                        redelivery=bool(message.get('redelivery')), dup=bool(message.get('dup')),
+                       topic=topic if isinstance(topic, str) and topic else None,
+                       retained=bool(message.get('retained')),
+                       device_time=body.get('device_timestamp') is not None,
                        timestamp=_milliseconds(reading['timestamp']))
         readings.append(reading)
 
@@ -157,11 +184,13 @@ def store(db, messages, validate, may_send, series_form, write_series,
         _index_ready = True
 
     earlier = _earlier(db, allowed)
-    new = []
+    new, skipped = [], []
     for reading in allowed:
         row = earlier.get(reading['index'])
         reading['kept'] = row is not None
-        if row is None:
+        if row is None and reading['retained'] and _repeat_of_retained(db, reading):
+            skipped.append(reading)  # answered as stored: the broker must not send it again
+        elif row is None:
             new.append(reading)
         else:  # keep the time it was first stored with
             reading['timestamp'] = _milliseconds(row['timestamp'])
@@ -188,6 +217,8 @@ def store(db, messages, validate, may_send, series_form, write_series,
             drop_telemetry_read_cache(name)
         on_new(new)
 
+    left_out = {reading['index'] for reading in skipped}
+    allowed = [reading for reading in allowed if reading['index'] not in left_out]
     rows = []
     for reading in allowed:
         data, metadata = reading['series']
@@ -203,6 +234,8 @@ def store(db, messages, validate, may_send, series_form, write_series,
         })
     outcomes = write_series(rows) if rows else []
 
+    for reading in skipped:
+        results[reading['index']] = {'status': 'stored', 'skipped': 'retained message already stored'}
     for reading, outcome in zip(allowed, outcomes):
         results[reading['index']] = {'status': 'stored'}
         if outcome == 'failed':

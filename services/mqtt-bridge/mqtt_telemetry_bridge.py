@@ -707,12 +707,21 @@ class MQTTTelemetryBridge:
                     # "delivery" is the same when the broker delivers this message
                     # again after a restart of the bridge
                     delivery = hashlib.sha256(f"{msg.topic}|{msg.mid}|".encode() + msg.payload).hexdigest()
+                    # a retained message is the broker handing over what a device sent
+                    # earlier (every time this bridge subscribes): the API stores it only
+                    # when it differs from the last reading of that topic
                     readings.append((session, msg, {
                         'key': key, 'delivery': delivery if msg.qos else None,
-                        'redelivery': False, 'dup': bool(msg.dup and msg.qos), 'body': body}))
+                        'redelivery': False, 'dup': bool(msg.dup and msg.qos), 'body': body,
+                        'topic': msg.topic, 'retained': bool(getattr(msg, 'retain', False))}))
                     continue
             if parsed and parsed[1] == 'status':
-                success = self.forward_status_to_api(parsed[0], parsed[2])
+                success = self.forward_status_to_api(parsed[0], parsed[2], retained=bool(getattr(msg, 'retain', False)))
+            elif parsed and parsed[1] == 'heartbeat' and getattr(msg, 'retain', False):
+                # an old heartbeat that the broker kept says nothing about now
+                logger.debug(f"Retained heartbeat of {parsed[0]} not forwarded")
+                self.ack(session, msg)
+                continue
             elif parsed and parsed[1] == 'heartbeat':
                 success = self.forward_heartbeat_to_api(parsed[0], parsed[2])
             else:
@@ -855,8 +864,12 @@ class MQTTTelemetryBridge:
             api_payload['device_timestamp'] = reported
         return api_payload
     
-    def forward_status_to_api(self, device_id, payload):
-        """Forward device status updates to API"""
+    def forward_status_to_api(self, device_id, payload, retained=False):
+        """Forward device status updates to API.
+
+        A retained status is the last one the device sent, handed over again when
+        the bridge subscribes: it must not make the device look as if it had just
+        been seen, so it carries no ``last_seen``."""
         try:
             # Extract status information
             status = payload.get('status', 'unknown')
@@ -867,10 +880,11 @@ class MQTTTelemetryBridge:
 
             api_payload = {
                 "status": status,
-                # UTC with offset to ensure correct local rendering
-                "last_seen": datetime.now(timezone.utc).isoformat(),
                 "metadata": payload.get('metadata', {})
             }
+            if not retained:
+                # UTC with offset to ensure correct local rendering
+                api_payload["last_seen"] = datetime.now(timezone.utc).isoformat()
 
             response = self.api_request('PUT', url, api_payload)
             if response is None:

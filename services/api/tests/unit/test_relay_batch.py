@@ -35,6 +35,19 @@ class Collection:
                        for field, rule in query.items())
         return [document for document in self.documents if match(document)]
 
+    def find_one(self, query, sort=None):
+        def holds(document, field, rule):
+            if field == '$or':
+                return any(all(holds(document, f, r) for f, r in option.items()) for option in rule)
+            if isinstance(rule, dict) and '$exists' in rule:
+                return (field in document) == rule['$exists']
+            return document.get(field) == rule
+        rows = [document for document in self.documents
+                if all(holds(document, field, rule) for field, rule in query.items())]
+        for field, direction in reversed(sort):
+            rows.sort(key=lambda document: document[field], reverse=direction < 0)
+        return rows[0] if rows else None
+
     def insert_many(self, documents, ordered=True):
         self.documents.extend(documents)
 
@@ -383,3 +396,70 @@ def test_the_bridge_is_healthy_only_while_connected_and_subscribed(bridge, monke
     assert bridge.healthy_now() and touched
     connected[0] = False
     assert not bridge.healthy_now()
+
+
+# a retained message is handed over again each time the bridge subscribes
+
+def retained(key, value=1, device='a', topic='device/a/telemetry', **more):
+    item = message(key, device=device, value=value, **more)
+    item.update(topic=topic, retained=True)
+    return item
+
+
+def live(key, value=1, device='a', topic='device/a/telemetry'):
+    item = message(key, device=device, value=value)
+    item.update(topic=topic, retained=False)
+    return item
+
+
+def test_a_retained_message_handed_over_at_every_restart_adds_no_row():
+    db, series = Database(), Series()
+    send(db, series, [live('k1', value=7)])
+    for restart in range(2):
+        results, added = send(db, series, [retained(f'r{restart}', value=7)])
+        assert statuses(results) == ['stored'] and added == []   # answered, so the broker lets go of it
+    assert len(db.telemetry.documents) == len(series.rows) == 1
+
+
+def test_a_retained_message_that_is_the_first_of_its_topic_is_stored_once():
+    db, series = Database(), Series()
+    send(db, series, [retained('r0', value=7)])
+    send(db, series, [retained('r1', value=7)])
+    send(db, series, [retained('r2', value=7)])
+    assert len(db.telemetry.documents) == len(series.rows) == 1
+
+
+def test_a_value_sent_while_the_bridge_was_down_is_stored_once():
+    db, series = Database(), Series()
+    send(db, series, [live('k1', value=7)])
+    send(db, series, [retained('r0', value=8)])    # the device sent 8 while the bridge was away
+    send(db, series, [retained('r1', value=8)])    # the next restart hands over the same message
+    assert [d['data'] for d in db.telemetry.documents] == [{'v': 7}, {'v': 8}]
+    assert len(series.rows) == 2
+
+
+def test_a_constant_value_that_is_not_retained_is_stored_every_time():
+    db, series = Database(), Series()
+    for index in range(3):
+        send(db, series, [live(f'k{index}', value=7)])
+    assert len(db.telemetry.documents) == len(series.rows) == 3
+    send(db, series, [retained('r0', value=7)])    # and the retained copy of that value still adds nothing
+    assert len(db.telemetry.documents) == len(series.rows) == 3
+
+
+def test_a_retained_message_is_compared_with_its_own_topic_and_device():
+    db, series = Database(), Series()
+    send(db, series, [live('k1', value=7, topic='device/a/telemetry')])
+    send(db, series, [retained('r1', value=7, topic='device/a/telemetry/other')])  # last row of that topic: none
+    assert len(db.telemetry.documents) == 2   # (a row without a topic would count for every topic; this one has one)
+    db.devices.documents.append({'device_id': 'b', 'organization_id': 'o1'})
+    send(db, series, [retained('r2', value=7, device='b', topic='device/b/telemetry')])
+    assert len(db.telemetry.documents) == 3
+
+
+def test_a_row_made_before_topics_were_kept_counts_for_the_retained_message():
+    db, series = Database(), Series()
+    send(db, series, [message('k1', value=7)])    # no topic: as 1.5.0 and 1.5.1 before this change stored it
+    send(db, series, [retained('r1', value=7)])
+    assert len(db.telemetry.documents) == 1
+    assert 'relay_topic' not in db.telemetry.documents[0]
