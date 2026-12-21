@@ -133,17 +133,19 @@ What is different:
 - **EMQX has a fixed node name** (`emqx@127.0.0.1`, set in `docker-compose.yml`).
   Before, it was named after the container's address (`emqx@172.19.0.9`) and kept
   its data in a directory of that name, so a new address (an upgrade, a restore
-  on a new machine) started an empty broker. `make upgrade` and `make restore`
-  copy what the broker had once: dashboard users added by hand, built-in
-  authentication and ACL rows, bans. The old directory stays in the `emqx-data`
+  on a new machine) started an empty broker. `make upgrade`, `make restore` and
+  `make up` (which is what a by-hand upgrade runs, step 4 of section 3) copy what
+  the broker had once: dashboard users added by hand, built-in authentication and
+  ACL rows, bans, management API keys. `make up` does nothing when there is
+  nothing to move. The old directory stays in the `emqx-data`
   volume. A copy of the data is also written to
   `backups/emqx-node-migrate-<time>.bin` (mode 600; it holds password hashes).
   Going back with `make upgrade`'s own roll-back loads that copy again.
 - **Retained messages are kept on disc** (`EMQX_RETAINER__BACKEND__STORAGE_TYPE`).
   Until 1.5.0 they were kept in memory and every restart of EMQX dropped them.
-  `make upgrade` saves the ones held in memory when it starts and loads them
-  again. A by-hand upgrade does not: the retained messages held in memory at that
-  time are lost, as they always were on a restart. The `emqx-data` snapshot of
+  `make upgrade` and `make up` save the ones held in memory while the broker
+  still runs and load them again. A broker that was stopped before loses what it
+  held in memory, as it always did on a restart. The `emqx-data` snapshot of
   `make backup` holds the retained messages kept on disc.
 
   Retained messages use disc space and memory for as long as they are kept. EMQX
@@ -154,11 +156,20 @@ What is different:
 
 To go back by hand after a successful upgrade, keep the broker's data first:
 copy `scripts/emqx-node-migrate.sh` out of the checkout (an older release does not
-have it), run `bash <copy> export backups/emqx-now.bin` while the new release
-runs, go back as in section 6, and when the broker is up run
-`bash <copy> import backups/emqx-now.bin`. Only what that script moves comes back
-(dashboard users, built-in authentication and ACL rows, bans, retained messages);
-sessions and anything else EMQX held do not.
+have it) and, while the new release runs, run
+`bash <copy> export backups/emqx-now.bin` and then `bash <copy> retire`. `retire`
+stops the broker and sets the data of the fixed name aside in the `emqx-data`
+volume (`emqx@127.0.0.1.retired-<time>`; nothing is deleted). Go back as in
+section 6, and when the broker is up run `bash <copy> import backups/emqx-now.bin`.
+Only what that script moves comes back (dashboard users, built-in authentication
+and ACL rows, bans, management API keys, retained messages); sessions and anything
+else EMQX held do not.
+
+Why `retire`: without it the next upgrade finds the data of the fixed name again
+and would bring back accounts and passwords that you changed or deleted on the
+older release. The script now stops with a message instead of choosing (it does
+not change anything), and tells you to run `retire`. `make upgrade`'s own
+roll-back does this by itself.
 
 If you skip the export and the import, the broker comes back with only the `admin` user:
 the dashboard users you added, the bans, the built-in authentication and ACL rows and
@@ -287,6 +298,10 @@ Always take a backup before any schema change so you can roll back.
 ---
 
 ## 6. Rolling back
+
+Going back from 1.5.1 to an older release by hand: first keep the broker's data with
+`export` and `retire` (see "From 1.5.0 or earlier" above), and load it with `import`
+after the older release is up. `make upgrade`'s own roll-back does this by itself.
 
 If an upgrade misbehaves:
 

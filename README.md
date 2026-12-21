@@ -236,7 +236,7 @@ Only what was actually run is marked as tested. Tested here means run against v1
 | v1.4.3 | 20 Dec 2026 | Fewer readings lost after a restart |
 | v1.4.4 | 20 Dec 2026 | Readings are kept until they are stored |
 | v1.5.0 | 20 Dec 2026 | Hybrid key exchange on four ports, `make upgrade` |
-| v1.5.1 | 21 Dec 2026 | EMQX 5.10.6, Redis 7.4.12, MongoDB 8.0.40; fixed EMQX node name; retained messages on disc |
+| v1.5.1 | 22 Dec 2026 | EMQX 5.10.6, Redis 7.4.12, MongoDB 8.0.40; fixed EMQX node name; retained messages on disc |
 
 ---
 

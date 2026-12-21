@@ -111,6 +111,11 @@ make install                       # unseals the restored Vault, issues certific
 make health
 ```
 
+An archive made before 1.5.1 keeps the broker's data under a node name that is an
+address; the restore moves it to the fixed name (`scripts/emqx-node-migrate.sh`). When
+the broker was stopped during the restore the data waits in the `emqx-data` volume
+and `make install` (or `make up`) loads it; the restore says so.
+
 **Do not run `make up` or `make install` before the second restore.** Vault would
 create a new CA and the broker would keep certificates from it: your devices
 refuse them, although `make health` shows every service `UP`. The same applies to

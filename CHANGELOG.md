@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.5.1] - 2026-12-21
+## [1.5.1] - 2026-12-22
 
 Newer patch releases of the broker and two databases, a fixed EMQX node name,
 retained messages kept on disc, and sign-out and restore changes. There are no
@@ -20,10 +20,14 @@ data migrations. Read "From 1.5.0 or earlier" in
   EMQX named itself after the address (`emqx@172.19.0.9`) and kept its data under
   that name, so a changed address (an upgrade, a restore on a new machine) left
   behind the dashboard users added by hand, built-in authentication and ACL rows
-  and bans. The name is now fixed (`emqx@127.0.0.1`), and `make upgrade` and
-  `make restore` copy the data of an existing install once
-  (`scripts/emqx-node-migrate.sh`). The old directory is not deleted, and going
-  back with `make upgrade`'s own roll-back loads the copy again.
+  and bans. The name is now fixed (`emqx@127.0.0.1`), and `make upgrade`,
+  `make restore` and `make up` (what a by-hand upgrade runs) copy the data of an
+  existing install once (`scripts/emqx-node-migrate.sh`): dashboard users,
+  built-in authentication and ACL rows, bans, management API keys and retained
+  messages. The old directory is not deleted. Going back with `make upgrade`'s own
+  roll-back loads the copy again and sets the data of the fixed name aside, so a
+  later upgrade does not bring back what was changed in between. Going back by hand
+  takes `export` and `retire` first (docs/en/upgrade.md).
 - Signing out answers 503 when it could not be recorded, instead of reporting
   success, and the admin screen says so. A token is not renewed unless the old one
   can be ended. When Redis is full it now drops what ends soonest
@@ -42,9 +46,9 @@ data migrations. Read "From 1.5.0 or earlier" in
   again). Vault 1.18.3, APISIX 3.11.0, TimescaleDB 2.17.2-pg14 and nginx are
   unchanged: their lines have no newer image.
 - **Retained messages are kept on disc.** They were kept in memory and every
-  restart of EMQX dropped them. `make upgrade` saves the ones held in memory when
-  it starts and loads them again; a by-hand upgrade does not. They use disc space
-  as long as they are kept, and no limit is set.
+  restart of EMQX dropped them. `make upgrade` and `make up` save the ones held in
+  memory while the broker still runs and load them again. They use disc space as
+  long as they are kept, and no limit is set.
 - Everyone signs in again after a restore: `restore.sh` makes a new
   `JWT_SECRET`. `make upgrade` does not sign anyone out.
 - Vault no longer has a plugin directory, and APISIX no longer loads the
