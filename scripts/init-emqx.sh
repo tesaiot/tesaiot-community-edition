@@ -21,6 +21,9 @@ for _ in $(seq 1 60); do
   sleep 2
 done
 
+# data of an install that ran under the address-based node name (see emqx-node-migrate.sh)
+"$(dirname "${BASH_SOURCE[0]}")/emqx-node-migrate.sh" import
+
 step "Provisioning internal 'mqtt-bridge' user (built-in auth DB)"
 # The built-in_database authenticator id is the password_based:built_in_database
 # authenticator from emqx.conf. emqx ctl manages users on it.

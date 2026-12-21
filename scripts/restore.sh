@@ -223,6 +223,10 @@ for spec in "tesa-vault:/vault/data:vault-data" "tesa-emqx:/opt/emqx/data:emqx-d
   if docker run --rm -v "${VOL}:/data" -v "${WORK}:/in:ro" alpine \
     sh -c "rm -rf /data/* /data/..?* /data/.[!.]* 2>/dev/null; tar -xzf /in/${LABEL}.tar.gz -C /data"; then
     ok "${LABEL} volume restored"
+    # a snapshot from before the broker had a fixed node name keeps its data under the old name
+    if [ "${LABEL}" = "emqx-data" ]; then
+      "${ROOT_DIR}/scripts/emqx-node-migrate.sh" dump || failed "EMQX data (node name)"
+    fi
   else
     failed "${LABEL}"
   fi
@@ -230,6 +234,7 @@ for spec in "tesa-vault:/vault/data:vault-data" "tesa-emqx:/opt/emqx/data:emqx-d
     docker start "${C}" >/dev/null
     log "${C} started again"
     if [ "${C}" = "tesa-vault" ]; then log "Vault may need unsealing: make unseal"; fi
+    if [ "${C}" = "tesa-emqx" ]; then "${ROOT_DIR}/scripts/emqx-node-migrate.sh" import || failed "EMQX data (node name)"; fi
   fi
 done
 

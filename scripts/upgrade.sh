@@ -185,9 +185,15 @@ start_containers() {
   docker compose ps -a -q --status created | xargs -r docker rm > /dev/null || true
   docker compose up -d --remove-orphans
 }
+# EMQX keeps its data under a directory named after its node; the name is fixed from 1.5.1
+broker_data() {
+  [ -f scripts/emqx-node-migrate.sh ] || return 0   # an older release going back
+  bash scripts/emqx-node-migrate.sh dump
+}
 bring_up() {  # ref-being-started  ref-it-replaces
   run "secrets and config" make secrets || return 1
   run "download images" get_images || return 1
+  run "broker data (node name)" broker_data || return 1
   run "start containers" start_containers || return 1
   restart_changed "$2" "$1" || return 1
   run "Vault PKI" retry make init-pki || return 1

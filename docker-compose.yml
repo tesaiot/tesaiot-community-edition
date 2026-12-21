@@ -497,6 +497,11 @@ services:
       EMQX_LOG__CONSOLE__LEVEL: warning
       EMQX_LOG__FILE__LEVEL: warning
       EMQX_DASHBOARD__DEFAULT_PASSWORD: ${EMQX_DASHBOARD_PASSWORD}
+      # EMQX names itself after the container's address by default, and keeps its
+      # data (dashboard users, built-in auth, bans) in a directory of that name: a
+      # new address meant an empty broker. One node, so a fixed name is enough.
+      # scripts/emqx-node-migrate.sh moves the data of an existing install.
+      EMQX_NODE__NAME: emqx@127.0.0.1
       # Erlang caches certificate files and by default looks again every 2 minutes.
       # 10 s, so a certificate vault-agent writes (make set-domain, renewal) is sent
       # at once and connected clients stay connected.
