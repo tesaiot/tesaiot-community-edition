@@ -20,11 +20,11 @@ The third layer is operations, owned by whoever runs the system. This covers app
 
 ## Result
 
-For the Enterprise Cloud, which TESA fully manages, the service is engineered to meet ETSI EN 303 645 and all four NCSA levels end to end. TESA owns the operational layer (signed and timely updates, monitoring, resilience, periodic accredited penetration testing, and a published support lifecycle) and pairs the managed platform with the TESA reference secure device, so the device side requirements are covered as well.
+For the Enterprise Cloud, which TESA operates for you, the service is designed with reference to ETSI EN 303 645 and the NCSA guidance, and TESA runs the operational layer. It has not been certified or assessed by NCSA or by an accredited laboratory, and this page does not claim a penetration test result.
 
 For the Community Edition, which is self hosted under Apache-2.0, the lists below say what the platform layer implements, where to check it, and what it does not provide. This is the project's own assessment: it is not a certification, nobody outside the project has audited it, and we give no overall score.
 
-The difference between the two editions is not a weaker codebase. They run the same secure core. The difference is that a managed service can also guarantee the operational layer and ship a certified device, while a self hosted deployment's final posture depends on how the operator runs it.
+The difference between the two editions is not a weaker codebase. They run the same secure core. The difference is that for a managed service TESA runs the operational layer, while a self hosted deployment's final posture depends on how the operator runs it.
 
 ## What the platform meets out of the box
 
