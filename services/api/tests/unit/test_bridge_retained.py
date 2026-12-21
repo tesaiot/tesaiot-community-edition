@@ -40,9 +40,18 @@ def bridge(monkeypatch):
     class Answer:
         status_code = 200
 
+        def __init__(self, body=None, status_code=200):
+            self.body, self.status_code = body, status_code
+
+        def json(self):
+            return self.body
+
+    instance.device = {'device_id': 'a', 'status': 'active', 'metadata': {'certificate_algorithm': 'ECC-P256'}}
+    instance.read = lambda: Answer(instance.device)   # what GET answers; a test replaces it
+
     def api_request(method, url, payload, timeout=10):
         instance.sent.append((method, url, payload))
-        return Answer()
+        return instance.read() if method == 'GET' else Answer()
 
     instance.api_request = api_request
     return instance
@@ -60,15 +69,44 @@ def test_a_telemetry_reading_says_whether_it_is_retained_and_from_which_topic(br
         ('device/a/telemetry', True), ('device/b/telemetry', False)]
 
 
-def test_a_retained_status_carries_no_last_seen(bridge):
-    bridge.collect([(1, msg('device/a/status', {'status': 'online'}, True), 'k1')])
-    (method, url, payload), = bridge.sent
-    assert method == 'PUT' and payload['status'] == 'online' and 'last_seen' not in payload
+def puts(bridge):
+    return [call for call in bridge.sent if call[0] == 'PUT']
+
+
+def test_a_retained_status_that_adds_nothing_is_not_sent(bridge):
+    bridge.collect([(1, msg('device/a/status', {'status': 'online', 'metadata': {'certificate_algorithm': 'ECC-P256'}}, True), 'k1'),
+                    (1, msg('device/a/status', {'status': 'unknown'}, True), 'k2')])   # the status field is not stored by this update
+    assert puts(bridge) == [] and [call[0] for call in bridge.sent] == ['GET', 'GET']
+    assert bridge.messages_forwarded == 2 and bridge.errors == 0
+
+
+def test_a_retained_status_with_new_metadata_is_sent_without_last_seen(bridge):
+    bridge.collect([(1, msg('device/a/status', {'status': 'maintenance', 'metadata': {'zone': 'b'}}, True), 'k1')])
+    (method, url, payload), = puts(bridge)
+    assert payload['metadata'] == {'zone': 'b'} and 'last_seen' not in payload
+
+
+def test_a_retained_status_is_sent_when_the_device_cannot_be_read(bridge):
+    class Down(Exception):
+        pass
+
+    def fail():
+        raise Down()
+
+    for read in (lambda: types.SimpleNamespace(status_code=500, json=lambda: {}),
+                 lambda: types.SimpleNamespace(status_code=403, json=lambda: {}),
+                 lambda: types.SimpleNamespace(status_code=200, json=lambda: ['not', 'a', 'device']),
+                 lambda: None, fail):
+        bridge.sent.clear()
+        bridge.read = read
+        bridge.collect([(1, msg('device/a/status', {'status': 'online'}, True), 'k1')])
+        (method, url, payload), = puts(bridge)
+        assert 'last_seen' not in payload   # sent as before, never lost
 
 
 def test_a_status_that_is_not_retained_still_sets_last_seen(bridge):
     bridge.collect([(1, msg('device/a/status', {'status': 'online'}, False), 'k1')])
-    (_, _, payload), = bridge.sent
+    (_, _, payload), = bridge.sent   # not retained: no look-up, one update
     assert payload['last_seen']
 
 

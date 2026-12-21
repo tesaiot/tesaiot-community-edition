@@ -28,21 +28,25 @@ data migrations. Read "From 1.5.0 or earlier" in
   roll-back loads the copy again and sets the data of the fixed name aside, so a
   later upgrade does not bring back what was changed in between. Going back by hand
   takes `export` and `retire` first (docs/en/upgrade.md).
-- A retained message no longer becomes a new reading each time the bridge starts.
-  The broker hands over the retained message of every topic whenever the bridge
-  subscribes, and the bridge stored each one again: in 1.5.0 and earlier at every
-  restart of the bridge alone (a restart of the broker dropped them), and with
-  retained messages now kept on disc also after a restart of the broker. The bridge
-  now tells the API which messages are retained and from which topic. The API
-  stores a retained reading only when it differs from the last reading of that
-  device and topic (when the device sends its own time: when no row with that time
-  and those values exists). A retained status no longer sets "last seen", and a
-  retained heartbeat is acknowledged and not forwarded. Messages that are not
-  retained are unchanged. Limits: a device that sends no time and uses the same
-  topic both retained and not retained can still get a repeat, as before; rows
-  stored before this release carry no topic and count for every topic, so a device
-  with several retained telemetry topics can get one repeat after the upgrade.
-  The look-up gives up after 50 ms and then stores the reading as before.
+- A retained message no longer becomes a new reading, or a change to the device,
+  each time the bridge starts. The broker hands over the retained message of every
+  topic whenever the bridge subscribes. Up to 1.5.0 the bridge stored each retained
+  reading again at every restart of the bridge alone, and each retained status
+  moved the device's "updated" time (with the readings, its last-seen and
+  last-telemetry times and its reading count too); a restart of the broker dropped
+  the retained messages, so it did not repeat them. With retained messages now on
+  disc the broker also hands them over after its own restart. The bridge now tells
+  the API which messages are retained and from which topic. The API stores a
+  retained reading only when it differs from the last reading of that device and
+  topic (when the device sends its own time: when no row with that time and those
+  values exists). A retained status is sent only when it adds something to the
+  device; if the device cannot be read first, it is sent as before. A retained
+  heartbeat is acknowledged and not forwarded. Messages that are not retained are
+  unchanged. Limits: a device that sends no time and uses the same topic both
+  retained and not retained can still get a repeat, as before; rows stored before
+  this release carry no topic and count for every topic, so a device with several
+  retained telemetry topics can get one repeat after the upgrade. The look-up of
+  the last reading gives up after 50 ms and then stores the reading as before.
 - Signing out answers 503 when it could not be recorded, instead of reporting
   success, and the admin screen says so. A token is not renewed unless the old one
   can be ended. When Redis is full it now drops what ends soonest

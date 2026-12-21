@@ -882,7 +882,10 @@ class MQTTTelemetryBridge:
                 "status": status,
                 "metadata": payload.get('metadata', {})
             }
-            if not retained:
+            if retained:
+                if self.status_already_stored(url, api_payload):
+                    return True  # nothing to write: the device keeps its updated_at
+            else:
                 # UTC with offset to ensure correct local rendering
                 api_payload["last_seen"] = datetime.now(timezone.utc).isoformat()
 
@@ -896,6 +899,31 @@ class MQTTTelemetryBridge:
             logger.error(f"❌ Error forwarding status for {device_id}: {e}")
             return False
     
+    def status_already_stored(self, url, api_payload):
+        """Whether the API already holds what this status update would write.
+
+        The update writes the metadata sent (merged into the device's own) and
+        ``updated_at``; the API stores neither ``status`` nor ``last_seen`` from it.
+        So a retained status that the broker hands over again, and that adds
+        nothing to the device's metadata, is not sent: it would only move
+        ``updated_at``. On any doubt (the device cannot be read, the answer is
+        not what is expected) it is sent, as before."""
+        try:
+            response = self.api_request('GET', url, None, timeout=5)
+            if response is None or response.status_code != 200:
+                return False
+            device = response.json()
+            sent = api_payload.get('metadata')
+            held = device.get('metadata') if isinstance(device, dict) else None
+            if held is None and isinstance(device, dict):
+                held = {}
+            if not isinstance(sent, dict) or not isinstance(held, dict):
+                return False
+            return all(key in held and held[key] == value for key, value in sent.items())
+        except Exception as e:
+            logger.debug(f"Could not compare a retained status with the device: {e}")
+            return False
+
     def forward_heartbeat_to_api(self, device_id, payload):
         """Forward device heartbeat to API"""
         try:
