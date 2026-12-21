@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-21
+
+Newer patch releases of the broker and two databases, a fixed EMQX node name,
+retained messages kept on disc, and sign-out and restore changes. There are no
+data migrations. Read "From 1.5.0 or earlier" in
+[docs/en/upgrade.md](docs/en/upgrade.md) before you start.
+
+### Fixed
+
+- The broker no longer starts empty when its container gets a new address.
+  EMQX named itself after the address (`emqx@172.19.0.9`) and kept its data under
+  that name, so a changed address (an upgrade, a restore on a new machine) left
+  behind the dashboard users added by hand, built-in authentication and ACL rows
+  and bans. The name is now fixed (`emqx@127.0.0.1`), and `make upgrade` and
+  `make restore` copy the data of an existing install once
+  (`scripts/emqx-node-migrate.sh`). The old directory is not deleted, and going
+  back with `make upgrade`'s own roll-back loads the copy again.
+- Signing out answers 503 when it could not be recorded, instead of reporting
+  success, and the admin screen says so. A token is not renewed unless the old one
+  can be ended. When Redis is full it now drops what ends soonest
+  (`volatile-ttl`), so cached readings go before sign-out records, and only
+  reading lists of up to 100 rows are cached.
+
+### Changed
+
+- EMQX 5.10.6 (was 5.10.0), Redis 7.4.12 (was 7.4.4) and MongoDB 8.0.40, now
+  pinned to the patch (an existing install never pulled the floating `8.0` tag
+  again). Vault 1.18.3, APISIX 3.11.0, TimescaleDB 2.17.2-pg14 and nginx are
+  unchanged: their lines have no newer image.
+- **Retained messages are kept on disc.** They were kept in memory and every
+  restart of EMQX dropped them. `make upgrade` saves the ones held in memory when
+  it starts and loads them again; a by-hand upgrade does not. They use disc space
+  as long as they are kept, and no limit is set.
+- Everyone signs in again after a restore: `restore.sh` makes a new
+  `JWT_SECRET`. `make upgrade` does not sign anyone out.
+- Vault no longer has a plugin directory, and APISIX no longer loads the
+  `jwt-auth` plugin. The Edition ships no external Vault plugin and no route
+  uses `jwt-auth`; if you added either yourself, put the setting back.
+
 ## [1.5.0] - 2026-12-20
 
 Hybrid key exchange and `make upgrade`. There are no data migrations. Read "From
