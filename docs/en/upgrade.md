@@ -122,6 +122,44 @@ make set-domain DOMAIN=<the same address>
 make init-pki
 ```
 
+### From 1.5.0 or earlier
+
+There are no data migrations, and nothing for you to do with `make upgrade`.
+What is different:
+
+- **Newer patch releases** of EMQX (5.10.6), Redis (7.4.12) and MongoDB (8.0.40).
+  MongoDB is now pinned to the patch: until now an existing install never pulled
+  the floating `8.0` tag again.
+- **EMQX has a fixed node name** (`emqx@127.0.0.1`, set in `docker-compose.yml`).
+  Before, it was named after the container's address (`emqx@172.19.0.9`) and kept
+  its data in a directory of that name, so a new address (an upgrade, a restore
+  on a new machine) started an empty broker. `make upgrade` and `make restore`
+  copy what the broker had once: dashboard users added by hand, built-in
+  authentication and ACL rows, bans. The old directory stays in the `emqx-data`
+  volume. A copy of the data is also written to
+  `backups/emqx-node-migrate-<time>.bin` (mode 600; it holds password hashes).
+  Going back with `make upgrade`'s own roll-back loads that copy again.
+- **Retained messages are kept on disc** (`EMQX_RETAINER__BACKEND__STORAGE_TYPE`).
+  Until 1.5.0 they were kept in memory and every restart of EMQX dropped them.
+  `make upgrade` saves the ones held in memory when it starts and loads them
+  again. A by-hand upgrade does not: the retained messages held in memory at that
+  time are lost, as they always were on a restart. The `emqx-data` snapshot of
+  `make backup` holds the retained messages kept on disc.
+
+  Retained messages use disc space and memory for as long as they are kept. EMQX
+  has no limit set (`max_retained_messages = 0`); a device that retains many
+  topics grows the `emqx-data` volume.
+- **The restore** (`make restore`) makes a new `JWT_SECRET`: everyone signs in
+  again.
+
+To go back by hand after a successful upgrade, keep the broker's data first:
+copy `scripts/emqx-node-migrate.sh` out of the checkout (an older release does not
+have it), run `bash <copy> export backups/emqx-now.bin` while the new release
+runs, go back as in section 6, and when the broker is up run
+`bash <copy> import backups/emqx-now.bin`. Only what that script moves comes back
+(dashboard users, built-in authentication and ACL rows, bans, retained messages);
+sessions and anything else EMQX held do not.
+
 ### From 1.4.4 or earlier
 
 **By hand, run `make secrets` before `make up`** (step 4): EMQX has new
