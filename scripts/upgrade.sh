@@ -188,7 +188,15 @@ start_containers() {
 # EMQX keeps its data under a directory named after its node; the name is fixed from 1.5.1
 broker_data() {
   [ -f scripts/emqx-node-migrate.sh ] || return 0   # an older release going back
+  rm -f .git/emqx-node-migrate.last
   bash scripts/emqx-node-migrate.sh dump
+}
+# going back: the older broker names its data after its address, so it starts without
+# what the upgrade moved; load the copy the upgrade made (what it held before the upgrade)
+broker_data_back() {
+  local f; f="$(cat .git/emqx-node-migrate.last 2>/dev/null)" || return 0
+  [ -f "${f}" ] && [ -f .git/emqx-node-migrate.sh ] || return 0
+  run "broker data (back)" bash .git/emqx-node-migrate.sh import "${f}" || true
 }
 bring_up() {  # ref-being-started  ref-it-replaces
   run "secrets and config" make secrets || return 1
@@ -219,6 +227,7 @@ To go back, follow \"Rolling back\" in docs/en/upgrade.md with ${BACKUP}. Log: $
   KEEP_LOCAL=1
   git checkout -q "${FROM_REF}" || die "could not check out ${FROM}. Run again: bash .git/upgrade.sh"
   if bring_up "${FROM_REF}" "v${TO}"; then
+    broker_data_back
     rm -f "${STATE}"
     die "this installation is back on ${FROM}. Backup taken before the upgrade: ${BACKUP}
 Why it failed: ${LOG}"
