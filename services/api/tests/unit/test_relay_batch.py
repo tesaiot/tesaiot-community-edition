@@ -28,6 +28,7 @@ relay = load('relay_ingest_under_test', SERVICES / 'api' / 'api' / 'services' / 
 class Collection:
     def __init__(self, documents=()):
         self.documents = list(documents)
+        self.lookup_error = None
 
     def find(self, query):
         def match(document):
@@ -35,7 +36,9 @@ class Collection:
                        for field, rule in query.items())
         return [document for document in self.documents if match(document)]
 
-    def find_one(self, query, sort=None):
+    def find_one(self, query, sort=None, max_time_ms=None):
+        if self.lookup_error:
+            raise self.lookup_error
         def holds(document, field, rule):
             if field == '$or':
                 return any(all(holds(document, f, r) for f, r in option.items()) for option in rule)
@@ -44,8 +47,8 @@ class Collection:
             return document.get(field) == rule
         rows = [document for document in self.documents
                 if all(holds(document, field, rule) for field, rule in query.items())]
-        for field, direction in reversed(sort):
-            rows.sort(key=lambda document: document[field], reverse=direction < 0)
+        if sort:  # all descending; of equal times the one stored last comes first
+            rows = sorted(reversed(rows), key=lambda document: [document[field] for field, _ in sort], reverse=True)
         return rows[0] if rows else None
 
     def insert_many(self, documents, ordered=True):
@@ -89,7 +92,8 @@ def validate(body):
     if not body.get('data'):
         return False, 'data field is required', None
     return True, None, {'device_id': body['device_id'], 'data': body['data'], 'metadata': {},
-                        'timestamp': datetime.now(timezone.utc), 'received_at': datetime.now(timezone.utc)}
+                        'timestamp': body.get('device_timestamp') or datetime.now(timezone.utc),
+                        'received_at': datetime.now(timezone.utc)}
 
 
 def message(key, device='a', value=1, redelivery=False, delivery=None, dup=False):
@@ -463,3 +467,32 @@ def test_a_row_made_before_topics_were_kept_counts_for_the_retained_message():
     send(db, series, [retained('r1', value=7)])
     assert len(db.telemetry.documents) == 1
     assert 'relay_topic' not in db.telemetry.documents[0]
+
+
+def retained_at(key, moment, value=1):
+    item = retained(key, value=value)
+    item['body']['device_timestamp'] = moment
+    return item
+
+
+def test_a_retained_message_older_than_the_last_row_is_stored_once():
+    db, series = Database(), Series()
+    newer = datetime(2026, 12, 22, 10, 0, 5, tzinfo=timezone.utc)
+    older = datetime(2026, 12, 22, 10, 0, 0, tzinfo=timezone.utc)
+    first = retained_at('r0', newer, value=2)
+    first['retained'] = False   # the device's live reading
+    send(db, series, [first])
+    for restart in range(3):    # the device sent a reading at 10:00:00 while the bridge was down; it is handed over at every restart
+        send(db, series, [retained_at(f'r{restart + 1}', older, value=1)])
+    assert [d['data'] for d in db.telemetry.documents] == [{'v': 2}, {'v': 1}]
+    assert len(series.rows) == 2
+
+
+def test_a_failed_look_up_stores_the_reading_and_the_batch_succeeds():
+    db, series = Database(), Series()
+    send(db, series, [live('k1', value=7)])
+    db.telemetry.lookup_error = TimeoutError('operation exceeded time limit')
+    results, added = send(db, series, [retained('r0', value=7), live('k2', value=8)])
+    assert statuses(results) == ['stored', 'stored']
+    assert len(db.telemetry.documents) == len(series.rows) == 3   # stored as before: the check is only a saving
+    assert len(added) == 2

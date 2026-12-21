@@ -79,19 +79,37 @@ def _document(reading):
     return document
 
 
-def _repeat_of_retained(db, reading):
-    """True when this retained reading adds nothing to the last row of its device and topic.
+# Longest wait for the look-up below, in milliseconds. A look-up that has to walk past
+# a million rows of another topic takes about two seconds; a normal one takes about
+# two milliseconds (measured, MongoDB 8.0, one device, 1,000,000 rows).
+LOOKUP_MS = 50
 
-    Rows made before the topic was kept carry none: they count for every topic."""
-    query = {'device_id': reading['device_id']}
-    if reading.get('topic'):
-        query['$or'] = [{'relay_topic': reading['topic']}, {'relay_topic': {'$exists': False}}]
-    last = db.telemetry.find_one(query, sort=[('timestamp', -1), ('created_at', -1)])
-    if last is None or last.get('data') != reading['data']:
+
+def _repeat_of_retained(db, reading):
+    """True when this retained reading adds nothing to what is stored.
+
+    It adds nothing when the device's own time names a row that holds the same values,
+    or when the last row of that device and topic holds the same values and this is not
+    newer. Rows made before the topic was kept carry none: they count for every topic.
+    When the look-up fails or takes too long the reading is stored, as it was before."""
+    try:
+        if reading.get('device_time') and db.telemetry.find_one(
+                {'device_id': reading['device_id'], 'timestamp': reading['timestamp'], 'data': reading['data']},
+                max_time_ms=LOOKUP_MS) is not None:
+            return True
+        query = {'device_id': reading['device_id']}
+        if reading.get('topic'):
+            query['$or'] = [{'relay_topic': reading['topic']}, {'relay_topic': {'$exists': False}}]
+        # the order of the (device_id, timestamp) index: another order sorts every row of the device
+        last = db.telemetry.find_one(query, sort=[('timestamp', -1)], max_time_ms=LOOKUP_MS)
+        if last is None or last.get('data') != reading['data']:
+            return False
+        if reading.get('device_time') and _milliseconds(last['timestamp']) < reading['timestamp']:
+            return False  # the device says it is newer
+        return True
+    except Exception as error:
+        logger.warning(f"Retained reading of {reading['device_id']} stored without the check: {error}")
         return False
-    if reading.get('device_time') and _milliseconds(last['timestamp']) < reading['timestamp']:
-        return False  # the device says it is newer
-    return True
 
 
 def _earlier(db, readings):
