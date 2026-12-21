@@ -160,6 +160,10 @@ runs, go back as in section 6, and when the broker is up run
 (dashboard users, built-in authentication and ACL rows, bans, retained messages);
 sessions and anything else EMQX held do not.
 
+If you skip the export and the import, the broker comes back with only the `admin` user:
+the dashboard users you added, the bans, the built-in authentication and ACL rows and
+the retained messages are gone.
+
 ### From 1.4.4 or earlier
 
 **By hand, run `make secrets` before `make up`** (step 4): EMQX has new
