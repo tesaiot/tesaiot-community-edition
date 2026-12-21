@@ -16,7 +16,7 @@ Module: certificate_self_service.py
 Purpose: Self-service certificate management API endpoints
 Version: v2025.07-production
 Build Date: 2025-07-19
-Compliance: ETSI EN 303 645, ISO/IEC 27402
+Reference: ETSI EN 303 645, ISO/IEC 27402
 """
 
 from flask import Blueprint, request, jsonify, g

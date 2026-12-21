@@ -16,7 +16,7 @@ Module: device_certificate_api.py
 Purpose: Device-side API endpoints for certificate status and management
 Version: v2025.07-production
 Build Date: 2025-07-19
-Compliance: ETSI EN 303 645, ISO/IEC 27402
+Reference: ETSI EN 303 645, ISO/IEC 27402
 """
 
 from flask import Blueprint, request, jsonify, g

@@ -14,7 +14,7 @@ Copyright (C) 2024-2025 Wiroon Sriborrirux, Founder, BDH Corporation.
 
 Module: MongoDB Query Service
 Purpose: Enable AI to perform dynamic MongoDB queries
-Compliance: ETSI EN 303 645, ISO/IEC 27402
+Reference: ETSI EN 303 645, ISO/IEC 27402
 """
 
 import logging

@@ -44,11 +44,11 @@ class VaultCertificateManager:
     """
     Cybersecurity-compliant certificate manager using HashiCorp Vault PKI
     
-    ETSI EN 303 645 Compliance:
+    ETSI EN 303 645 Reference:
     - Provision 4: Securely store credentials and security-sensitive data
     - Provision 5: Communicate securely
     
-    ISO/IEC 27402 Compliance:
+    ISO/IEC 27402 Reference:
     - Cryptographic controls for IoT systems
     - Secure key management and storage
     """
