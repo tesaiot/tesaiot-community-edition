@@ -48,17 +48,18 @@ for r in $(seq 1 "${ROUNDS}"); do
   out="$(
     set -euo pipefail
     vault_x() { slow_json; }
-    TOK=x
+    export TOK=x   # read by the pipelines below, which are run with eval
     for p in "${PIPES[@]}"; do
       if ! eval "${p}"; then echo "pipeline said no: ${p}"; exit 1; fi
     done
   )" 2>&1 || { bad_a=$((bad_a + 1)); [ "${bad_a}" -le 1 ] && echo "      round ${r}: ${out}"; }
   out="$(
     set -euo pipefail
+    # shellcheck disable=SC2034  # read by the marker line below, which is run with eval (not exported: it is bigger than a pipe)
     VAULT_CHAIN="$(big_chain)"
     eval "${FPR_LINE}" || { echo "marker pipeline failed rc=$?"; exit 1; }
     [ "${FPR}" = "MIIFirstLine" ] || { echo "marker is '${FPR}'"; exit 1; }
-  )" 2>&1 || { bad_b=$((bad_b + 1)); [ "${bad_b}" -le 1 ] && echo "      round ${r}: CA chain marker: rc=$? ${out}"; }
+  )" 2>&1 || { rc=$?; bad_b=$((bad_b + 1)); [ "${bad_b}" -le 1 ] && echo "      round ${r}: CA chain marker: rc=${rc} ${out}"; }
 done
 if [ "${bad_a}" -eq 0 ]; then ok "timing: ${ROUNDS} rounds, the 4 'vault_x | grep' pipelines answer right with a slow writer"
 else bad "timing: ${bad_a} of ${ROUNDS} rounds, a 'vault_x | grep' pipeline answered wrong"; fi
