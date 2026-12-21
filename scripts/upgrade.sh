@@ -32,7 +32,7 @@ env_value() { grep -E "^$1=" .env 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d 
 installed_version() {  # the running API image names it; else the checkout
   local tag
   tag="$(docker inspect -f '{{.Config.Image}}' tesa-api 2>/dev/null | sed -n 's/.*://p')" || tag=""
-  if printf 'v%s\n' "${tag}" | grep -qE "${RELEASE_TAG}"; then
+  if printf 'v%s\n' "${tag}" | grep -E "${RELEASE_TAG}" >/dev/null; then
     printf '%s\n' "${tag}"
   else
     tr -d '[:space:]' < VERSION.txt
@@ -165,7 +165,7 @@ domain_steps() {
   d="$(env_value DOMAIN)"
   case "${d}" in ''|localhost) return 0 ;; esac
   run "broker certificate for ${d}" docker compose up -d --force-recreate vault-agent || return 1
-  if printf '%s' "${d}" | grep -qE '^[0-9]+(\.[0-9]+){3}$'; then
+  if printf '%s' "${d}" | grep -E '^[0-9]+(\.[0-9]+){3}$' >/dev/null; then
     run "certificates for the address" make set-domain "DOMAIN=${d}" || return 1
   fi
   run "client CA chain" retry make init-pki || return 1

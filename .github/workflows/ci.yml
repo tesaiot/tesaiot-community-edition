@@ -47,6 +47,8 @@ jobs:
           shellcheck -x -S warning "${files[@]}"
       - name: A restore asks everyone to sign in again
         run: bash scripts/test-restore-signin.sh
+      - name: No script closes a pipe before the writer has finished
+        run: ROUNDS=20 bash scripts/test-pipe-safety.sh
 
   versions:
     name: Version files agree

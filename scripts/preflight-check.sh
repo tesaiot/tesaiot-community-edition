@@ -12,7 +12,7 @@ step "Preflight checks"
 
 # --- Docker engine ---------------------------------------------------------
 if command -v docker >/dev/null 2>&1; then
-  ok "docker found: $(docker --version 2>/dev/null | head -n1)"
+  ok "docker found: $(docker --version 2>/dev/null | sed -n 1p)"
 else
   err "docker not installed - see https://docs.docker.com/engine/install/"
   FAIL=1
@@ -89,7 +89,7 @@ fi
 PORTS="80 443 1883 8083 8084 8200 8883 8884 9080 9180 9443 9444 18083"
 in_use() {
   if command -v ss >/dev/null 2>&1; then
-    ss -lnt "( sport = :$1 )" 2>/dev/null | grep -q ":$1 "
+    ss -lnt "( sport = :$1 )" 2>/dev/null | grep ":$1 " >/dev/null
   elif command -v lsof >/dev/null 2>&1; then
     lsof -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1
   else

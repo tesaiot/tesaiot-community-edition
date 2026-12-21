@@ -98,7 +98,7 @@ TOK="${ROOT_TOKEN}"
 # ---------------------------------------------------------------------------
 step "2/7  PKI engines (pki-root + pki-int)"
 # ---------------------------------------------------------------------------
-if ! vault_x "${TOK}" secrets list -format=json | grep -q '"pki-root/"'; then
+if ! vault_x "${TOK}" secrets list -format=json | grep '"pki-root/"' >/dev/null; then
   vault_x "${TOK}" secrets enable -path=pki-root pki
   vault_x "${TOK}" secrets tune -max-lease-ttl=87600h pki-root
   vault_x "${TOK}" write -field=certificate pki-root/root/generate/internal \
@@ -112,7 +112,7 @@ else
   ok "Root PKI already present"
 fi
 
-if ! vault_x "${TOK}" secrets list -format=json | grep -q '"pki-int/"'; then
+if ! vault_x "${TOK}" secrets list -format=json | grep '"pki-int/"' >/dev/null; then
   vault_x "${TOK}" secrets enable -path=pki-int pki
   vault_x "${TOK}" secrets tune -max-lease-ttl=43800h pki-int
   CSR="$(vault_x "${TOK}" write -field=csr pki-int/intermediate/generate/internal \
@@ -182,7 +182,7 @@ ok "Roles: iot-device-ecc, device-cert, csr-signing, emqx-server(+ecdsa), platfo
 # ---------------------------------------------------------------------------
 step "4/7  KV v2 for device cert storage"
 # ---------------------------------------------------------------------------
-if ! vault_x "${TOK}" secrets list -format=json | grep -q '"secret/"'; then
+if ! vault_x "${TOK}" secrets list -format=json | grep '"secret/"' >/dev/null; then
   vault_x "${TOK}" secrets enable -path=secret -version=2 kv >/dev/null
   ok "KV v2 enabled at secret/"
 else
@@ -200,7 +200,7 @@ ok "Policy 'api-pki' written"
 # ---------------------------------------------------------------------------
 step "6/7  AppRole for the Vault Agent"
 # ---------------------------------------------------------------------------
-if ! vault_x "${TOK}" auth list -format=json | grep -q '"approle/"'; then
+if ! vault_x "${TOK}" auth list -format=json | grep '"approle/"' >/dev/null; then
   vault_x "${TOK}" auth enable approle >/dev/null
 fi
 vault_x "${TOK}" write auth/approle/role/api-service \
@@ -237,7 +237,7 @@ VAULT_CHAIN="$(docker exec "${VAULT_C}" \
 if [ -z "${VAULT_CHAIN}" ]; then
   warn "Could not fetch pki-int/ca_chain from Vault - nginx mTLS will keep rejecting Vault-issued device certs until you re-run this script."
 else
-  FPR="$(printf '%s' "${VAULT_CHAIN}" | head -2 | tail -1)"   # 1st b64 line of the chain = cheap idempotency marker
+  FPR="$(printf '%s' "${VAULT_CHAIN}" | sed -n 1,2p | tail -1)"   # 1st b64 line of the chain = cheap idempotency marker
   if [ -f "${CA_BUNDLE}" ] && grep -qF "${FPR}" "${CA_BUNDLE}"; then
     ok "Vault CA chain already present in config/tls/ca-bundle.pem"
   else

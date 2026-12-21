@@ -72,7 +72,7 @@ dump() {
   log "reading the broker data of ${old}"
   # a bare Erlang VM with that node name only as a directory name: no broker, no address needed
   helper "
-    ERL=\$(ls /opt/emqx/erts-*/bin/erl); M=\$(ls -d /opt/emqx/lib/mnesia-*/ebin); REL=\$(ls -d /opt/emqx/releases/*/ | head -n1)
+    ERL=\$(ls /opt/emqx/erts-*/bin/erl); M=\$(ls -d /opt/emqx/lib/mnesia-*/ebin); REL=\$(ls -d /opt/emqx/releases/*/ | sed -n 1p)
     \$ERL -noshell -boot \${REL}start_clean -boot_var ERTS_LIB_DIR /opt/emqx/lib -pa \$M -name '${old}' -setcookie migrate \
       -mnesia dir '\"/opt/emqx/data/mnesia/${old}\"' -eval '
         ok = mnesia:start(),

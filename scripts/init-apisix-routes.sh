@@ -48,7 +48,7 @@ done
 if [ -n "${ADMIN_KEY}" ] && [ "${ADMIN_KEY}" != "CHANGEME_APISIX_ADMIN_KEY" ]; then
   ROUTES="$(docker exec "${APISIX_C}" sh -c \
     "wget -q -O- --header='X-API-KEY: ${ADMIN_KEY}' http://127.0.0.1:9180/apisix/admin/routes 2>/dev/null" || true)"
-  if echo "${ROUTES}" | grep -q '"uri"'; then
+  if echo "${ROUTES}" | grep '"uri"' >/dev/null; then
     ok "Routes loaded from apisix.yaml (standalone mode)"
   else
     warn "Could not read routes via Admin API (may be fine in pure standalone mode)."

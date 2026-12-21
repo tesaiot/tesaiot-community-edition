@@ -96,7 +96,7 @@ sed -n 's/.*"private_key": "\([^"]*\)".*/\1/p' "${W}/device.json" | sed 's/\\n/\
 
 port() {  # 8883 is EMQX's own listener; 8884 and 8084 are served by the edge
   local c=edge; [ "$1" = 8883 ] && c=emqx
-  docker port "${P}-$c" "$1/tcp" | head -n1 | sed 's/.*://'
+  docker port "${P}-$c" "$1/tcp" | sed -n 1p | sed 's/.*://'
 }
 handshake() {  # container-port  [s_client args...]
   local p="$1"; shift

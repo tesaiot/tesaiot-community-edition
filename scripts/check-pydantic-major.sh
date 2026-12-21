@@ -25,7 +25,7 @@ cd "$(dirname "$0")/.."
 REQ="services/api/requirements.txt"
 TARGETS="services/api services/mqtt-bridge"
 
-pin="$(grep -E '^pydantic==' "$REQ" | head -1 | cut -d= -f3)"
+pin="$(grep -E '^pydantic==' "$REQ" | sed -n 1p | cut -d= -f3)"
 [ -n "$pin" ] || { echo "::error file=$REQ::no 'pydantic==' pin found"; exit 1; }
 major="${pin%%.*}"
 echo "pydantic pinned at $pin (major $major) in $REQ"

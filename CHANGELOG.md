@@ -29,6 +29,11 @@ data migrations. Read "From 1.5.0 or earlier" in
   can be ended. When Redis is full it now drops what ends soonest
   (`volatile-ttl`), so cached readings go before sign-out records, and only
   reading lists of up to 100 rows are cached.
+- `make install` and the other setup scripts no longer stop at random, most often at
+  the last step of the Vault certificate setup ("step 7/7") on a busy machine. The
+  scripts closed a pipe before the program writing to it had finished, and that made
+  a run end with exit code 141 depending only on timing. They now read all of the
+  output. `scripts/test-pipe-safety.sh` checks this and runs in CI.
 
 ### Changed
 

@@ -47,7 +47,7 @@ is_ipv4() {  # value
 # with a clear error instead of seeding a broken value into certs and URLs.
 if [ -n "${DOMAIN_ARG}" ]; then
   if [ "${#DOMAIN_ARG}" -gt 253 ] \
-     || ! printf '%s' "${DOMAIN_ARG}" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$'; then
+     || ! printf '%s' "${DOMAIN_ARG}" | grep -E '^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$' >/dev/null; then
     die "invalid --domain '${DOMAIN_ARG}' - expected a hostname like iot.example.com (letters/digits/hyphens, dot-separated labels)"
   fi
   # Digits and dots only is meant as an address: it has to be a usable one.

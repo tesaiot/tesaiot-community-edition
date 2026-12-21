@@ -255,7 +255,7 @@ dev() {  # mode host port password [args...]  as a device, through the webhook
   docker exec "${P}-client" timeout 60 python /client/mq.py "$mode" "$host" "$port" dev-1 "$pw" "$@"
 }
 ip_of() { docker inspect -f "{{(index .NetworkSettings.Networks \"${P}\").IPAddress}}" "$1"; }
-port_of() { docker port "$1" "$2/tcp" | head -n1 | sed 's/.*://'; }
+port_of() { docker port "$1" "$2/tcp" | sed -n 1p | sed 's/.*://'; }
 last_login() { docker logs "${P}-api" 2>/dev/null | tail -n1; }
 
 # --- hybrid_pub_sub

@@ -43,7 +43,7 @@ for k in "${K1}" "${K2}" "${K3}"; do
   # Stop as soon as the threshold (2 of 3) is met.
   STATUS_JSON="$(docker exec -e VAULT_ADDR=http://127.0.0.1:8200 "${VAULT_C}" \
     sh -c 'vault status -format=json 2>/dev/null' || true)"
-  if printf '%s' "${STATUS_JSON}" | grep -q '"sealed":false'; then
+  if printf '%s' "${STATUS_JSON}" | grep '"sealed":false' >/dev/null; then
     ok "Vault unsealed (${SUBMITTED} key share(s) submitted)."
     log "If services were waiting on Vault, give them a moment or run: docker compose restart vault-agent api"
     exit 0
