@@ -118,7 +118,7 @@ t_T1m() {
 t_Tapp() {
   say "== Tapp: a management API key made on 1.5.0 (table emqx_app) works after the move"
   reset; up150 172.30.0.10
-  ks=$(docker exec tesa-emqx emqx eval '{ok, M} = emqx_mgmt_auth:create(<<"c4key">>, true, infinity, <<"test">>, <<"administrator">>), io:format("~s:~s~n", [maps:get(api_key, M), maps:get(api_secret, M)]).' 2>&1 | tail -1)
+  ks=$(docker exec tesa-emqx emqx eval '{ok, M} = emqx_mgmt_auth:create(<<"c4key">>, true, infinity, <<"test">>, <<"administrator">>), io:format("~s:~s~n", [maps:get(api_key, M), maps:get(api_secret, M)]).' 2>&1 | grep -m1 ':')
   ak=${ks%%:*}; as=${ks#*:}
   call() { docker exec tesa-emqx sh -c "curl -s -o /dev/null -w '%{http_code}' -u '$ak:$as' http://127.0.0.1:18083/api/v5/stats"; }
   say "    1.5.0: the key answers $(call)"
