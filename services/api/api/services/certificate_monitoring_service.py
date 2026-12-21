@@ -16,7 +16,7 @@ Module: certificate_monitoring_service.py
 Purpose: Monitor certificate health, expiry, and generate alerts
 Version: v2025.06-beta-1
 Build Date: 2025-06-14
-Compliance: ETSI EN 303 645, ISO/IEC 27402
+Reference: ETSI EN 303 645, ISO/IEC 27402
 """
 
 import logging

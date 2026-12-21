@@ -16,7 +16,7 @@ Module: certificate_monitoring.py
 Purpose: API endpoints for certificate monitoring and health checks
 Version: v2025.06-beta-1
 Build Date: 2025-06-14
-Compliance: ETSI EN 303 645, ISO/IEC 27402
+Reference: ETSI EN 303 645, ISO/IEC 27402
 """
 
 from flask import g, Blueprint, jsonify, request

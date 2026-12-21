@@ -16,7 +16,7 @@ Module: certificate_notification_config.py
 Purpose: Configuration management for certificate monitoring and notifications
 Version: v2025.07-production
 Build Date: 2025-07-19
-Compliance: ETSI EN 303 645, ISO/IEC 27402
+Reference: ETSI EN 303 645, ISO/IEC 27402
 """
 
 import logging

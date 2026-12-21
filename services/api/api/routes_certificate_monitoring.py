@@ -16,7 +16,7 @@ Module: routes_certificate_monitoring.py
 Purpose: Register certificate monitoring and self-service API routes
 Version: v2025.07-production
 Build Date: 2025-07-19
-Compliance: ETSI EN 303 645, ISO/IEC 27402
+Reference: ETSI EN 303 645, ISO/IEC 27402
 """
 
 from flask import Flask

@@ -194,7 +194,7 @@ export default function EnhancedCertificateManagement() {
           <CardContent>
             <div className="text-2xl font-bold">100%</div>
             <p className="text-xs text-muted-foreground mt-1">
-              ETSI & ISO/IEC compliant
+              Designed with reference to ETSI & ISO/IEC
             </p>
           </CardContent>
         </Card>
@@ -530,7 +530,7 @@ export default function EnhancedCertificateManagement() {
                 </li>
                 <li className="flex items-center gap-2">
                   <CheckCircle className="h-4 w-4 text-green-600" />
-                  Full compliance with ETSI EN 303 645 & ISO/IEC 27402
+                  Designed with reference to ETSI EN 303 645 and ISO/IEC 27402
                 </li>
               </ul>
             </div>

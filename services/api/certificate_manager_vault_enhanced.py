@@ -6,10 +6,10 @@
 # distribution root for details.
 
 """
-Enhanced ETSI & ISO Compliant Certificate Management for TESA IoT Platform
+Enhanced Certificate Management for TESA IoT Platform
 Supports both Token and AppRole authentication with automatic fallback
 Uses HashiCorp Vault PKI for secure certificate storage and issuance
-Meets ETSI EN 303 645 and ISO/IEC 27402 cybersecurity standards
+Designed with reference to ETSI EN 303 645 and ISO/IEC 27402
 """
 
 import os
@@ -39,11 +39,11 @@ class VaultCertificateManager:
     - Ensures X.509 compliance by generating only positive serial numbers
     - Prevents PSoC devices from rejecting certificates due to negative serial interpretation
     
-    ETSI EN 303 645 Compliance:
+    ETSI EN 303 645 Reference:
     - Provision 4: Securely store credentials and security-sensitive data
     - Provision 5: Communicate securely
     
-    ISO/IEC 27402 Compliance:
+    ISO/IEC 27402 Reference:
     - Cryptographic controls for IoT systems
     - Secure key management and storage
     """

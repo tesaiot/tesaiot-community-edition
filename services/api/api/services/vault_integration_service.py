@@ -17,7 +17,7 @@ Version: v2025.08-Week3-Day1
 Module: Vault Integration Service
 Build: 2025-08-05 12:00:00 UTC
 Status: PRODUCTION READY
-Compliance: ETSI EN 303 645, ISO/IEC 27402
+Reference: ETSI EN 303 645, ISO/IEC 27402
 
 Enhanced Vault integration service with Vault Agent support,
 PKI management, and comprehensive security features.
