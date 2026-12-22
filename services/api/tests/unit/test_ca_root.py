@@ -52,13 +52,14 @@ class _Devices:
         return {'device_id': query['device_id'], 'name': 'Board'}
 
 
-for _name in (ROOT, f'{ROOT}.core', f'{ROOT}.controllers'):
+for _name in (ROOT, f'{ROOT}.core', f'{ROOT}.controllers', f'{ROOT}.utils'):
     _package(_name)
 _package(f'{ROOT}.core.auth', require_auth=lambda view: view)
 _package(f'{ROOT}.core.database', get_db=lambda: types.SimpleNamespace(devices=_Devices()))
 
 ca_root = _load('core.ca_root')
 _load('core.rbac')
+_load('utils.bundle_policy')
 bundle = _load('controllers.server_tls_bundle')
 
 

@@ -18,6 +18,7 @@ from ..core.auth import require_auth
 from ..core.ca_root import root_ca_pem
 from ..core.database import get_db
 from ..core.rbac import RBAC
+from ..utils.bundle_policy import PASSWORD, bundle_policy
 
 mqtt_quic_server_tls_bundle_bp = Blueprint('mqtt_quic_server_tls_bundle', __name__)
 
@@ -129,6 +130,17 @@ def download_mqtt_quic_server_tls_bundle(device_id: str):
         if not RBAC.holds_device(g.current_user, device):
             return jsonify({'error': 'Permission denied', 'code': 'AUTH_FORBIDDEN'}), 403
 
+        # an item the certificate policy blocks is left out, as in the console
+        allowed, _ = bundle_policy(db, (g.current_user or {}).get('organization_id'))
+        left_out = [label for asked, name, label in ((include_password, PASSWORD, 'password'),)
+                    if asked and not allowed[name]]
+        include_password = include_password and allowed[PASSWORD]
+
+        # before any credential is replaced: without the chain there is no bundle
+        ca_chain_pem = _fetch_ca_chain_pems()
+        if not ca_chain_pem or 'BEGIN CERTIFICATE' not in ca_chain_pem:
+            return jsonify({'message': 'Failed to obtain CA chain'}), 502
+
         username = device.get('authentication', {}).get('mqtt_username') or device_id
 
         # Optionally reset MQTT password (one-time)
@@ -161,11 +173,6 @@ def download_mqtt_quic_server_tls_bundle(device_id: str):
                         reset_expires_at = view.get('expires_at')
             except Exception:
                 pass
-
-        # Fetch CA chain for server verification
-        ca_chain_pem = _fetch_ca_chain_pems()
-        if not ca_chain_pem or 'BEGIN CERTIFICATE' not in ca_chain_pem:
-            return jsonify({'message': 'Failed to obtain CA chain'}), 502
 
         # Build MQTT-QUIC configuration JSON
         mqtt_quic_config = {
@@ -318,6 +325,8 @@ Support:
             f"- Requested by: {actor_email or actor_id or '<unknown>'} (role: {actor_role or '-'}, org: {actor_org or '-'})\n"
             f"- Include Password: {'true' if include_password else 'false'}\n"
         )
+        if left_out:
+            readme_evidence += f"- Left out by the certificate policy: {', '.join(left_out)}\n"
 
         # If a password reset was performed for inclusion, append reset evidence
         if include_password and mqtt_password is not None:

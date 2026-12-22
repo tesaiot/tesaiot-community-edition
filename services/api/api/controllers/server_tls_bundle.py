@@ -18,6 +18,7 @@ from ..core.auth import require_auth
 from ..core.ca_root import root_ca_pem
 from ..core.database import get_db
 from ..core.rbac import RBAC
+from ..utils.bundle_policy import API_KEY, PASSWORD, bundle_policy
 
 server_tls_bundle_bp = Blueprint('server_tls_bundle', __name__)
 
@@ -132,6 +133,18 @@ def download_server_tls_bundle(device_id: str):
         if not RBAC.holds_device(g.current_user, device):
             return jsonify({'error': 'Permission denied', 'code': 'AUTH_FORBIDDEN'}), 403
 
+        # an item the certificate policy blocks is left out, as in the console
+        allowed, _ = bundle_policy(db, (g.current_user or {}).get('organization_id'))
+        asked_for = ((include_password, PASSWORD, 'password'), (include_api_key, API_KEY, 'API key'))
+        left_out = [label for asked, name, label in asked_for if asked and not allowed[name]]
+        include_password = include_password and allowed[PASSWORD]
+        include_api_key = include_api_key and allowed[API_KEY]
+
+        # before any credential is replaced: without the chain there is no bundle
+        ca_chain_pem = _fetch_ca_chain_pems()
+        if not ca_chain_pem or 'BEGIN CERTIFICATE' not in ca_chain_pem:
+            return jsonify({'message': 'Failed to obtain CA chain'}), 502
+
         username = device.get('authentication', {}).get('mqtt_username') or device_id
         # the key issued by this request
         api_key = None
@@ -178,11 +191,6 @@ def download_server_tls_bundle(device_id: str):
                     'message': regenerated.get('error', 'Failed to regenerate API key')
                 }), 500
             api_key = regenerated['api_key']
-
-        # Files
-        ca_chain_pem = _fetch_ca_chain_pems()
-        if not ca_chain_pem or 'BEGIN CERTIFICATE' not in ca_chain_pem:
-            return jsonify({'message': 'Failed to obtain CA chain'}), 502
 
         root_pem = root_ca_pem(ca_chain_pem)
 
@@ -249,6 +257,8 @@ curl -X POST {API_BASE}/api/v1/telemetry \
             f"- Include Password: {'true' if include_password else 'false'}\n"
             f"- Include API Key: {'true' if include_api_key else 'false'}\n"
         )
+        if left_out:
+            readme_evidence += f"- Left out by the certificate policy: {', '.join(left_out)}\n"
 
         # If a password reset was performed for inclusion, append reset evidence
         if include_password and mqtt_password is not None:

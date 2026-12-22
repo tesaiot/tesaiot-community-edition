@@ -59,6 +59,7 @@ from ..services.key_provisioning_service import (
 )
 from ..services.key_escrow_service import key_escrow_service
 from ..services.vault_key_service import vault_key_service
+from ..utils.bundle_policy import bundle_policy
 from ..utils.data_fixes import fix_certificate_data
 from ..utils.device_view import public_device_view
 from ..services.certificate_service import validate_external_csr, sign_device_csr, ValidationError
@@ -859,12 +860,6 @@ def get_org_certificate_policy():
         from ..core.database import get_db
         db = get_db()
         org_id = (g.current_user or {}).get('organization_id')
-        # Track effective source per field where useful for UI
-        sources = {
-            'allow_bundle_include_password': 'default',
-            'allow_bundle_include_api_key': 'default',
-        }
-
         policy = {
             'early_renewal_threshold_days': int(os.environ.get('EARLY_RENEWAL_THRESHOLD_DAYS', '60')),
             'default_validity_days': int(os.environ.get('DEFAULT_CERT_VALIDITY_DAYS', '365')),
@@ -878,16 +873,10 @@ def get_org_certificate_policy():
             'retain_private_key_at_rest': os.environ.get('RETAIN_PRIVATE_KEY_AT_REST', 'true').lower() in ('1','true','yes'),
             # whether an administrator has chosen to enforce the saved key settings
             'enforced': False,
-            # Bundle inclusion policy (org-level): default deny
-            'allow_bundle_include_password': os.environ.get('ALLOW_BUNDLE_INCLUDE_PASSWORD', 'false').lower() in ('1','true','yes'),
-            'allow_bundle_include_api_key': os.environ.get('ALLOW_BUNDLE_INCLUDE_API_KEY', 'false').lower() in ('1','true','yes')
         }
-
-        # Mark env source when explicitly provided
-        if 'ALLOW_BUNDLE_INCLUDE_PASSWORD' in os.environ:
-            sources['allow_bundle_include_password'] = 'env'
-        if 'ALLOW_BUNDLE_INCLUDE_API_KEY' in os.environ:
-            sources['allow_bundle_include_api_key'] = 'env'
+        # Bundle inclusion policy, and where each value comes from
+        bundle, sources = bundle_policy(db, org_id)
+        policy.update(bundle)
         saved = {}
         if db is not None and org_id:
             pol = db.org_policies.find_one({'organization_id': org_id})
@@ -910,12 +899,6 @@ def get_org_certificate_policy():
                         saved[name] = bool(cp.get(name))
                 if policy['enforced']:
                     policy.update(saved)
-                if 'allow_bundle_include_password' in cp:
-                    policy['allow_bundle_include_password'] = bool(cp.get('allow_bundle_include_password'))
-                    sources['allow_bundle_include_password'] = 'org'
-                if 'allow_bundle_include_api_key' in cp:
-                    policy['allow_bundle_include_api_key'] = bool(cp.get('allow_bundle_include_api_key'))
-                    sources['allow_bundle_include_api_key'] = 'org'
         return jsonify({'policy': policy, 'saved': saved, 'sources': sources}), 200
     except Exception as e:
         logger.error(f"Error getting certificate policy: {e}")
