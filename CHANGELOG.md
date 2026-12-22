@@ -9,15 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Restarting the MQTT bridge several times in a row no longer locks it out of the API.
-  The bridge logged in at every start, the API counts every login of an address (the
-  five it allows in 15 minutes are used up by successful ones too), and from the sixth
-  restart in a row the bridge waited about twelve minutes without sending anything. The
-  bridge now keeps the token the API gave in a small file of its own volume
-  (`mqtt-bridge-state`, a cache that is safe to lose) and uses it again while it is
-  valid; the API still checks it on every request, a token it refuses is dropped and the
-  bridge logs in again, and a token is not used after the account, its password or the
-  API address changed. The login limit itself is unchanged for everyone.
+- The MQTT bridge is no longer locked out of signing in when it is restarted several
+  times in a row. It keeps the API token it was given in a small file of its own
+  volume (`mqtt-bridge-state`, a cache that is safe to lose) and uses it again while it
+  is valid, instead of signing in at every start. The API still checks the token on every
+  request; a token it refuses is dropped and the bridge signs in again, and a kept token
+  is not used after the API address, the account or its password changed. Sign-in for
+  users is unchanged.
 
 ## [1.5.1] - 2026-12-22
 
