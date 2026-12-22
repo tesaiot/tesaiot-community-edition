@@ -134,6 +134,7 @@ Named Docker volumes (survive `make down`, destroyed only by `make clean` /
 | `redis-data` | Redis snapshots (AOF/RDB). |
 | `emqx-data` | EMQX runtime data. |
 | `emqx-certs` | Shared: vault-agent renders certs → emqx + api + bridge read them. |
+| `mqtt-bridge-state` | The API token the MQTT bridge was given, so that a restart does not log in again. A cache: not backed up, safe to lose. |
 
 ---
 

@@ -48,6 +48,12 @@ logger = logging.getLogger(__name__)
 # recent. /tmp is a tmpfs mount in the hardened (read_only) container.
 HEALTH_FILE = os.environ.get('HEALTH_FILE', '/tmp/mqtt-bridge-healthy')
 
+# Where the API token is kept between starts (a small file of the bridge's own volume).
+# The API counts every login of an address, successful or not, and allows five in 15
+# minutes: a bridge that logged in at each start was locked out at the sixth restart in a
+# row. API_TOKEN_FILE (empty: off) names it. The file holds the token the API gave, never the password.
+DEFAULT_API_TOKEN_FILE = '/var/lib/mqtt-bridge/api-token'
+
 # Maximum accepted MQTT payload size (bytes) before parsing/logging.
 MAX_PAYLOAD_BYTES = int(os.environ.get('MAX_PAYLOAD_BYTES', '1048576'))
 
@@ -205,6 +211,8 @@ class MQTTTelemetryBridge:
         self.token_refresh_margin = int(os.environ.get('TOKEN_REFRESH_MARGIN_SECONDS', '300'))
         # Fallback assumed token lifetime when the JWT has no readable exp.
         self.token_fallback_ttl = int(os.environ.get('API_TOKEN_FALLBACK_TTL_SECONDS', str(23 * 60 * 60)))
+        self.token_file = os.environ.get('API_TOKEN_FILE', DEFAULT_API_TOKEN_FILE)
+        self.load_saved_token()
         
         # Certificate paths (when using Vault PKI)
         self.cert_dir = os.environ.get('MQTT_CERT_DIR', '/vault/certs')
@@ -307,6 +315,59 @@ class MQTTTelemetryBridge:
         digest = hashlib.sha256(f"client-id:{self.mqtt_password}".encode()).hexdigest()
         return os.environ.get('MQTT_CLIENT_ID') or f"mqtt-bridge-{digest[:20]}"
 
+    def token_owner(self):
+        """Who a kept token belongs to: the API address, the account and a one-way mark of its
+        password, so that a token is not used after any of them changed."""
+        mark = hashlib.sha256(f"api-token:{self.api_password}".encode()).hexdigest()[:16]
+        return f"{self.api_base_url}|{self.api_user}|{mark}"
+
+    def load_saved_token(self):
+        """Use the token kept by an earlier start while it is valid: no login, so a bridge that is
+        restarted several times in a row does not use up the API's login allowance.
+
+        The API still checks the token on every request; one it refuses is dropped and the
+        bridge logs in again (see api_request). Any doubt (no file, damaged, not ours, too near
+        its end) means a normal login."""
+        if not self.token_file:
+            return
+        try:
+            with open(self.token_file, 'r') as handle:
+                kept = json.load(handle)
+            token = kept.get('token') if isinstance(kept, dict) else None
+            if kept.get('owner') != self.token_owner() or not isinstance(token, str):
+                return
+            exp = decode_jwt_exp(token)
+            if not exp or time.time() >= exp - self.token_refresh_margin:
+                return
+        except (OSError, ValueError, AttributeError):
+            return
+        self.api_token = token
+        self.api_token_expiry = exp - self.token_refresh_margin
+        logger.info("🔑 Using the API token kept by the last start (no login)")
+
+    def save_token(self):
+        """Keep the token for the next start. Never fails the bridge: without a writable
+        directory the next start simply logs in."""
+        if not self.token_file or not self.api_token:
+            return
+        try:
+            temporary = f"{self.token_file}.{os.getpid()}.tmp"
+            descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(descriptor, 'w') as handle:
+                json.dump({'owner': self.token_owner(), 'token': self.api_token}, handle)
+            os.replace(temporary, self.token_file)
+        except OSError as e:
+            logger.debug(f"Could not keep the API token in {self.token_file}: {e}")
+
+    def forget_token(self):
+        """Drop the kept token (the API refused it)."""
+        if not self.token_file:
+            return
+        try:
+            os.remove(self.token_file)
+        except OSError:
+            pass
+
     def authenticate_api(self):
         """Authenticate with API and get JWT token with retry logic"""
         if time.time() < self.login_blocked_until:
@@ -348,6 +409,7 @@ class MQTTTelemetryBridge:
                     else:
                         logger.warning("⚠️  Could not read exp claim from token; using fallback TTL")
                         self.api_token_expiry = time.time() + self.token_fallback_ttl
+                    self.save_token()
                     logger.info("✅ Successfully authenticated with API")
                     logger.debug(f"   Token refresh scheduled at: {datetime.fromtimestamp(self.api_token_expiry).isoformat()}")
                     return True
@@ -417,6 +479,7 @@ class MQTTTelemetryBridge:
                 logger.warning("🔑 API returned 401 - invalidating token and re-authenticating once...")
                 self.api_token = None
                 self.api_token_expiry = None
+                self.forget_token()
                 if not self.authenticate_api():
                     logger.error("❌ Re-authentication after 401 failed")
                     return response
