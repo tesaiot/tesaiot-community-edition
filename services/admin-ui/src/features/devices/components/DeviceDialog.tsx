@@ -187,9 +187,9 @@ export const DeviceDialog: React.FC<DeviceDialogProps> = ({
   const [bundleIncludePassword, setBundleIncludePassword] = useState<boolean>(mode === 'create');
   const [bundleIncludeApiKey, setBundleIncludeApiKey] = useState<boolean>(mode === 'create');
   const [isDownloadingTrustMBundle, setIsDownloadingTrustMBundle] = useState(false);
-  // Org policy gates (default allow; will be restricted if policy denies)
-  const [policyAllowBundlePass, setPolicyAllowBundlePass] = useState<boolean>(true);
-  const [policyAllowBundleApi, setPolicyAllowBundleApi] = useState<boolean>(true);
+  // Org policy gates (off until the policy says otherwise, as on the server)
+  const [policyAllowBundlePass, setPolicyAllowBundlePass] = useState<boolean>(false);
+  const [policyAllowBundleApi, setPolicyAllowBundleApi] = useState<boolean>(false);
   const [policySourcePass, setPolicySourcePass] = useState<'default' | 'env' | 'org'>('default');
   const [policySourceApi, setPolicySourceApi] = useState<'default' | 'env' | 'org'>('default');
   
@@ -1835,9 +1835,9 @@ export const DeviceDialog: React.FC<DeviceDialogProps> = ({
                         </div>
                         <Switch
                           id="inc-pass"
-                          checked={bundleIncludePassword && isHighRole}
+                          checked={bundleIncludePassword && isHighRole && policyAllowBundlePass}
                           onCheckedChange={setBundleIncludePassword}
-                          disabled={!isHighRole}
+                          disabled={!isHighRole || !policyAllowBundlePass}
                         />
                       </div>
                       <div className="flex items-center justify-between">
@@ -1849,9 +1849,9 @@ export const DeviceDialog: React.FC<DeviceDialogProps> = ({
                         </div>
                         <Switch
                           id="inc-api"
-                          checked={bundleIncludeApiKey && isHighRole}
+                          checked={bundleIncludeApiKey && isHighRole && policyAllowBundleApi}
                           onCheckedChange={setBundleIncludeApiKey}
-                          disabled={!isHighRole}
+                          disabled={!isHighRole || !policyAllowBundleApi}
                         />
                       </div>
                       {/* Effective policy banner (read-only) */}
@@ -1862,6 +1862,12 @@ export const DeviceDialog: React.FC<DeviceDialogProps> = ({
                         <div>
                           API key include: <span className={policyAllowBundleApi ? 'text-green-700' : 'text-red-700'}>{policyAllowBundleApi ? 'Allowed' : 'Blocked'}</span> (source: {policySourceApi})
                         </div>
+                        {isHighRole && !(policyAllowBundlePass && policyAllowBundleApi) && (
+                          <div>
+                            A blocked item is left out of the bundle. An administrator can allow it in
+                            Certificate Management, Settings.
+                          </div>
+                        )}
                       </div>
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
