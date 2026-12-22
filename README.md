@@ -114,6 +114,30 @@ $ make backup
 
 ---
 
+## What's new in v1.5.2
+
+The MQTT bridge no longer has to sign in to the API at every start. It signs in once and keeps that sign-in in a small volume of its own (`mqtt-bridge-state`), so restarting it several times in a row no longer gets it locked out of signing in. There is nothing to set and no data to migrate. To upgrade from 1.5.1, run `make update` and then `make upgrade` ([upgrade guide](docs/en/upgrade.md)).
+
+![Still from the video: BENTO Scene sending readings into TESAIoT CE](docs/images/video/whatsnew-152-scene-sends-readings.png)
+
+Video (Thai, with captions): [Install TESAIoT Platform CE and let BENTO Scene send data into it](https://www.youtube.com/watch?v=Y2iPEaKX87E). The still shows BENTO Scene sending readings to your CE, the path the bridge carries into the platform.
+
+Full details are in [`CHANGELOG.md`](CHANGELOG.md#152---2026-12-22).
+
+## What's new in v1.5.1
+
+Newer patch releases of the broker and two databases, a fixed broker name, and retained messages kept on disc. Read "From 1.5.0 or earlier" in the [upgrade guide](docs/en/upgrade.md) before you start.
+
+- **The broker no longer starts empty when its container gets a new address.** EMQX used to name itself after the address and keep its data under that name. The name is now fixed, and `make upgrade` copies the data of an existing install once.
+- **A retained message no longer becomes a new reading each time the bridge starts.** Retained messages are also kept on disc, so they survive a broker restart.
+- EMQX 5.10.6, Redis 7.4.12 and MongoDB 8.0.40.
+
+![Still from the video: readings arriving in the admin UI](docs/images/video/whatsnew-151-readings-arrive.png)
+
+Video (Thai, with captions): [Install TESAIoT Platform CE and let BENTO Scene send data into it](https://www.youtube.com/watch?v=Y2iPEaKX87E). The still shows the raw readings of a device in the admin UI, as they arrive through the bridge.
+
+Full details are in [`CHANGELOG.md`](CHANGELOG.md#151---2026-12-22).
+
 ## What's new in v1.5.0
 
 There are no data migrations. Read "From 1.4.4 or earlier" in the [upgrade guide](docs/en/upgrade.md) before you start: every MQTT device disconnects during the update.
@@ -122,7 +146,29 @@ There are no data migrations. Read "From 1.4.4 or earlier" in the [upgrade guide
 - **Ports 8884 and 8084 are served by a new container, `tesa-mqtt-edge`,** in front of EMQX. Ports and certificate stay the same.
 - **`make update` and `make upgrade`.** The first shows whether there is a newer release and what changed; the second backs up, upgrades to it, and goes back if it ends unhealthy.
 
+The hybrid exchange combines X25519 with ML-KEM-768 (FIPS 203). It applies to the key exchange only: certificates and signatures are still RSA or ECDSA, and the other two ports use the classical exchange. A client that offers only the hybrid key share needs one extra round (a HelloRetryRequest) with a server that does not support it. A client that offers both kinds of key share, such as OpenSSL 3.5 with its default settings, connects in one round (measured with OpenSSL 3.5.10).
+
+![Still from the video: the ports that accept the hybrid key exchange and the ports that do not](docs/images/video/whatsnew-150-hybrid-ports.png)
+
+Video (Thai, with captions): [PQC in TESAIoT CE 1.5.0: hybrid key exchange X25519MLKEM768](https://www.youtube.com/watch?v=qSOQDefq2Ig). `scripts/pqc-check.sh` shows what your own installation accepts.
+
 Full details are in [`CHANGELOG.md`](CHANGELOG.md#150---2026-12-20).
+
+## Use it with a TESAIoT Dev Kit and BENTO Scene
+
+A TESAIoT Dev Kit (MicroPython 2.8.9 or later) sends readings to your CE over MQTT with TLS on port 8884. The program needs four values: the broker address, the device id, the device password, and the Root CA of your own CE. BENTO Scene pairs with the same CE.
+
+Dev Kit firmware 2.9.3 or later uses the hybrid key exchange (X25519MLKEM768) with CE 1.5.x: in our measurement the server chose the hybrid group, and the board's client share was 1,216 bytes, in 10 of 10 connections. The board offers only the hybrid key share, so with a TLS 1.3 server that does not support it, the connection needs one extra round (a HelloRetryRequest). The board signs in with the username and password from pairing, sent inside TLS 1.3. Client certificates were not measured. The Dev Kit videos below were recorded with earlier firmware and show the classical key exchange.
+
+![Still from the video: the four values to change in a Dev Kit program that connects to your CE on port 8884](docs/images/video/devkit-mqtt-tls-8884.png)
+
+Videos (Thai, with captions):
+
+- [Connect a TESAIoT Dev Kit over TLS: BENTO Scene and TESAIoT CE](https://www.youtube.com/watch?v=3_Kh-zNF5TY)
+- [Install TESAIoT Platform CE and let BENTO Scene send data into it](https://www.youtube.com/watch?v=Y2iPEaKX87E)
+- [Use the values from TESAIoT CE in other apps: web page, React, Node-RED, n8n](https://www.youtube.com/watch?v=VpVw6W21ek0)
+- [reTerminal with BENTO Scene and TESAIoT CE using the hybrid key exchange](https://www.youtube.com/watch?v=nzazf0qYKm0)
+- [Python, Node-RED and mosquitto with BENTO Scene and TESAIoT CE](https://www.youtube.com/watch?v=J3zgDhHm1Tc)
 
 ## What's new in v1.4.4
 
