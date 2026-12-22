@@ -18,7 +18,7 @@ A hardening release. Upgrade with `make upgrade` ([docs/en/upgrade.md](docs/en/u
 ### Changed
 
 - A Server-TLS or MQTT-QUIC bundle includes a new password or API key only when the
-  certificate policy allows it, as the console shows. It is off unless an administrator
+  certificate policy allows it. It is off unless an administrator
   turns it on in Certificate Management, Settings. Otherwise the item is left out and the
   bundle's README says so. If your own scripts ask a bundle for a password or an API key,
   turn the setting on first.
