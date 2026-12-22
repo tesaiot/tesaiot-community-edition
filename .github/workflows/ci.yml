@@ -276,7 +276,13 @@ jobs:
       - name: Audit api + mqtt-bridge requirements
         # pip-audit exits non-zero on any known vulnerability -> CI fails.
         run: |
-          pip-audit --strict --requirement services/api/requirements.txt
+          # CVE-2026-137940 (Pillow ImageMath divide/modulo on INT32_MIN): no fixed
+          # version exists yet (checked 2026-12-22, Pillow 13.0.0 is the newest). The
+          # API only draws QR codes from its own data with Pillow and never opens an
+          # image sent by a user or calls ImageMath, so the flaw cannot be reached.
+          # This one id only. Look again by 2027-01-05, and remove the line as soon
+          # as Pillow publishes a fix.
+          pip-audit --strict --ignore-vuln CVE-2026-137940 --requirement services/api/requirements.txt
           pip-audit --strict --requirement services/mqtt-bridge/requirements.txt
 
   npm-audit:
