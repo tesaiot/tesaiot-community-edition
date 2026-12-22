@@ -114,6 +114,15 @@ $ make backup
 
 ---
 
+## What's new in v1.5.4
+
+A hardening release. To upgrade, run `make upgrade` ([upgrade guide](docs/en/upgrade.md)).
+
+- A device bundle carries a password or API key only when the certificate policy allows it (Certificate Management, Settings; off by default).
+- The "Include" switches shown after Add Device follow that policy.
+
+Full details are in [`CHANGELOG.md`](CHANGELOG.md#154---2026-12-23).
+
 ## What's new in v1.5.3
 
 A security fix and hardening release; upgrading is recommended for every installation. Run `make upgrade` (on 1.5.2 or earlier `make update` does not list your devices). Read "From 1.5.2 or earlier" in the [upgrade guide](docs/en/upgrade.md) before you start.
@@ -295,6 +304,7 @@ Only what was actually run is marked as tested. Tested here means run against v1
 | v1.5.1 | 22 Dec 2026 | EMQX 5.10.6, Redis 7.4.12, MongoDB 8.0.40; fixed EMQX node name; retained messages on disc |
 | v1.5.2 | 22 Dec 2026 | The MQTT bridge keeps its sign-in between restarts |
 | v1.5.3 | 23 Dec 2026 | Security fix and hardening; read the upgrade guide first |
+| v1.5.4 | 23 Dec 2026 | Hardening: device bundles follow the certificate policy |
 
 ---
 

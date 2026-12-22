@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.4] - 2026-12-23
+
+A hardening release. Upgrade with `make upgrade` ([docs/en/upgrade.md](docs/en/upgrade.md)).
+
+### Security
+
+- Hardening of Server-TLS bundle downloads.
+
+### Changed
+
+- A Server-TLS or MQTT-QUIC bundle includes a new password or API key only when the
+  certificate policy allows it, as the console shows. It is off unless an administrator
+  turns it on in Certificate Management, Settings. Otherwise the item is left out and the
+  bundle's README says so. If your own scripts ask a bundle for a password or an API key,
+  turn the setting on first.
+
+### Fixed
+
+- After Add Device, the "Include Password" and "Include API Key" switches show what the
+  certificate policy allows.
+- A bundle download that cannot get the CA chain no longer replaces the device's password
+  or API key.
+- The quick start gives the repository address.
+
 ## [1.5.3] - 2026-12-23
 
 A security fix and hardening release: upgrading is recommended for every installation.
