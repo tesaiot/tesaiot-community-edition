@@ -250,8 +250,62 @@ def test_the_temporary_file_is_not_a_name_somebody_can_plant(make):
 
 def test_a_failure_to_keep_the_token_does_not_cost_extra_logins(make, monkeypatch, caplog):
     bridge = make.start()
-    monkeypatch.setattr(bridge, 'password_check', lambda salt: (_ for _ in ()).throw(ValueError('boom')))
+    monkeypatch.setattr(bridge, 'password_keys', lambda salt: (_ for _ in ()).throw(ValueError('boom')))
     assert bridge.ensure_authenticated()
     assert make.logins == 1  # not three: the failure is not a failed login
     assert not make.file.exists()
     assert 'cannot be kept' in caplog.text
+
+
+def test_a_token_forged_by_someone_who_reads_the_file_is_not_used(make):
+    """Whoever can write the volume sees salt, check and bind; without the password none of them lets a token be bound."""
+    import hashlib
+    import hmac as hmac_module
+    make.start().ensure_authenticated()
+    kept = json.loads(make.file.read_text())
+    salt, check = base64.b64decode(kept['salt']), base64.b64decode(kept['check'])
+    forged = jwt(time.time() + 24 * 3600) + 'forged'
+    keys = [check, salt, hashlib.sha256(check).digest(), hashlib.sha256(salt + check).digest(), b'', kept['check'].encode()]
+    for key in keys:
+        bind = hmac_module.new(key, forged.encode(), hashlib.sha256).digest()
+        make.file.write_text(json.dumps({**kept, 'token': forged, 'bind': base64.b64encode(bind).decode()}))
+        assert make.start().api_token is None
+
+
+def test_a_fifo_in_place_of_the_file_does_not_hang_the_start(make):
+    import threading
+    os.mkfifo(make.file)
+    started = []
+    worker = threading.Thread(target=lambda: started.append(make.start()), daemon=True)
+    worker.start()
+    worker.join(10)
+    assert started, 'the start hangs on a FIFO'
+    assert started[0].api_token is None
+
+
+def test_a_link_in_place_of_the_file_is_not_followed(make):
+    make.start().ensure_authenticated()
+    real = make.state / 'real'
+    make.file.rename(real)
+    os.symlink(real, make.file)
+    assert make.start().api_token is None
+
+
+def test_a_temporary_file_left_by_a_killed_start_is_removed(make):
+    left = make.state / '.api-token-abc123'
+    left.write_text('{"token": "x"}')
+    other = make.state / 'unrelated'
+    other.write_text('keep')
+    make.start()
+    assert not left.exists()
+    assert other.read_text() == 'keep'
+
+
+def test_a_file_of_an_older_build_costs_one_login_and_no_warning(make, caplog):
+    owner = make.start().token_owner()
+    make.file.write_text(json.dumps({'owner': owner, 'token': 'a.b.c', 'salt': 'AA==', 'check': 'AA=='}))
+    bridge = make.start()
+    assert bridge.api_token is None
+    assert 'is not used' not in caplog.text
+    assert bridge.ensure_authenticated()
+    assert make.logins == 1

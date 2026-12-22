@@ -32,6 +32,8 @@ from urllib.parse import quote
 import os
 import signal
 import ssl
+import stat
+import errno
 import tempfile
 import ast
 
@@ -323,15 +325,33 @@ class MQTTTelemetryBridge:
         """Who a kept token belongs to: the API address and the account (neither is secret)."""
         return f"{self.api_base_url}|{self.api_user}"
 
-    def password_check(self, salt):
-        """A slow, salted one-way mark of the password (scrypt), kept next to the token so that a
-        token is not used after the password changed. The salt is random and in the same file; a
-        plain hash of the password is never kept, so a leaked file cannot be tried offline cheaply."""
-        return hashlib.scrypt(self.api_password.encode(), salt=salt, n=2 ** 14, r=8, p=1, dklen=32)
+    def password_keys(self, salt):
+        """Two values from one slow salted one-way function of the password (scrypt), told apart by a
+        label: a check value (kept, to see that the password is still the same) and a binding key (never
+        kept). A plain hash of the password is not kept, so a leaked file cannot be tried offline cheaply,
+        and the key that binds the token is not in the file, so a token put into it cannot be bound."""
+        master = hashlib.scrypt(self.api_password.encode(), salt=salt, n=2 ** 14, r=8, p=1, dklen=64)
+        return (hashlib.sha256(b"check:" + master).digest(), hashlib.sha256(b"bind:" + master).digest())
 
-    def token_binding(self, check, token):
-        """Ties a kept token to the file's own check value, so a token put into the file by hand is not used."""
-        return hmac.new(check, token.encode(), hashlib.sha256).digest()
+    def token_binding(self, key, token):
+        """The mark that ties a kept token to this password (only someone who knows the password can make it)."""
+        return hmac.new(key, token.encode(), hashlib.sha256).digest()
+
+    def remove_left_files(self):
+        """Remove the temporary files (.api-token-*) that a start killed in the middle of a save left."""
+        directory = os.path.dirname(self.token_file) or '.'
+        try:
+            names = os.listdir(directory)
+        except OSError:
+            return
+        for name in names:
+            if name.startswith('.api-token-'):
+                path = os.path.join(directory, name)
+                try:
+                    if os.path.isfile(path) and not os.path.islink(path):
+                        os.remove(path)
+                except OSError:
+                    pass
 
     def load_saved_token(self):
         """Use the token kept by an earlier start while it is valid: no login, so a bridge that is
@@ -342,29 +362,43 @@ class MQTTTelemetryBridge:
         too near its end) means a normal login, and nothing in the file can stop the bridge."""
         if not self.token_file:
             return
+        self.remove_left_files()
         try:
-            with open(self.token_file, 'rb') as handle:
+            # never block on a pipe, never follow a link, only a regular file
+            descriptor = os.open(self.token_file, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+            with os.fdopen(descriptor, 'rb') as handle:
+                if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                    return
                 raw = handle.read(MAX_TOKEN_FILE_BYTES + 1)
             if len(raw) > MAX_TOKEN_FILE_BYTES:
                 return
             kept = json.loads(raw.decode('utf-8'))
             if not isinstance(kept, dict) or kept.get('owner') != self.token_owner():
                 return
+            if not {'salt', 'check', 'bind', 'token'} <= kept.keys():
+                return  # a file of an older build: a normal login
             token = kept.get('token')
             if not isinstance(token, str):
                 return
             salt = base64.b64decode(kept['salt'], validate=True)
             check = base64.b64decode(kept['check'], validate=True)
             bound = base64.b64decode(kept['bind'], validate=True)
-            if len(salt) != 32 or not hmac.compare_digest(check, self.password_check(salt)):
+            if len(salt) != 32:
                 return
-            if not hmac.compare_digest(bound, self.token_binding(check, token)):
+            wanted_check, bind_key = self.password_keys(salt)
+            if not hmac.compare_digest(check, wanted_check):
+                return
+            if not hmac.compare_digest(bound, self.token_binding(bind_key, token)):
                 return
             exp = decode_jwt_exp(token)
             if not exp or time.time() >= exp - self.token_refresh_margin:
                 return
             expiry = exp - self.token_refresh_margin
-        except FileNotFoundError:
+        except (FileNotFoundError, NotADirectoryError):
+            return
+        except OSError as e:
+            if e.errno != errno.ELOOP:  # ELOOP: a link where the file should be, said nowhere
+                logger.warning(f"The kept API token is not used ({type(e).__name__})")
             return
         except Exception as e:  # damaged, hand-made or unreadable: log in as usual
             logger.warning(f"The kept API token is not used ({type(e).__name__})")
@@ -381,13 +415,13 @@ class MQTTTelemetryBridge:
         temporary = None
         try:
             salt = os.urandom(32)
-            check = self.password_check(salt)
+            check, bind_key = self.password_keys(salt)
             # a new file with a name nobody chose (mode 0600), in the same directory, then renamed
             descriptor, temporary = tempfile.mkstemp(dir=os.path.dirname(self.token_file) or '.', prefix='.api-token-')
             with os.fdopen(descriptor, 'w') as handle:
                 json.dump({'owner': self.token_owner(), 'salt': base64.b64encode(salt).decode(),
                            'check': base64.b64encode(check).decode(),
-                           'bind': base64.b64encode(self.token_binding(check, self.api_token)).decode(),
+                           'bind': base64.b64encode(self.token_binding(bind_key, self.api_token)).decode(),
                            'token': self.api_token}, handle)
             os.replace(temporary, self.token_file)
             temporary = None
