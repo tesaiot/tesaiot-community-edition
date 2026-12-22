@@ -32,6 +32,7 @@ from urllib.parse import quote
 import os
 import signal
 import ssl
+import tempfile
 import ast
 
 # Configure logging
@@ -53,6 +54,8 @@ HEALTH_FILE = os.environ.get('HEALTH_FILE', '/tmp/mqtt-bridge-healthy')
 # minutes: a bridge that logged in at each start was locked out at the sixth restart in a
 # row. API_TOKEN_FILE (empty: off) names it. The file holds the token the API gave, never the password.
 DEFAULT_API_TOKEN_FILE = '/var/lib/mqtt-bridge/api-token'
+# A kept token file is a few hundred bytes; a larger one is not read.
+MAX_TOKEN_FILE_BYTES = 16384
 
 # Maximum accepted MQTT payload size (bytes) before parsing/logging.
 MAX_PAYLOAD_BYTES = int(os.environ.get('MAX_PAYLOAD_BYTES', '1048576'))
@@ -212,6 +215,7 @@ class MQTTTelemetryBridge:
         # Fallback assumed token lifetime when the JWT has no readable exp.
         self.token_fallback_ttl = int(os.environ.get('API_TOKEN_FALLBACK_TTL_SECONDS', str(23 * 60 * 60)))
         self.token_file = os.environ.get('API_TOKEN_FILE', DEFAULT_API_TOKEN_FILE)
+        self.token_save_warned = False
         self.load_saved_token()
         
         # Certificate paths (when using Vault PKI)
@@ -325,50 +329,79 @@ class MQTTTelemetryBridge:
         plain hash of the password is never kept, so a leaked file cannot be tried offline cheaply."""
         return hashlib.scrypt(self.api_password.encode(), salt=salt, n=2 ** 14, r=8, p=1, dklen=32)
 
+    def token_binding(self, check, token):
+        """Ties a kept token to the file's own check value, so a token put into the file by hand is not used."""
+        return hmac.new(check, token.encode(), hashlib.sha256).digest()
+
     def load_saved_token(self):
         """Use the token kept by an earlier start while it is valid: no login, so a bridge that is
         restarted several times in a row does not use up the API's login allowance.
 
         The API still checks the token on every request; one it refuses is dropped and the
-        bridge logs in again (see api_request). Any doubt (no file, damaged, not ours, too near
-        its end) means a normal login."""
+        bridge logs in again (see api_request). Any doubt (no file, too big, damaged, not ours,
+        too near its end) means a normal login, and nothing in the file can stop the bridge."""
         if not self.token_file:
             return
         try:
-            with open(self.token_file, 'r') as handle:
-                kept = json.load(handle)
-            token = kept.get('token') if isinstance(kept, dict) else None
-            if kept.get('owner') != self.token_owner() or not isinstance(token, str):
+            with open(self.token_file, 'rb') as handle:
+                raw = handle.read(MAX_TOKEN_FILE_BYTES + 1)
+            if len(raw) > MAX_TOKEN_FILE_BYTES:
+                return
+            kept = json.loads(raw.decode('utf-8'))
+            if not isinstance(kept, dict) or kept.get('owner') != self.token_owner():
+                return
+            token = kept.get('token')
+            if not isinstance(token, str):
                 return
             salt = base64.b64decode(kept['salt'], validate=True)
-            if len(salt) != 32 or not hmac.compare_digest(
-                    base64.b64decode(kept['check'], validate=True), self.password_check(salt)):
+            check = base64.b64decode(kept['check'], validate=True)
+            bound = base64.b64decode(kept['bind'], validate=True)
+            if len(salt) != 32 or not hmac.compare_digest(check, self.password_check(salt)):
+                return
+            if not hmac.compare_digest(bound, self.token_binding(check, token)):
                 return
             exp = decode_jwt_exp(token)
             if not exp or time.time() >= exp - self.token_refresh_margin:
                 return
-        except (OSError, ValueError, AttributeError, KeyError, TypeError):
+            expiry = exp - self.token_refresh_margin
+        except FileNotFoundError:
+            return
+        except Exception as e:  # damaged, hand-made or unreadable: log in as usual
+            logger.warning(f"The kept API token is not used ({type(e).__name__})")
             return
         self.api_token = token
-        self.api_token_expiry = exp - self.token_refresh_margin
+        self.api_token_expiry = expiry
         logger.info("🔑 Using the API token kept by the last start (no login)")
 
     def save_token(self):
         """Keep the token for the next start. Never fails the bridge: without a writable
-        directory the next start simply logs in."""
+        directory the next start simply logs in (said once in the log)."""
         if not self.token_file or not self.api_token:
             return
+        temporary = None
         try:
-            temporary = f"{self.token_file}.{os.getpid()}.tmp"
-            descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            salt = os.urandom(32)
+            check = self.password_check(salt)
+            # a new file with a name nobody chose (mode 0600), in the same directory, then renamed
+            descriptor, temporary = tempfile.mkstemp(dir=os.path.dirname(self.token_file) or '.', prefix='.api-token-')
             with os.fdopen(descriptor, 'w') as handle:
-                salt = os.urandom(32)
                 json.dump({'owner': self.token_owner(), 'salt': base64.b64encode(salt).decode(),
-                           'check': base64.b64encode(self.password_check(salt)).decode(),
+                           'check': base64.b64encode(check).decode(),
+                           'bind': base64.b64encode(self.token_binding(check, self.api_token)).decode(),
                            'token': self.api_token}, handle)
             os.replace(temporary, self.token_file)
-        except OSError as e:
-            logger.debug(f"Could not keep the API token in {self.token_file}: {e}")
+            temporary = None
+        except Exception as e:
+            if not self.token_save_warned:
+                self.token_save_warned = True
+                logger.warning(f"The API token cannot be kept for the next start ({type(e).__name__}): "
+                               f"the bridge will log in at every start")
+        finally:
+            if temporary:
+                try:
+                    os.remove(temporary)
+                except OSError:
+                    pass
 
     def forget_token(self):
         """Drop the kept token (the API refused it)."""
@@ -1071,7 +1104,8 @@ class MQTTTelemetryBridge:
         
         # Authenticate with API first
         logger.info("🔐 Authenticating with API...")
-        self.wait_for("API login", self.authenticate_api)
+        # ensure_authenticated: a token kept by the last start is used without a login
+        self.wait_for("API login", self.ensure_authenticated)
         self.wait_for("MQTT broker", self.connect_mqtt)
             
         self.running = True

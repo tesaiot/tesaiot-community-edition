@@ -159,7 +159,7 @@ def test_the_file_holds_no_plain_hash_of_the_password_and_a_new_salt_each_time(m
     make.start().ensure_authenticated()
     first = make.file.read_text()
     kept = json.loads(first)
-    assert set(kept) == {'owner', 'salt', 'check', 'token'}
+    assert set(kept) == {'owner', 'salt', 'check', 'bind', 'token'}
     assert password not in first
     for plain in (password, f'api-token:{password}', f'{password}\n'):
         for digest in (hashlib.sha256, hashlib.sha1, hashlib.md5, hashlib.sha512):
@@ -191,3 +191,67 @@ def test_the_token_never_reaches_the_log(make, caplog):
     again.api_request('GET', 'http://api/x', None)
     assert first.api_token not in caplog.text
     assert 'not-a-real-password' not in caplog.text
+
+
+def test_the_real_start_uses_the_kept_token(make, monkeypatch):
+    """start_bridge is what runs at every start: seven starts, one login (the red team's case)."""
+    class Started(Exception):
+        pass
+
+    def stop(*a, **k):
+        raise Started
+
+    for _ in range(7):
+        bridge = make.start()
+        monkeypatch.setattr(bridge, 'connect_mqtt', lambda: True)
+        monkeypatch.setattr(make.module.threading, 'Thread', stop)
+        with pytest.raises(Started):
+            bridge.start_bridge()
+    assert make.logins == 1
+
+
+def test_a_token_put_into_the_file_by_hand_is_not_used(make):
+    make.start().ensure_authenticated()
+    kept = json.loads(make.file.read_text())
+    kept['token'] = jwt(time.time() + 24 * 3600) + 'forged'
+    make.file.write_text(json.dumps(kept))
+    bridge = make.start()
+    assert bridge.api_token is None
+
+
+@pytest.mark.parametrize('content', ['[' * 5000 + ']' * 5000, '{"a":' * 3000, 'x' * 100000,
+                                     json.dumps({'owner': 'x', 'token': 'a.b.c', 'salt': 5}),
+                                     '\ud800'.encode('utf-8', 'surrogatepass').decode('latin-1')])
+def test_nothing_in_the_file_can_stop_the_bridge(make, content):
+    make.file.write_bytes(content.encode('utf-8', 'surrogatepass') if isinstance(content, str) else content)
+    bridge = make.start()
+    assert bridge.api_token is None
+    assert bridge.ensure_authenticated()
+    assert make.logins == 1
+
+
+def test_a_far_future_expiry_does_not_stop_the_bridge(make):
+    make.start().ensure_authenticated()
+    kept = json.loads(make.file.read_text())
+    make.file.write_text(json.dumps({**kept, 'token': 'a.' + base64.urlsafe_b64encode(b'{"exp": 1e999}').decode() + '.c'}))
+    assert make.start().api_token is None
+
+
+def test_the_temporary_file_is_not_a_name_somebody_can_plant(make):
+    victim = make.state / 'victim'
+    victim.write_text('keep me')
+    for name in (f'api-token.{os.getpid()}.tmp', f'api-token.{os.getpid() + 1}.tmp'):
+        os.symlink(victim, make.state / name)
+    make.start().ensure_authenticated()
+    assert victim.read_text() == 'keep me'
+    assert make.file.exists()
+    assert sorted(path.name for path in make.state.iterdir() if path.name.startswith('.api-token-')) == []
+
+
+def test_a_failure_to_keep_the_token_does_not_cost_extra_logins(make, monkeypatch, caplog):
+    bridge = make.start()
+    monkeypatch.setattr(bridge, 'password_check', lambda salt: (_ for _ in ()).throw(ValueError('boom')))
+    assert bridge.ensure_authenticated()
+    assert make.logins == 1  # not three: the failure is not a failed login
+    assert not make.file.exists()
+    assert 'cannot be kept' in caplog.text
