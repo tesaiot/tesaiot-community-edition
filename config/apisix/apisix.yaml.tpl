@@ -118,6 +118,14 @@ routes:
       type: roundrobin
       pass_host: pass
     plugins:
+      # Per client address, matching nginx's limit on /api/ (20 r/s, burst 40).
+      limit-req:
+        rate: 20
+        burst: 40
+        key_type: "var"
+        key: "remote_addr"
+        rejected_code: 429
+        rejected_msg: "Rate limit exceeded"
       # Anti-spoofing: this catch-all /api/* route reaches the mTLS-gated
       # telemetry endpoints too. APISIX does not verify client certs, so strip
       # every device-auth header (and the gateway marker) so it can never

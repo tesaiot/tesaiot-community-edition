@@ -21,7 +21,7 @@ On first boot the API seeds a single administrator from `.env`:
 | `ADMIN_EMAIL` | `admin@localhost` | Login email. |
 | `ADMIN_USERNAME` | `admin` | Username. |
 | `ADMIN_PASSWORD` | *(random, set by `generate-secrets.sh`)* | Initial password. |
-| `ADMIN_BYPASS_RATE_LIMIT` | `true` | Allows this account to bypass per-IP login rate limiting. |
+| `ADMIN_BYPASS_RATE_LIMIT` | `false` | Set `true` to let this account bypass per-IP login rate limiting (off by default). |
 
 Find the generated password in `.env` after install, log in at
 `https://<domain>/`, and **change it immediately** from the UI.
@@ -33,9 +33,10 @@ Find the generated password in `.env` after install, log in at
 - **JWT (HS256)** signed with `JWT_SECRET`. Access + refresh tokens.
 - **Passwords** hashed with bcrypt; cost factor from `BCRYPT_LOG_ROUNDS`
   (default 12 — never hardcoded).
-- **Login rate limiting** is per-IP in the API (backed by Redis). If a user is
-  locked out, the limit clears with time or an API restart; the bootstrap admin
-  bypasses it when `ADMIN_BYPASS_RATE_LIMIT=true`.
+- **Sign-in limits** count wrong passwords only (kept in Redis): 5 for one account
+  from one address and 100 from one address over all accounts, in 15 minutes. A
+  successful sign-in clears the count of that account. The refusal says how long to
+  wait. The bootstrap admin is not limited when `ADMIN_BYPASS_RATE_LIMIT=true`.
 
 ### Auth API (prefix `/api/v1/auth`)
 

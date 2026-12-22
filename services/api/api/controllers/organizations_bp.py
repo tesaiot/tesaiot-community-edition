@@ -31,6 +31,7 @@ from ..core.config import Config
 from ..core.exceptions import NotFoundError
 from ..core.auth import require_auth
 from ..core.access_guard import crosses_organizations
+from ..core.rbac import RBAC
 from ..services import organization_service
 from ..services import org_api_key_service
 
@@ -191,6 +192,16 @@ def _caller_org_id():
     return user.get('organization_id') or Config.DEFAULT_ORG_ID
 
 
+def _may_manage_api_keys():
+    """Organization administrators and above."""
+    user = getattr(g, 'current_user', None) or {}
+    return RBAC.ROLE_LEVELS.get(user.get('role'), 0) >= RBAC.ROLE_LEVELS['organization_admin']
+
+
+def _not_permitted():
+    return jsonify({'error': 'Insufficient permissions', 'code': 'AUTH_FORBIDDEN'}), 403
+
+
 def _older_keys_access():
     """(may manage the keys of older installations, also those of no organization)"""
     user = getattr(g, 'current_user', None) or {}
@@ -216,6 +227,8 @@ def list_org_api_keys(org_id):
 @organizations_bp.route('/<org_id>/api-keys', methods=['POST'])
 @require_auth
 def create_org_api_key(org_id):
+    if not _may_manage_api_keys():
+        return _not_permitted()
     try:
         data = request.get_json(silent=True) or {}
         if not data.get('name'):
@@ -242,6 +255,8 @@ def create_org_api_key(org_id):
 @organizations_bp.route('/<org_id>/api-keys/<key_id>', methods=['DELETE'])
 @require_auth
 def revoke_org_api_key(org_id, key_id):
+    if not _may_manage_api_keys():
+        return _not_permitted()
     try:
         if key_id.startswith(org_api_key_service.LEGACY_PREFIX):
             may_manage, unowned = _older_keys_access()
@@ -261,6 +276,8 @@ def revoke_org_api_key(org_id, key_id):
 @organizations_bp.route('/<org_id>/api-keys/<key_id>/rotate', methods=['POST'])
 @require_auth
 def rotate_org_api_key(org_id, key_id):
+    if not _may_manage_api_keys():
+        return _not_permitted()
     try:
         key = org_api_key_service.rotate_api_key(_caller_org_id(), key_id)
         if not key:

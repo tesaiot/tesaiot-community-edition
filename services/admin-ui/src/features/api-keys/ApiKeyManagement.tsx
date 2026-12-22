@@ -60,6 +60,7 @@ import { ApiKeyTable } from './components/ApiKeyTable';
 import { CreateApiKeyDialog } from './components/CreateApiKeyDialog';
 import { ApiKeyUsageDialog } from './components/ApiKeyUsageDialog';
 import { useAuth } from '@/hooks/useAuth';
+import { isAdministrator } from '@/auth/lib/roles';
 import { cn } from '@/lib/utils';
 
 type AccessType = 'api' | 'streaming' | null;
@@ -191,6 +192,8 @@ export function ApiKeyManagement() {
   const [selectedKeyForUsage, setSelectedKeyForUsage] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [activeCard, setActiveCard] = useState<AccessType>(null);
+
+  const mayManageKeys = isAdministrator(user?.role);
 
   // Get organization ID from user
   const organizationId = user?.organization_id || user?.organizationId;
@@ -386,7 +389,7 @@ export function ApiKeyManagement() {
             <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? 'animate-spin' : ''}`} />
             Refresh
           </Button>
-          {(activeCard === 'api' || activeCard === null) && (
+          {mayManageKeys && (activeCard === 'api' || activeCard === null) && (
             <Button onClick={() => setCreateDialogOpen(true)}>
               <Plus className="h-4 w-4 mr-2" />
               Create API Key
@@ -461,7 +464,13 @@ export function ApiKeyManagement() {
                 </div>
               </CardHeader>
               <CardContent>
+                {!mayManageKeys && (
+                  <p className="text-sm text-muted-foreground mb-3">
+                    Only an administrator can create, rotate or revoke API keys.
+                  </p>
+                )}
                 <ApiKeyTable
+                  canManage={mayManageKeys}
                   apiKeys={apiKeys}
                   loading={loading}
                   onRevoke={handleRevoke}

@@ -148,8 +148,8 @@ docker compose restart apisix
 
 ## ถูก rate-limit ตอน login
 
-API จำกัด login ต่อ IP (เก็บใน Redis) ข้อความตอบกลับจะระบุเวลาที่ลองใหม่ได้ (retry-after)
-ผู้ดูแลระบบ bootstrap ข้ามได้เมื่อ `ADMIN_BYPASS_RATE_LIMIT=true` หรือล้าง limit ด้วยการ restart:
+รหัสผิดมากเกินไป คือ 5 ครั้งต่อบัญชีจาก IP เดียว หรือ 100 ครั้งต่อ IP รวมทุกบัญชี ภายใน 15 นาที
+ข้อความตอบกลับบอกว่าต้องรอกี่นาที หรือล้างตัวนับด้วยการ restart:
 
 ```bash
 make restart s=redis

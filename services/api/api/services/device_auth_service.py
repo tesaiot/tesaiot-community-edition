@@ -22,6 +22,9 @@ import requests
 
 from ..core.database import get_db, get_redis
 from .api_key_security_service import APIKeySecurityService
+from ..utils.device_name import (
+    gateway_child_limit, validate_ble_mac, validate_device_name, validate_device_type,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -379,9 +382,27 @@ class DeviceAuthService:
                                  device_name: str, device_type: str) -> Dict[str, Any]:
         """Register a BLE device through a gateway"""
         try:
+            # input rules
+            try:
+                ble_mac = validate_ble_mac(ble_mac)
+                device_name = validate_device_name(device_name)
+                device_type = validate_device_type(device_type)
+            except ValueError as invalid:
+                return {"success": False, "error": str(invalid), "status": 400}
+
+            # child limit per gateway
+            limit = gateway_child_limit()
+            if self.db.devices.count_documents({"parent_gateway_id": gateway_id}) >= limit:
+                return {
+                    "success": False,
+                    "error": f"Child device limit reached for this gateway ({limit})",
+                    "limit": limit,
+                    "status": 429,
+                }
+
             # Generate UUID for BLE device
-            device_uuid = f"ble-{ble_mac.replace(':', '').lower()}-{secrets.token_hex(8)}"
-            
+            device_uuid = f"ble-{ble_mac.replace(':', '').replace('-', '').lower()}-{secrets.token_hex(8)}"
+
             # Create device record
             device = {
                 "device_id": device_uuid,

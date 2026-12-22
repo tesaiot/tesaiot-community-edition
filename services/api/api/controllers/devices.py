@@ -26,7 +26,7 @@ from ..core.auth import require_auth, require_role, require_auth_or_api_key
 from ..core.database import get_db, get_redis
 from ..core.rbac import RBAC, Permission, require_permission
 from ..utils.validation import (
-    validate_device_request, validate_device_id, sanitize_string,
+    validate_device_request, validate_device_id, sanitize_string, is_platform_service_name,
     validate_request_size, validate_json_schema, DEVICE_CREATE_SCHEMA, TELEMETRY_INGEST_SCHEMA
 )
 # Temporarily disabled - provisioning schemas not yet implemented
@@ -64,6 +64,7 @@ from ..services.notification_acl_service import notification_acl_service
 auto_device_registration_service = None  # Placeholder
 from ..utils.bulk_create import create_each
 from ..utils.data_fixes import fix_device_data
+from ..utils.device_view import public_device_view
 from ..utils.timefmt import iso_from_utc_naive
 
 logger = logging.getLogger(__name__)
@@ -267,6 +268,12 @@ def create_new_device():
                     'field': 'device_id',
                     'code': 'INVALID_DEVICE_ID'
                 }), 400
+            if is_platform_service_name(device_id):
+                return jsonify({
+                    'error': 'This device ID is reserved for a platform service',
+                    'field': 'device_id',
+                    'code': 'RESERVED_DEVICE_ID'
+                }), 400
             data['device_id'] = sanitize_string(device_id, 64)
             # Device IDs are unique across the installation (a unique index)
             if get_db().devices.find_one({'device_id': data['device_id']}, {'_id': 1}):
@@ -319,16 +326,17 @@ def create_new_device():
         
         logger.info(f"Device created: {device['device_id']} by {g.current_user.get('email')}")
         
-        # Fix device data but preserve mqtt_password and https_api_key for initial response
-        fixed_device = fix_device_data(device)
-        if 'mqtt_password' in device:
-            fixed_device['mqtt_password'] = device['mqtt_password']
+        # Values that are shown once
+        one_time = {name: device[name] for name in ('mqtt_password', 'https_api_key', 'api_key') if device.get(name)}
+        if one_time.get('https_api_key'):
+            one_time['https_consumer_name'] = device.get('https_consumer_name')
+        fixed_device = public_device_view(fix_device_data(device))
+        fixed_device.update(one_time)
+        if 'mqtt_password' in one_time:
             logger.info(f"Including MQTT password in response for new server_tls device {device['device_id']}")
-        if 'https_api_key' in device:
-            fixed_device['https_api_key'] = device['https_api_key']
-            fixed_device['https_consumer_name'] = device.get('https_consumer_name')
+        if 'https_api_key' in one_time:
             logger.info(f"Including HTTPs API key in response for new device {device['device_id']}")
-        
+
         return jsonify(fixed_device), 201
         
     except ValueError as e:
@@ -473,7 +481,7 @@ def get_device_details(device_id):
         device['api_key_regenerated_at'] = device.get('api_key_regenerated_at')
         device['consumer_name'] = device.get('consumer_name')
 
-        return jsonify(fix_device_data(device)), 200
+        return jsonify(public_device_view(fix_device_data(device))), 200
         
     except Exception as e:
         logger.error(f"Error retrieving device details: {e}")
@@ -572,7 +580,8 @@ def update_device_info(device_id):
                         'code': 'INVALID_LONGITUDE'
                     }), 400
         
-        success = update_device(device_id, data, g.current_user)
+        issued = {}
+        success = update_device(device_id, data, g.current_user, issued=issued)
         
         if not success:
             return jsonify({'error': 'Device not found or access denied'}), 404
@@ -585,7 +594,7 @@ def update_device_info(device_id):
         
         if updated_device:
             # Apply data fixes and return the updated device
-            updated_device = fix_device_data(updated_device)
+            updated_device = public_device_view(fix_device_data(updated_device))
             # auth_mode should already be mapped by fix_device_data, but ensure it exists
             if 'auth_mode' not in updated_device:
                 auth_type = updated_device.get('auth_type', 'certificate')
@@ -595,6 +604,9 @@ def update_device_info(device_id):
                     updated_device['auth_mode'] = 'mtls'
                 else:
                     updated_device['auth_mode'] = 'mtls'  # Default to mtls
+            if issued.get("mqtt_password"):
+                # shown once
+                updated_device["mqtt_password"] = issued["mqtt_password"]
             logger.info(f"Device {device_id} updated by {g.current_user.get('email')}")
             return jsonify(updated_device), 200
         else:
@@ -656,6 +668,7 @@ def delete_device(device_id):
 # Priority: MEDIUM
 @devices_bp.route('/<device_id>/status', methods=['PUT'])
 @require_auth
+@require_permission(Permission.DEVICE_UPDATE)
 @validate_request_size(max_size=1024*512)  # 512KB limit
 def update_device_status(device_id):
     """
@@ -3062,6 +3075,7 @@ def reset_device_password(device_id):
 
 @devices_bp.route('/<device_id>/password/view/<token>', methods=['GET'])
 @require_auth
+@require_permission(Permission.DEVICE_UPDATE)
 def view_device_password(device_id, token):
     """
     View the new password using a one-time token.
@@ -3085,6 +3099,16 @@ def view_device_password(device_id, token):
         # Import service
         from ..services.device_service import retrieve_reset_password
         from ..services.audit_service import audit_log, AuditAction
+        
+        # whether this account holds the device
+        device = get_db().devices.find_one({'device_id': device_id})
+        if not device:
+            return jsonify({
+                'error': 'DEVICE_NOT_FOUND',
+                'message': 'Device not found'
+            }), 404
+        if not RBAC.holds_device(g.current_user, device):
+            return jsonify({'error': 'Permission denied', 'code': 'AUTH_FORBIDDEN'}), 403
         
         # Retrieve password with token
         result = retrieve_reset_password(

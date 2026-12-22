@@ -114,6 +114,16 @@ $ make backup
 
 ---
 
+## What's new in v1.5.3
+
+A security fix and hardening release; upgrading is recommended for every installation. Run `make upgrade` (on 1.5.2 or earlier `make update` does not list your devices). Read "From 1.5.2 or earlier" in the [upgrade guide](docs/en/upgrade.md) before you start.
+
+- Sign-in limits count wrong passwords only, so many people behind one address can sign in.
+- Adding a device in the console works on a new install.
+- The HTTPS + mTLS bundle and "Download All" give usable certificate and key files.
+
+Full details are in [`CHANGELOG.md`](CHANGELOG.md#153---2026-12-23).
+
 ## What's new in v1.5.2
 
 The MQTT bridge no longer has to sign in to the API at every start. It signs in once and keeps that sign-in in a small volume of its own (`mqtt-bridge-state`), so restarting it several times in a row no longer gets it locked out of signing in. There is nothing to set and no data to migrate. To upgrade from 1.5.1, run `make update` and then `make upgrade` ([upgrade guide](docs/en/upgrade.md)).
@@ -284,6 +294,7 @@ Only what was actually run is marked as tested. Tested here means run against v1
 | v1.5.0 | 20 Dec 2026 | Hybrid key exchange on four ports, `make upgrade` |
 | v1.5.1 | 22 Dec 2026 | EMQX 5.10.6, Redis 7.4.12, MongoDB 8.0.40; fixed EMQX node name; retained messages on disc |
 | v1.5.2 | 22 Dec 2026 | The MQTT bridge keeps its sign-in between restarts |
+| v1.5.3 | 23 Dec 2026 | Security fix and hardening; read the upgrade guide first |
 
 ---
 

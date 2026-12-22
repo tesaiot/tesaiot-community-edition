@@ -24,8 +24,9 @@ ADMIN_PASSWORD=CHANGEME_ADMIN_PASSWORD
 
 ### Rate limit การ login
 
-การ login ถูกจำกัดความถี่ต่อ IP โดยเก็บสถานะใน Redis ผู้ดูแลระบบ bootstrap สามารถข้ามได้เมื่อ
-ตั้ง `ADMIN_BYPASS_RATE_LIMIT=true`
+ระบบนับเฉพาะการ login ที่รหัสผิด (เก็บใน Redis) คือ 5 ครั้งต่อบัญชีจาก IP เดียว และ 100 ครั้ง
+ต่อ IP รวมทุกบัญชี ภายใน 15 นาที การ login สำเร็จจะล้างตัวนับของบัญชีนั้น ผู้ดูแลระบบ bootstrap
+ไม่ถูกจำกัดเมื่อตั้ง `ADMIN_BYPASS_RATE_LIMIT=true`
 
 > เมื่อถูก rate-limit ระบบจะแจ้งเวลาที่ลองใหม่ได้ (retry-after) ไม่ใช่เพียงข้อความทั่วไป
 

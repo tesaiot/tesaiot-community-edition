@@ -108,14 +108,17 @@ make logs s=apisix
 curl -i http://localhost:9080/         # ตรวจว่า gateway ตอบ
 ```
 
-ทดสอบ ingest:
+key ของอุปกรณ์ใช้ส่ง telemetry ผ่าน gateway นี้ไม่ได้: พอร์ต `9443` จะตอบ `401` ที่ path สำหรับส่ง
+telemetry เพราะ `key-auth` รู้จักเฉพาะ key ที่ประกาศไว้ใน `apisix.yaml` ให้ส่งไปที่ nginx พอร์ต `443`:
 
 ```bash
-curl -k -X POST https://localhost:9443/api/v1/telemetry \
+curl --cacert ca-bundle.pem -X POST https://localhost/api/v1/telemetry \
   -H "X-API-Key: <device-api-key>" \
   -H "Content-Type: application/json" \
-  -d '{"temperature": 25.4}'
+  -d '{"device_id":"<device-id>","data":{"temperature":25.4}}'
 ```
+
+**ใช้ไฟล์ CA ไหน** พอร์ต `443`, `9443` และ `9444` ตรวจสอบด้วย CA ของเซิร์ฟเวอร์ คือไฟล์ `config/tls/ca-bundle.pem` บนเซิร์ฟเวอร์ (คัดลอกไปไว้ที่อุปกรณ์ในชื่อ `ca-bundle.pem`) ส่วน `ca-chain.pem` / `ca-root.pem` ในบันเดิลของอุปกรณ์ใช้กับ MQTT (`8883`/`8884`) เท่านั้น ใช้ตรวจสอบ HTTPS ไม่ได้ ถ้าเปลี่ยนใบรับรองของเซิร์ฟเวอร์แล้ว ให้ใช้ CA ที่ออกใบนั้น
 
 ## ดูเพิ่มเติม
 

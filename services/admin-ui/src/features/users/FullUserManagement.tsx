@@ -560,7 +560,6 @@ export default function FullUserManagement() {
 
       if (response.ok) {
         const data = await response.json();
-        console.log('Reset password response data:', data);
 
         // Show the password reset dialog with the temporary password
         setPasswordResetData({
@@ -568,9 +567,6 @@ export default function FullUserManagement() {
           tempPassword: data.temp_password || ''
         });
         setShowPasswordResetDialog(true);
-
-        // Also log to console for backup
-        console.log(`Password reset for ${userToResetPassword.email}. Temporary password: ${data.temp_password}`);
       } else {
         const errorData = await response.json();
         throw new Error(errorData.error || 'Failed to reset password');

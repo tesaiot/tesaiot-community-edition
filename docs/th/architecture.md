@@ -97,9 +97,11 @@ JWT เซ็นด้วย `JWT_SECRET` (HS256) rate-limit การ login เ
 ### 2. การ ingest telemetry ผ่าน HTTP
 
 ```
-อุปกรณ์ -> apisix (9443, key-auth X-API-Key) -> api (/api/v1/telemetry)
+อุปกรณ์ -> nginx (443, header X-API-Key) -> api (/api/v1/telemetry ตรวจ API key)
         -> เขียนลง TimescaleDB (+ MongoDB เมื่อเปิด dual storage)
 ```
+
+**ใช้ไฟล์ CA ไหน** พอร์ต `443`, `9443` และ `9444` ตรวจสอบด้วย CA ของเซิร์ฟเวอร์ คือไฟล์ `config/tls/ca-bundle.pem` บนเซิร์ฟเวอร์ (คัดลอกไปไว้ที่อุปกรณ์ในชื่อ `ca-bundle.pem`) ส่วน `ca-chain.pem` / `ca-root.pem` ในบันเดิลของอุปกรณ์ใช้กับ MQTT (`8883`/`8884`) เท่านั้น ใช้ตรวจสอบ HTTPS ไม่ได้ ถ้าเปลี่ยนใบรับรองของเซิร์ฟเวอร์แล้ว ให้ใช้ CA ที่ออกใบนั้น
 
 ### 3. การ ingest telemetry ผ่าน MQTT
 

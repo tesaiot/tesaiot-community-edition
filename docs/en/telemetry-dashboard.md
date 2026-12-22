@@ -55,8 +55,10 @@ Performance helpers created automatically:
 
 ```
 Device --MQTT--> EMQX --> mqtt-bridge --> POST /api/v1/telemetry --> TimescaleDB (+ MongoDB)
-Device --HTTPS (APISIX :9443 / nginx :9444)--> POST /api/v1/telemetry --> TimescaleDB
+Device --HTTPS (nginx :443 with an API key, :9444 with a client certificate)--> POST /api/v1/telemetry --> TimescaleDB
 ```
+
+**Which CA file.** `443`, `9443` and `9444` are verified with the server's CA, `config/tls/ca-bundle.pem` on the server (copy it to the device as `ca-bundle.pem`). The `ca-chain.pem` / `ca-root.pem` inside a device bundle is for MQTT (`8883`/`8884`) only and does not verify HTTPS. If you have replaced the server certificate, use the CA that issued it.
 
 The API enables dual storage (`ENABLE_DUAL_STORAGE=true`) and auto-creates the
 schema if missing (`ENABLE_AUTO_TIMESCALE_SCHEMA=true`).
@@ -92,8 +94,8 @@ Live updates stream to the UI over the WebSocket-upgraded `/api` path (nginx
 
 ```bash
 # 1. Publish a test reading (serverTLS)
-mosquitto_pub -h localhost -p 8884 --cafile config/tls/ca-bundle.pem \
-  -u sensor-01 -P "<device-password>" \
+mosquitto_pub -h localhost -p 8884 -i sensor-01 --cafile config/tls/ca-bundle.pem \
+  -u sensor-01 -P '<device-password>' \
   -t "devices/sensor-01/telemetry" -m '{"temperature":24.1}'
 
 # 2. Confirm it landed in TimescaleDB

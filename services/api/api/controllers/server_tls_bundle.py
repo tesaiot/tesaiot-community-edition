@@ -17,6 +17,7 @@ import requests
 from ..core.auth import require_auth
 from ..core.ca_root import root_ca_pem
 from ..core.database import get_db
+from ..core.rbac import RBAC
 
 server_tls_bundle_bp = Blueprint('server_tls_bundle', __name__)
 
@@ -127,8 +128,13 @@ def download_server_tls_bundle(device_id: str):
         if not device:
             return jsonify({'message': 'Device not found'}), 404
 
+        # permission to reset the device's credentials
+        if not RBAC.holds_device(g.current_user, device):
+            return jsonify({'error': 'Permission denied', 'code': 'AUTH_FORBIDDEN'}), 403
+
         username = device.get('authentication', {}).get('mqtt_username') or device_id
-        api_key = device.get('api_key')
+        # the key issued by this request
+        api_key = None
 
         # Optionally reset MQTT password (one-time)
         mqtt_password = None
@@ -163,12 +169,15 @@ def download_server_tls_bundle(device_id: str):
 
         # Optionally regenerate API key
         if include_api_key:
-            # simple regeneration stored on device record
-            # Reuse endpoint logic by calling function is complex; instead regenerate here
-            import secrets
-            prefix = device_id.replace('-', '')[:8].lower()
-            api_key = f"tesa_dak_{prefix}_{secrets.token_hex(16)}"
-            db.devices.update_one({'device_id': device_id}, {'$set': {'api_key': api_key, 'authentication.api_key': api_key}})
+            # The same path as the regenerate route.
+            from ..services.device_auth_service import device_auth_service
+            regenerated = device_auth_service.regenerate_device_api_key(device_id, g.current_user)
+            if not regenerated.get('success') or not regenerated.get('api_key'):
+                return jsonify({
+                    'error': 'REGENERATION_FAILED',
+                    'message': regenerated.get('error', 'Failed to regenerate API key')
+                }), 500
+            api_key = regenerated['api_key']
 
         # Files
         ca_chain_pem = _fetch_ca_chain_pems()

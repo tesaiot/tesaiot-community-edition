@@ -80,7 +80,10 @@ cp .env.example .env
 | `ADMIN_EMAIL` | `admin@localhost` | admin เริ่มต้น |
 | `ADMIN_USERNAME` | `admin` | |
 | `ADMIN_PASSWORD` | `CHANGEME_...` | |
-| `ADMIN_BYPASS_RATE_LIMIT` | `true` | ให้ admin ข้าม rate limit การ login ต่อ IP |
+| `ADMIN_BYPASS_RATE_LIMIT` | `false` | ตั้งเป็น `true` เพื่อให้ admin ข้าม rate limit การ login ต่อ IP (ปิดไว้เป็นค่าเริ่มต้น) |
+| `LOGIN_MAX_FAILURES_PER_ACCOUNT` | `5` | จำนวนครั้งที่รหัสผิดได้ต่อบัญชีจาก IP เดียว ก่อนถูกปฏิเสธ |
+| `LOGIN_MAX_FAILURES_PER_IP` | `100` | จำนวนครั้งที่รหัสผิดได้ต่อ IP รวมทุกบัญชี |
+| `LOGIN_FAILURE_WINDOW` | `900` | ระยะเวลา (วินาที) ที่นับสองค่าข้างบน |
 | `LOG_LEVEL` | `INFO` | |
 
 #### Public URL ที่ประกาศให้อุปกรณ์

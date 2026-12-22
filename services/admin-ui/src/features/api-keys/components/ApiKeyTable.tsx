@@ -101,6 +101,7 @@ interface ApiKey {
 interface ApiKeyTableProps {
   apiKeys: ApiKey[];
   loading: boolean;
+  canManage: boolean;
   onRevoke: (keyId: string) => void;
   onRotate: (keyId: string) => void;
   onViewUsage: (keyId: string) => void;
@@ -109,6 +110,7 @@ interface ApiKeyTableProps {
 export function ApiKeyTable({
   apiKeys,
   loading,
+  canManage,
   onRevoke,
   onRotate,
   onViewUsage,
@@ -155,7 +157,9 @@ export function ApiKeyTable({
         <Shield className="h-16 w-16 mx-auto mb-4 text-muted-foreground" />
         <h3 className="text-lg font-semibold mb-2">No API Keys Yet</h3>
         <p className="text-muted-foreground mb-4">
-          Create your first API key to start integrating with the platform
+          {canManage
+            ? 'Create your first API key to start integrating with the platform'
+            : 'This organization has no API keys.'}
         </p>
       </div>
     );
@@ -241,6 +245,7 @@ export function ApiKeyTable({
                       <Activity className="h-4 w-4 mr-2" />
                       View Usage
                     </DropdownMenuItem>
+                    {canManage && (<>
                     <DropdownMenuItem
                       onClick={() => onRotate(apiKey.id)}
                       disabled={apiKey.status !== 'active' || apiKey.legacy}
@@ -257,6 +262,7 @@ export function ApiKeyTable({
                       <Trash2 className="h-4 w-4 mr-2" />
                       Revoke Key
                     </DropdownMenuItem>
+                    </>)}
                   </DropdownMenuContent>
                 </DropdownMenu>
               </TableCell>

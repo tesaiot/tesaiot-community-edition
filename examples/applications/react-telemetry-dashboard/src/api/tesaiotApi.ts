@@ -2,9 +2,8 @@
  * TESAIoT API Client — Community Edition
  *
  * Connects to a self-hosted Community Edition install. CE gates device and
- * telemetry reads behind JWT (email/password), so this client logs in and sends
- * a Bearer token — it does NOT use a static API key for reads. No secret is
- * committed; credentials come from Vite env vars.
+ * telemetry reads behind a JWT, so this client sends a Bearer token. The token
+ * is pasted into the page and held in memory only.
  *
  * Licensed under Apache License 2.0
  * Copyright TESAIoT Platform contributors
@@ -20,11 +19,8 @@ const API_CONFIG = {
   // direct cross-origin call from the dev server is blocked by the browser —
   // which is what the proxy is for. A built bundle keeps an absolute default.
   baseUrl: env.VITE_API_BASE_URL || (env.DEV ? '' : 'https://localhost'),
-  // Demo credentials for the JWT login (set these in .env; never commit real ones).
-  email: env.VITE_ADMIN_EMAIL || '',
-  password: env.VITE_ADMIN_PASSWORD || '',
-  // A pre-obtained JWT may be supplied instead of email/password.
-  token: env.VITE_JWT || '',
+  // Set at run time from the token pasted into the page (see App.tsx).
+  token: '',
   // Kept for backward compat with the demo UI; unused on CE (reads are JWT-only).
   apiKey: '',
 };
@@ -58,28 +54,17 @@ export interface DeviceInfo {
   status?: string;
 }
 
-/** Obtain (and cache) a JWT: use a supplied token, else log in with email/password. */
-async function ensureToken(): Promise<string> {
-  if (API_CONFIG.token) return API_CONFIG.token;
-  if (!API_CONFIG.email || !API_CONFIG.password) {
-    throw new Error(
-      'CE reads require authentication. Set VITE_ADMIN_EMAIL/VITE_ADMIN_PASSWORD (or VITE_JWT).'
-    );
+/** The token pasted into the page; reads are refused until there is one. */
+function ensureToken(): string {
+  if (!API_CONFIG.token) {
+    throw new Error('CE reads require authentication. Paste a token into the page first.');
   }
-  const res = await fetch(`${API_CONFIG.baseUrl}/api/v1/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: API_CONFIG.email, password: API_CONFIG.password }),
-  });
-  if (!res.ok) throw new Error(`Login failed (${res.status})`);
-  const data = await res.json();
-  API_CONFIG.token = data.token;
   return API_CONFIG.token;
 }
 
 /** Fetch helper with Bearer (JWT) authentication. */
 async function apiFetch<T>(endpoint: string, options?: RequestInit): Promise<T> {
-  const token = await ensureToken();
+  const token = ensureToken();
   const response = await fetch(`${API_CONFIG.baseUrl}${endpoint}`, {
     ...options,
     headers: {
@@ -164,7 +149,7 @@ export async function fetchDevices(): Promise<DeviceInfo[]> {
   }
 }
 
-/** Update API configuration (baseUrl, email/password, token). */
+/** Update API configuration (baseUrl, token). */
 export function configureApi(config: Partial<typeof API_CONFIG>) {
   Object.assign(API_CONFIG, config);
 }

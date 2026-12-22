@@ -116,9 +116,11 @@ DB from `.env`; it is also seeded by the bootstrap CSV on first boot.
 
 ## 5. Connecting devices
 
+The client ID (`-i`) must be the device ID; without it the broker answers `not authorised`.
+
 ### mTLS (port 8883)
 ```bash
-mosquitto_pub -h <DOMAIN> -p 8883 \
+mosquitto_pub -h <DOMAIN> -p 8883 -i sensor-01 \
   --cafile ca-bundle.pem \
   --cert device-cert.pem --key device-key.pem \
   -t "devices/sensor-01/telemetry" -m '{"temperature":23.5}'
@@ -126,9 +128,9 @@ mosquitto_pub -h <DOMAIN> -p 8883 \
 
 ### serverTLS (port 8884, username/password)
 ```bash
-mosquitto_pub -h <DOMAIN> -p 8884 \
+mosquitto_pub -h <DOMAIN> -p 8884 -i sensor-01 \
   --cafile ca-bundle.pem \
-  -u sensor-01 -P "<device-password>" \
+  -u sensor-01 -P '<device-password>' \
   -t "devices/sensor-01/telemetry" -m '{"temperature":23.5}'
 ```
 

@@ -15,6 +15,7 @@
 
 ## สรุปเริ่มต้นเร็ว
 
+- HTTPS (`443`): `ca-chain.pem` ในบันเดิลใช้กับ MQTT เท่านั้น ตรวจสอบ HTTPS ไม่ได้ หลัง `make prepare` ให้ใช้ CA ของเซิร์ฟเวอร์แทนที่ (ใช้กับ MQTT ได้ด้วย) โดยรันในโฟลเดอร์นี้: `cp ../../../config/tls/ca-bundle.pem certs_credentials/ca-chain.pem`
 - ดาวน์โหลด Server-TLS bundles จาก Admin UI (เลือก include_password/include_api_key เมื่อจำเป็น)
 - รัน `make prepare` เพื่อซิงค์ให้ตรงกับฐานข้อมูล
 - รันทดสอบ 2 นาที (ส่งทุก 10 วินาที):

@@ -68,8 +68,9 @@ replace() {  # key  value
   val="${val//&/\\&}"
   # Portable in-place edit (BSD sed on macOS needs an arg for -i; GNU does
   # not) — write to a temp file and move it back so it works on both.
-  sed "s|^${key}=.*|${key}=${val}|" "${ENV_FILE}" > "${ENV_FILE}.tmp" \
-    && mv "${ENV_FILE}.tmp" "${ENV_FILE}"
+  # Written under umask 077 and kept 0600.
+  ( umask 077; sed "s|^${key}=.*|${key}=${val}|" "${ENV_FILE}" > "${ENV_FILE}.tmp" ) \
+    && mv "${ENV_FILE}.tmp" "${ENV_FILE}" && chmod 600 "${ENV_FILE}"
 }
 
 # Ensure KEY holds a real secret in .env: generate one if the key is missing,
@@ -150,9 +151,11 @@ step "1/4  .env"
 # ---------------------------------------------------------------------------
 if [ -f "${ENV_FILE}" ] && [ "${FORCE}" -eq 0 ]; then
   warn ".env already exists - keeping it (use --force to regenerate secrets)."
+  chmod 600 "${ENV_FILE}"
 else
   [ -f "${ENV_EXAMPLE}" ] || die ".env.example missing"
-  cp "${ENV_EXAMPLE}" "${ENV_FILE}"
+  # Created owner-only.
+  ( umask 077; cp "${ENV_EXAMPLE}" "${ENV_FILE}" ) && chmod 600 "${ENV_FILE}"
 
   # Replace every CHANGEME_* with a fresh random secret.
   replace VAULT_ROOT_TOKEN          "$(gen_secret 40)"
@@ -197,7 +200,7 @@ fi
 # once: the note left behind keeps a BUILD_TAG=latest that is set again later.
 old_tag_note='# BUILD_TAG=latest  (the default up to 1.4.0, now off; set BUILD_TAG to run another tag)'
 if grep -qx 'BUILD_TAG=latest' "${ENV_FILE}" && ! grep -qxF "${old_tag_note}" "${ENV_FILE}"; then
-  sed "s|^BUILD_TAG=latest\$|${old_tag_note}|" "${ENV_FILE}" > "${ENV_FILE}.tmp" \
+  ( umask 077; sed "s|^BUILD_TAG=latest\$|${old_tag_note}|" "${ENV_FILE}" > "${ENV_FILE}.tmp" ) \
     && mv "${ENV_FILE}.tmp" "${ENV_FILE}" && chmod 600 "${ENV_FILE}"
   ok "BUILD_TAG=latest from an older .env turned off: images now carry this checkout's version"
 fi

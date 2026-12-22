@@ -1,0 +1,6 @@
+# Keep local environment files and installed packages out of the build context.
+.env
+.env.*
+node_modules
+dist
+.git

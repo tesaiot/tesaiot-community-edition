@@ -36,12 +36,14 @@ present one. The device then authenticates at the application layer.
 
 ```bash
 mosquitto_pub \
-  -h <DOMAIN> -p 8884 \
+  -h <DOMAIN> -p 8884 -i "<device-id>" \
   --cafile ca-bundle.pem \
-  -u "<device-username>" -P "<device-password>" \
+  -u "<device-username>" -P '<device-password>' \
   -t "devices/<device-id>/telemetry" \
   -m '{"temperature": 23.5}'
 ```
+
+The client ID (`-i`) must be the device ID; without it the broker answers `not authorised`.
 
 EMQX calls `POST /api/v1/emqx/auth` on the API, which verifies the credentials
 against the device registry in MongoDB.
@@ -148,6 +150,8 @@ and serverTLS listeners are actually running.
 The certificate identity (CN / serial / fingerprint) is the device's
 cryptographic identity; the API ties it to the device record in MongoDB.
 
+**Which CA file.** `443`, `9443` and `9444` are verified with the server's CA, `config/tls/ca-bundle.pem` on the server (copy it to the device as `ca-bundle.pem`). The `ca-chain.pem` / `ca-root.pem` inside a device bundle is for MQTT (`8883`/`8884`) only and does not verify HTTPS. If you have replaced the server certificate, use the CA that issued it.
+
 ---
 
 ## 4. Replacing the first-run self-signed certificates
@@ -220,8 +224,8 @@ Note:
   on the serverTLS vhost.
 - `server_tokens off`, request rate-limit zones (`api_limit`, `auth_limit`).
 - EMQX modern cipher suites incl. AES-GCM and CHACHA20-POLY1305.
-- Per-IP login rate limiting in the API (bypassable only by the bootstrap admin
-  if `ADMIN_BYPASS_RATE_LIMIT=true`).
+- Sign-in limits in the API on wrong passwords, per account and address and per
+  address (the bootstrap admin is exempt only if `ADMIN_BYPASS_RATE_LIMIT=true`).
 
 ---
 

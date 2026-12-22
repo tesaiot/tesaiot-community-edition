@@ -25,7 +25,7 @@ import hashlib
 from datetime import datetime
 from typing import Dict, Optional
 from cryptography.hazmat.primitives import serialization
-from hvac.exceptions import VaultError
+from hvac.exceptions import InvalidPath, VaultError
 
 from ..core.database import get_vault
 from .audit_service import audit_log, AuditAction
@@ -190,6 +190,8 @@ class VaultPrivateKeyStorageService:
                     path=vault_path,
                     mount_point=VAULT_PRIVATE_KEY_MOUNT
                 )
+            except InvalidPath:
+                return None   # nothing is held at this path; Vault's message does not say "404"
             except Exception as e:
                 if "secret not found" in str(e).lower() or "404" in str(e):
                     return None

@@ -48,23 +48,20 @@ Flask monolith ผ่าน FastAPI ข้อมูลอุปกรณ์เ�
 
 ## ข้อมูลรับรองสำหรับ ingest ผ่าน HTTP
 
-อุปกรณ์ที่ส่ง telemetry ผ่าน HTTP ใช้ API key ที่ส่งใน header `X-API-Key` หรือ query
-`?api_key=` ผ่าน APISIX gateway:
+อุปกรณ์ที่ส่ง telemetry ผ่าน HTTPS ด้วย API key ให้ส่งไปที่ nginx พอร์ต `443` โดยใส่ key ใน header
+`X-API-Key` หรือ query `?api_key=`:
 
+```bash
+curl --cacert ca-bundle.pem -X POST https://localhost/api/v1/telemetry \
+  -H "X-API-Key: <device-api-key>" \
+  -H "Content-Type: application/json" \
+  -d '{"device_id":"<device-id>","data":{"temperature":25.4,"humidity":60}}'
 ```
-POST https://localhost:9443/api/v1/telemetry
-X-API-Key: <device-api-key>
-Content-Type: application/json
 
-{"temperature": 25.4, "humidity": 60}
-```
+body ต้องมีทั้ง `device_id` และ `data` และ `device_id` ต้องตรงกับอุปกรณ์เจ้าของ key
+ส่วน APISIX gateway พอร์ต `9443` จะตอบ `401` ต่อ key ของอุปกรณ์ที่ path สำหรับส่ง telemetry
 
-หรือแบบ device-scoped:
-
-```
-POST https://localhost:9443/api/v1/devices/<device-id>/telemetry
-X-API-Key: <device-api-key>
-```
+**ใช้ไฟล์ CA ไหน** พอร์ต `443`, `9443` และ `9444` ตรวจสอบด้วย CA ของเซิร์ฟเวอร์ คือไฟล์ `config/tls/ca-bundle.pem` บนเซิร์ฟเวอร์ (คัดลอกไปไว้ที่อุปกรณ์ในชื่อ `ca-bundle.pem`) ส่วน `ca-chain.pem` / `ca-root.pem` ในบันเดิลของอุปกรณ์ใช้กับ MQTT (`8883`/`8884`) เท่านั้น ใช้ตรวจสอบ HTTPS ไม่ได้ ถ้าเปลี่ยนใบรับรองของเซิร์ฟเวอร์แล้ว ให้ใช้ CA ที่ออกใบนั้น
 
 API key ของอุปกรณ์ออกและตรวจสอบโดย API backend (`api_key_service.py`) — ไม่ได้ลงทะเบียนเป็น APISIX consumer ใน standalone YAML mode (ดู [api-gateway-apisix.md](api-gateway-apisix.md))
 

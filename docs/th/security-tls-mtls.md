@@ -76,13 +76,15 @@ EMQX รับ mTLS ที่พอร์ต **8883** โดยตรวจส�
 
 ```bash
 mosquitto_pub \
-  -h localhost -p 8883 \
+  -h localhost -p 8883 -i dev-001 \
   --cafile ca-bundle.pem \
   --cert device-cert.pem \
   --key device-key.pem \
   -t "devices/dev-001/telemetry" \
   -m '{"temp": 25.4}'
 ```
+
+client ID (`-i`) ต้องเป็น device ID ถ้าไม่ใส่ broker จะตอบ `not authorised`
 
 CN ในใบรับรองไคลเอนต์จะถูกใช้กำหนด identity ของอุปกรณ์ และ ACL จะตรวจผ่าน webhook ของ API
 
@@ -123,6 +125,8 @@ docker compose restart apisix
 ```
 
 ### nginx mTLS
+
+**ใช้ไฟล์ CA ไหน** พอร์ต `443`, `9443` และ `9444` ตรวจสอบด้วย CA ของเซิร์ฟเวอร์ คือไฟล์ `config/tls/ca-bundle.pem` บนเซิร์ฟเวอร์ (คัดลอกไปไว้ที่อุปกรณ์ในชื่อ `ca-bundle.pem`) ส่วน `ca-chain.pem` / `ca-root.pem` ในบันเดิลของอุปกรณ์ใช้กับ MQTT (`8883`/`8884`) เท่านั้น ใช้ตรวจสอบ HTTPS ไม่ได้ ถ้าเปลี่ยนใบรับรองของเซิร์ฟเวอร์แล้ว ให้ใช้ CA ที่ออกใบนั้น
 
 mTLS ingest บนพอร์ต `9444` **เปิดใช้งานเป็นค่าเริ่มต้น** ผ่าน
 `config/nginx/conf.d/30-iot-mtls.conf` (render จาก `.tpl`) ด้วย `ssl_verify_client on;`

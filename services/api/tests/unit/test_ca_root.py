@@ -58,6 +58,7 @@ _package(f'{ROOT}.core.auth', require_auth=lambda view: view)
 _package(f'{ROOT}.core.database', get_db=lambda: types.SimpleNamespace(devices=_Devices()))
 
 ca_root = _load('core.ca_root')
+_load('core.rbac')
 bundle = _load('controllers.server_tls_bundle')
 
 

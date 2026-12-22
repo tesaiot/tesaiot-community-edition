@@ -50,7 +50,8 @@ restarts what changed, runs the init steps and ends with a health check.
   only taken when you name it.
 - **No question:** `make upgrade YES=1`.
 - **Files you edited** are never overwritten: it stops and names them.
-- **Values you set in `.env`** are not changed. The system issues its own internal
+- **Values you set in `.env`** are not changed, with one exception on the way to
+  1.5.3 (see "From 1.5.2 or earlier" below). The system issues its own internal
   keys again (`API_SECRET_ID`), as the upgrade by hand does.
 - **If it ends unhealthy**, it goes back to the release you had and prints where
   the backup is. A release that changes stored data says so before it starts, and
@@ -120,6 +121,36 @@ docker compose up -d --force-recreate vault-agent   # issues the broker certific
 # only if the domain is an IP address:
 make set-domain DOMAIN=<the same address>
 make init-pki
+```
+
+### From 1.5.2 or earlier
+
+Two things happen on the way to 1.5.3.
+
+**`ADMIN_BYPASS_RATE_LIMIT=true` becomes `false`.** `true` was an earlier default.
+With `false` the bootstrap admin has the same login rate limit as other accounts.
+After you answer `y`, `make upgrade` keeps a copy of the old `.env` in
+`backups/env-before-<version>-<time>` (mode 600), changes that one line and says
+so. To turn it back on, set `ADMIN_BYPASS_RATE_LIMIT=true` in `.env` and run
+`make up`; a later upgrade keeps it. If the upgrade goes back to the old release
+by itself, the line is `true` again. **By hand**, change the line yourself before
+`make up`.
+
+**Some devices are treated differently.** Before `make upgrade` asks, it lists
+them by device id, read from the running database (nothing is changed by the
+list; if the database cannot be read it says so):
+
+| Listed as | What 1.5.3 does | What to do |
+| --- | --- | --- |
+| server-TLS devices without a password | The broker refuses them. | Reset the password of each in the console and set it on the device. |
+| device ids reserved in this release: they start with `tesa_mqtt_` or the name of one of the platform's own broker clients (`mqtt-bridge`, `ota-service`, ...), or equal a platform service user name (`bridge-user`, `mqtt_user`, `mqtt-bridge`, and those set in `.env`) | The id is kept for the platform. | Create the device again under another id and move the hardware to it. |
+| devices with child devices whose type is not gateway | They cannot register new child devices. | Set their type to `gateway`. |
+
+The `make update` of 1.5.2 or earlier does not print this list. To see it without
+upgrading:
+
+```bash
+git fetch --tags && git show v1.5.3:scripts/upgrade.sh > .git/upgrade.sh && bash .git/upgrade.sh check
 ```
 
 ### From 1.5.0 or earlier

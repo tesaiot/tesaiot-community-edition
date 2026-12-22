@@ -8,7 +8,7 @@
 import { useEffect, useState } from 'react';
 import { SupabaseAdapter } from '@/auth/adapters/supabase-adapter';
 import { useAuth } from '@/hooks/useAuth';
-import { isSameSiteHost } from '@/lib/domain';
+import { safeRedirectTarget } from '@/lib/domain';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { AlertCircle, Check, Eye, EyeOff } from 'lucide-react';
 import { useForm } from 'react-hook-form';
@@ -135,16 +135,11 @@ export function SignInPage() {
       // Check for redirect URL (used by external services like BENTO IDE)
       const redirectUrl = searchParams.get('redirect');
       if (redirectUrl) {
-        // Only allow redirects to the operator's own host or a subdomain of it
-        // (derived from window.location at runtime — domain-agnostic self-host).
-        try {
-          const url = new URL(redirectUrl);
-          if (isSameSiteHost(url.hostname)) {
-            window.location.href = redirectUrl;
-            return;
-          }
-        } catch {
-          // Invalid URL, fall through to default redirect
+        // Where to go after sign-in; otherwise the default landing page.
+        const target = safeRedirectTarget(redirectUrl);
+        if (target) {
+          window.location.href = target;
+          return;
         }
       }
 

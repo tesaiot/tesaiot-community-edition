@@ -14,7 +14,6 @@ const canonicalizeRole = (role?: string): string => {
   if (!role) return 'user';
   const map: Record<string, string> = {
     org_admin: 'organization_admin',
-    org_user: 'user',
   };
   return map[role] || role;
 };

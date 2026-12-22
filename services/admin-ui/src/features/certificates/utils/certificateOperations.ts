@@ -22,12 +22,6 @@ export const downloadCertificateBundle = async (
   
   const url = `/api/v1/certificates/devices/${deviceId}/certificate/download/bundle`;
   
-  console.log('[downloadCertificateBundle] Downloading:', {
-    deviceId,
-    tokenLength: token.length,
-    tokenPreview: token.substring(0, 20) + '...'
-  });
-  
   const response = await fetch(url, {
     headers: {
       'Authorization': `Bearer ${token}`
