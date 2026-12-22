@@ -447,7 +447,7 @@ APISIX runs in standalone YAML mode, so **etcd is not required**.
 
 ```bash
 # 1. Clone
-git clone <your-fork-url> tesaiot-community-edition
+git clone https://github.com/tesaiot/tesaiot-community-edition.git
 cd tesaiot-community-edition
 
 # 2. One-command bootstrap (generates secrets, brings the stack up)

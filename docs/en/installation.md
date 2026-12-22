@@ -164,7 +164,7 @@ docker compose version
 ## 3. Clone the repository
 
 ```bash
-git clone <your-fork-url> tesaiot-community-edition
+git clone https://github.com/tesaiot/tesaiot-community-edition.git
 cd tesaiot-community-edition
 ```
 
