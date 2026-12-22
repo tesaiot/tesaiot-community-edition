@@ -32,18 +32,18 @@ This example demonstrates how external applications can:
 npm install
 ```
 
-### 2. Point it at your install and give it a way to sign in
+### 2. Point it at your install and sign in
 
 Community Edition requires a JWT on read endpoints. Create `.env`:
 
 ```bash
 VITE_API_BASE_URL=https://localhost      # the address install.sh printed
-VITE_ADMIN_EMAIL=admin@localhost         # ADMIN_EMAIL from your .env
-VITE_ADMIN_PASSWORD=...                  # ADMIN_PASSWORD from your .env
 ```
 
-The app logs in with those and caches the token. If you would rather not put a
-password in a file, paste a JWT into the field in the UI, or set `VITE_JWT`.
+Then paste a JWT into the field in the UI. The token stays in the page's memory
+and is not stored. Do not put a password or a token in `.env`: a Vite build
+copies every `VITE_*` variable into the JavaScript it serves, so anyone who can
+load the page could read it.
 
 A device API key is **not** accepted here: in CE an API key authorises telemetry
 *ingest* from a device, while reads are JWT-only.
@@ -76,14 +76,13 @@ Note: AI inference results are embedded in telemetry data as `ai_*` fields (ai_c
 
 ## Authentication
 
-Reads are JWT-authenticated. The client calls `POST /api/v1/auth/login` with the
-configured email and password, then sends the token it gets back:
+Reads are JWT-authenticated. The client sends the token you paste into the page:
 
 ```
 Authorization: Bearer <jwt>
 ```
 
-Supplying `VITE_JWT` (or pasting a token into the UI) skips the login call.
+The client never sees your password; it only holds the token.
 
 ## Project Structure
 
@@ -119,9 +118,8 @@ Modify the `styles` object in `App.tsx` or add CSS files as needed.
 
 Set these in `.env` rather than editing source:
 - `VITE_API_BASE_URL` — your install's address
-- `VITE_ADMIN_EMAIL` / `VITE_ADMIN_PASSWORD`, or `VITE_JWT`
 
-`src/api/tesaiotApi.ts` reads them and falls back to a stock local install.
+`src/api/tesaiotApi.ts` reads it and falls back to a stock local install.
 
 ## Deployment
 
@@ -148,6 +146,12 @@ EXPOSE 80
 CMD ["nginx", "-g", "daemon off;"]
 ```
 
+With the bundled `docker-compose.yml` (`docker compose up --build`) the page is
+published on this machine only: the mapping is `127.0.0.1:3000:8080`. To serve
+other machines on purpose, change it to `0.0.0.0:3000:8080` (or `"3000:8080"`)
+and put TLS and sign-in in front of it first. The image is built without your
+`.env` (see `.dockerignore`).
+
 ## Troubleshooting
 
 ### CORS Errors
@@ -166,10 +170,10 @@ If running locally and getting CORS errors:
 
 ### Authentication Failed
 
-1. `CE reads require authentication` means no credentials reached the client —
-   set `VITE_ADMIN_EMAIL`/`VITE_ADMIN_PASSWORD`, or `VITE_JWT`
-2. `Login failed (401)` means the credentials were rejected: they are the
-   `ADMIN_EMAIL`/`ADMIN_PASSWORD` from your install's `.env`
+1. `CE reads require authentication` means no token reached the client —
+   paste one into the field at the top of the page
+2. `API Error (401)` means the token was rejected or has expired: sign in to
+   your install again and paste a fresh one
 3. A device API key will not work here — reads are JWT-only
 
 ## License

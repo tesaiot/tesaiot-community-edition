@@ -20,10 +20,12 @@ Implements Zero Trust Architecture for IoT device authentication
 import hmac
 import logging
 import os
+import re
 from datetime import datetime
 
 from ..core.database import get_db, get_vault
 from ..utils.timefmt import now_utc
+from ..utils.reserved_names import INTERNAL_CLIENT_ID_PREFIXES, is_internal_client_id
 
 logger = logging.getLogger(__name__)
 
@@ -146,17 +148,8 @@ def validate_mqtt_auth(webhook_data):
         
         # Step 1.5: Check for internal service accounts
         # These are trusted internal services that need to subscribe to device topics
-        internal_service_patterns = [
-            'mqtt-bridge',  # MQTT telemetry bridge (may have hostname suffix)
-            'service-mqtt-bridge',  # EMQX may add service- prefix
-            'grafana-mqtt',  # Grafana MQTT data source
-            'analytics-service',  # Analytics service
-            'tesa-protected-update-service',  # Protected update pipeline publisher
-            'protected-update-service',
-            'protected-update'
-        ]
-
-        is_internal_service = any(client_id.startswith(pattern) for pattern in internal_service_patterns)
+        # names reserved for platform services (utils.reserved_names)
+        is_internal_service = is_internal_client_id(client_id)
         
         logger.info(f"Internal service check for {client_id}: {is_internal_service}")
         
@@ -175,7 +168,7 @@ def validate_mqtt_auth(webhook_data):
             protected_update_username = os_module.environ.get('PROTECTED_UPDATE_MQTT_USERNAME')
             default_mqtt_password = os_module.environ.get('MQTT_PASSWORD')
 
-            if client_id.startswith(('tesa-protected-update-service', 'protected-update')) or (
+            if client_id.lower().startswith(('tesa-protected-update-service', 'protected-update')) or (
                 protected_update_username and username == protected_update_username
             ):
                 if protected_update_password:
@@ -206,6 +199,7 @@ def validate_mqtt_auth(webhook_data):
 
         # Step 2: Find device in database
         db = get_db()
+        _warn_about_internal_prefix_devices_once(db)
         device = db.devices.find_one({'device_id': client_id})
 
         # Step 2.1: If not found by device_id, check if client_id is Trust M UID format
@@ -416,7 +410,7 @@ def validate_mqtt_auth(webhook_data):
                 logger.warning(f"Username mismatch for server_tls auth: expected {client_id}, got {username}")
                 return _auth_reject("Username must match client_id")
             
-            # Check device password if configured
+            # A server_tls device signs in with its password.
             # First check for hashed password (new secure method)
             if device.get('password_hash'):
                 if not password:
@@ -456,7 +450,7 @@ def validate_mqtt_auth(webhook_data):
                     logger.warning(f"Password required but not provided for device: {client_id}")
                     return _auth_reject("Password required for this device")
                     
-                if password != device_password:
+                if not hmac.compare_digest(str(password).encode('utf-8'), str(device_password).encode('utf-8')):
                     logger.warning(f"Password authentication failed for device: {client_id}")
                     return _auth_reject("Invalid device credentials")
                     
@@ -470,8 +464,10 @@ def validate_mqtt_auth(webhook_data):
                 except Exception as e:
                     logger.warning(f"Failed to migrate password to hash: {e}")
             else:
-                logger.info(f"No password configured for device: {client_id} - allowing connection")
-            
+                # No password on record.
+                logger.warning(f"No password configured for server_tls device: {client_id} - refusing connection")
+                return _auth_reject("No password is set for this device")
+
             logger.info(f"Server-only TLS authentication successful for device: {client_id}")
             
         else:
@@ -1320,6 +1316,38 @@ def _log_auth_event(device, result, details):
         })
     except Exception as e:
         logger.error(f"Failed to log auth event: {e}")
+
+_internal_prefix_check_done = False
+
+
+def warn_devices_with_internal_prefix(db):
+    """Log the ids of registered devices that carry a reserved name prefix.
+
+    Nothing is changed; only the ids are logged. Returns the ids found.
+    """
+    pattern = '^(?:' + '|'.join(re.escape(p) for p in INTERNAL_CLIENT_ID_PREFIXES) + ')'
+    found = []
+    try:
+        for record in db.devices.find({'device_id': {'$regex': pattern, '$options': 'i'}}, {'device_id': 1}).limit(200):
+            if is_internal_client_id(record.get('device_id')):
+                found.append(record['device_id'])
+    except Exception as e:
+        logger.warning(f"Could not check registered devices for internal client-id prefixes: {type(e).__name__}")
+        return found
+    if found:
+        logger.warning(
+            "Registered devices carry an id reserved for the platform's own broker clients "
+            f"and cannot connect until they are renamed or re-created: {', '.join(sorted(found))}")
+    return found
+
+
+def _warn_about_internal_prefix_devices_once(db):
+    global _internal_prefix_check_done
+    if _internal_prefix_check_done:
+        return
+    _internal_prefix_check_done = True
+    warn_devices_with_internal_prefix(db)
+
 
 def _auth_accept(reason="Authentication successful"):
     """Return VerneMQ webhook accept response."""

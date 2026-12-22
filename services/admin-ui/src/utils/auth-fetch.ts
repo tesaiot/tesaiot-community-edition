@@ -40,16 +40,6 @@ export async function authFetch(url: string, options: RequestInit = {}): Promise
     headers['Content-Type'] = 'application/json';
   }
 
-  // Debug logging for certificate downloads
-  if (url.includes('certificate/download')) {
-    console.log('[authFetch] Certificate download request:', {
-      url: fullUrl,
-      tokenLength: token.length,
-      tokenPreview: token.substring(0, 20) + '...',
-      headers: headers
-    });
-  }
-
   const response = await fetch(fullUrl, {
     ...options,
     headers,
@@ -59,8 +49,6 @@ export async function authFetch(url: string, options: RequestInit = {}): Promise
   if (response.status === 401) {
     console.error('[authFetch] 401 Unauthorized:', {
       url: fullUrl,
-      tokenLength: token.length,
-      tokenPreview: token.substring(0, 20) + '...',
       responseHeaders: Object.fromEntries(response.headers.entries())
     });
   }

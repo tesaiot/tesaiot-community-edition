@@ -89,7 +89,10 @@ Leave the unseal keys blank for a fresh install; the init script fills them in.
 | `ADMIN_EMAIL` | `admin@localhost` | Bootstrap admin login. |
 | `ADMIN_USERNAME` | `admin` | Bootstrap admin username. |
 | `ADMIN_PASSWORD` | *(random, 20)* | Bootstrap admin password. |
-| `ADMIN_BYPASS_RATE_LIMIT` | `true` | Let the bootstrap admin bypass per-IP login rate limiting. |
+| `ADMIN_BYPASS_RATE_LIMIT` | `false` | Set `true` to let the bootstrap admin bypass per-IP login rate limiting (off by default). |
+| `LOGIN_MAX_FAILURES_PER_ACCOUNT` | `5` | Wrong passwords for one account from one address before sign-in is refused. |
+| `LOGIN_MAX_FAILURES_PER_IP` | `100` | Wrong passwords from one address, over all accounts. |
+| `LOGIN_FAILURE_WINDOW` | `900` | Seconds the two counts above are kept. |
 | `LOG_LEVEL` | `INFO` | API log level. |
 
 ### 1.7 Public-facing URLs

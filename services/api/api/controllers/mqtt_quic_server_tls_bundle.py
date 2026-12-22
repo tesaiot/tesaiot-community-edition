@@ -17,6 +17,7 @@ import requests
 from ..core.auth import require_auth
 from ..core.ca_root import root_ca_pem
 from ..core.database import get_db
+from ..core.rbac import RBAC
 
 mqtt_quic_server_tls_bundle_bp = Blueprint('mqtt_quic_server_tls_bundle', __name__)
 
@@ -123,6 +124,10 @@ def download_mqtt_quic_server_tls_bundle(device_id: str):
         device = db.devices.find_one({'device_id': device_id})
         if not device:
             return jsonify({'message': 'Device not found'}), 404
+
+        # permission to reset the device's credentials
+        if not RBAC.holds_device(g.current_user, device):
+            return jsonify({'error': 'Permission denied', 'code': 'AUTH_FORBIDDEN'}), 403
 
         username = device.get('authentication', {}).get('mqtt_username') or device_id
 

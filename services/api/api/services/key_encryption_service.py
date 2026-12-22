@@ -726,7 +726,9 @@ def generate_automatic_encryption_keys(
                 user = {"email": _SYSTEM_ADMIN_EMAIL, "role": "system"}
         
         # Debug logging
-        logger.info(f"User type in generate_automatic_encryption_keys: {type(user)}, value: {user}")
+        requester = user if isinstance(user, dict) else {}
+        logger.info(f"Generating encryption keys for device {device_id}: requested by "
+                    f"id={requester.get('_id')}, email={requester.get('email')}")
         db = get_db()
         if db is None:
             raise ConnectionFailure("Database connection not available")

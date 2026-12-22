@@ -88,8 +88,10 @@ Device --8884 serverTLS / 8084 WSS--> mqtt-edge --> EMQX
 ```
 Device --9444 mTLS--> nginx (forwards client-cert headers) --> tesa-api --> TimescaleDB
    or
-Device --9080/9443 + X-API-Key--> APISIX (key-auth, rate limit) --> tesa-api --> TimescaleDB
+Device --443 + X-API-Key--> nginx (rate limit) --> tesa-api (validates the key) --> TimescaleDB
 ```
+
+**Which CA file.** `443`, `9443` and `9444` are verified with the server's CA, `config/tls/ca-bundle.pem` on the server (copy it to the device as `ca-bundle.pem`). The `ca-chain.pem` / `ca-root.pem` inside a device bundle is for MQTT (`8883`/`8884`) only and does not verify HTTPS. If you have replaced the server certificate, use the CA that issued it.
 
 ### 4.4 Certificate issuance
 ```

@@ -5,7 +5,7 @@
  * Origin: TESAIoT Secure IoT Platform (relicensed subset for the Community Edition).
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -64,7 +64,9 @@ import {
 } from 'lucide-react';
 import { Device } from '../types/device.types';
 import authFetch from '@/utils/auth-fetch';
+import { loadCertificateFile, pemText, type PemKind } from '../utils/certificateFiles';
 import { IndustrySpecificTab } from './IndustrySpecificTab';
+import { OneTimeMqttCredentials } from './OneTimeMqttCredentials';
 import { DevicePictureUpload } from './DevicePictureUpload';
 import { DeviceSchemaEditor } from './DeviceSchemaEditor';
 import { CertificateOptionsTab } from './CertificateOptionsTab';
@@ -148,7 +150,7 @@ interface DeviceDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   device?: Device | null;
-  onSave?: (device: Partial<Device>) => Promise<void> | void;
+  onSave?: (device: Partial<Device>) => Promise<Partial<Device> | void> | void;
   onSuccess?: () => void;
   mode?: 'create' | 'edit';  // Support both create and edit modes
   enhancedMode?: boolean;    // Use enhanced 4-tab flow
@@ -179,6 +181,8 @@ export const DeviceDialog: React.FC<DeviceDialogProps> = ({
   const [deviceId, setDeviceId] = useState<string>('');
   const [mqttPassword, setMqttPassword] = useState<string>('');
   const [httpsApiKey, setHttpsApiKey] = useState<string>('');
+  // Moves on at every close, so an answer that arrives afterwards is not shown
+  const dialogSession = useRef(0);
   // Final-step bundle toggles: default ON for create, OFF for edit
   const [bundleIncludePassword, setBundleIncludePassword] = useState<boolean>(mode === 'create');
   const [bundleIncludeApiKey, setBundleIncludeApiKey] = useState<boolean>(mode === 'create');
@@ -471,25 +475,45 @@ export const DeviceDialog: React.FC<DeviceDialogProps> = ({
     URL.revokeObjectURL(url);
   };
 
-  const downloadAllCertificates = () => {
-    if (!certificateBundle || !deviceId) return;
-    
-    downloadFile(certificateBundle.certificate, `${deviceId}.crt`);
-    
-    // Only download private key if available (auto-generated certificates)
-    if (certificateBundle.privateKey) {
-      downloadFile(certificateBundle.privateKey, `${deviceId}.key`);
+  const issuedFromCsr = formData.certificateGenerationMethod === 'upload-csr';
+  const hasPrivateKey = !!(certificateBundle?.privateKey || certificateDownloadUrls?.device_key);
+
+  /** Saves each part that has real content; names the others instead of saving them. */
+  const saveCertificateParts = async (parts: [keyof CertificateBundle, string][]) => {
+    const sources: Record<keyof CertificateBundle, { label: string; kind: PemKind; url?: string }> = {
+      certificate: { label: 'device certificate', kind: 'CERTIFICATE', url: certificateDownloadUrls?.device_cert },
+      privateKey: { label: 'private key', kind: 'PRIVATE KEY', url: certificateDownloadUrls?.device_key },
+      publicKey: { label: 'public key', kind: 'PUBLIC KEY' },
+      caChain: { label: 'CA chain', kind: 'CERTIFICATE', url: certificateDownloadUrls?.ca_chain }
+    };
+    const missing: string[] = [];
+    for (const [part, filename] of parts) {
+      const { label, kind, url } = sources[part];
+      try {
+        const file = await loadCertificateFile(certificateBundle?.[part] || '', url, kind, filename);
+        downloadFile(file.content, file.filename);
+      } catch (error: any) {
+        missing.push(`${label} (${error?.message || 'download failed'})`);
+      }
     }
-    
-    // Download public key if available
-    if (certificateBundle.publicKey) {
-      downloadFile(certificateBundle.publicKey, `${deviceId}.pub`);
+    if (missing.length) {
+      toast.error(`Not saved: ${missing.join(', ')}`);
     }
-    
-    downloadFile(certificateBundle.caChain, `${deviceId}-ca-chain.crt`);
-    
-    const fileCount = 2 + (certificateBundle.privateKey ? 1 : 0) + (certificateBundle.publicKey ? 1 : 0);
-    toast.success(`All ${fileCount} certificate files downloaded!`);
+    return missing.length === 0;
+  };
+
+  const downloadAllCertificates = async () => {
+    if (!deviceId) return;
+
+    const parts: [keyof CertificateBundle, string][] = [['certificate', `${deviceId}.crt`]];
+    // The key of a CSR certificate stays with its owner
+    if (hasPrivateKey) parts.push(['privateKey', `${deviceId}.key`]);
+    if (certificateBundle?.publicKey) parts.push(['publicKey', `${deviceId}.pub`]);
+    parts.push(['caChain', `${deviceId}-ca-chain.crt`]);
+
+    if (await saveCertificateParts(parts)) {
+      toast.success(`All ${parts.length} certificate files downloaded!`);
+    }
   };
 
   const downloadServerTlsBundle = async (flavor: 'mqtt' | 'https') => {
@@ -815,10 +839,14 @@ export const DeviceDialog: React.FC<DeviceDialogProps> = ({
 
             // Note: For CSR workflow, we only get the signed certificate, not the private key
             setCertificateBundle({
-              certificate: certData.certificate || '',
+              certificate: pemText(certData.certificate, 'CERTIFICATE'),
               privateKey: '', // Private key is managed by user in CSR workflow
-              publicKey: certData.public_key || '',
-              caChain: certData.ca_chain || ''
+              publicKey: pemText(certData.public_key, 'PUBLIC KEY'),
+              caChain: pemText(certData.ca_chain, 'CERTIFICATE')
+            });
+            setCertificateDownloadUrls({
+              device_cert: certData.download_urls?.device_cert,
+              ca_chain: certData.download_urls?.ca_chain
             });
 
             // Extract certificate details for CSR-signed certificate
@@ -963,15 +991,13 @@ export const DeviceDialog: React.FC<DeviceDialogProps> = ({
             });
           }
           
-          // Only use certificate data if directly provided by API
-          if (certData.certificate || certData.private_key || certData.ca_chain) {
-            setCertificateBundle({
-              certificate: certData.certificate || '',
-              privateKey: certData.private_key || '',
-              publicKey: certData.public_key || '',
-              caChain: certData.ca_chain || ''
-            });
-          }
+          // PEM text the answer carries itself; the rest is read from the links on download
+          setCertificateBundle({
+            certificate: pemText(certData.certificate, 'CERTIFICATE'),
+            privateKey: pemText(certData.private_key, 'PRIVATE KEY'),
+            publicKey: pemText(certData.public_key, 'PUBLIC KEY'),
+            caChain: pemText(certData.ca_chain, 'CERTIFICATE')
+          });
         }
 
         updateStepStatus('bundle', 'completed');
@@ -1056,7 +1082,16 @@ export const DeviceDialog: React.FC<DeviceDialogProps> = ({
       
       
       try {
-        await onSave?.(updatePayload);
+        const session = dialogSession.current;
+        const saved = await onSave?.(updatePayload);
+        if (session === dialogSession.current) {
+          if (saved && saved.mqtt_password) {
+            setDeviceId(device?.device_id || device?.id || '');
+            setMqttPassword(saved.mqtt_password);
+          } else if (updatePayload.auth_mode !== 'server_tls') {
+            setMqttPassword('');
+          }
+        }
 
         // If onSave succeeds, mark as successful
         setUpdateSuccessful(true);
@@ -1079,6 +1114,7 @@ export const DeviceDialog: React.FC<DeviceDialogProps> = ({
   const handleClose = (open: boolean) => {
     if (!open) {
       // Reset states when closing
+      dialogSession.current += 1;
       setUpdateSuccessful(false);
       setHasFormChanged(false);
       setCurrentTab('device');
@@ -1088,6 +1124,7 @@ export const DeviceDialog: React.FC<DeviceDialogProps> = ({
       setCertificateDownloadUrls(null);
       setDeviceId('');
       setMqttPassword('');
+      setHttpsApiKey('');
       // Reset validation state
       setFormErrors({});
       setHasAttemptedSubmit(false);
@@ -1244,6 +1281,18 @@ export const DeviceDialog: React.FC<DeviceDialogProps> = ({
           </TabsList>
 
           <div className="flex-1 overflow-y-auto mt-4 min-h-0">
+            {/* A save that switched the device to Server-TLS answers its password this once */}
+            {mode === 'edit' && mqttPassword && (
+              <div className="space-y-4 mb-4">
+                <OneTimeMqttCredentials
+                  deviceName={formData.name}
+                  deviceId={deviceId}
+                  password={mqttPassword}
+                  onDownload={downloadFile}
+                />
+              </div>
+            )}
+
             {/* Device Information Tab */}
             <TabsContent value="device" className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
@@ -1834,82 +1883,12 @@ export const DeviceDialog: React.FC<DeviceDialogProps> = ({
 
               {/* MQTT Password Display for Server-TLS devices */}
               {formData.authMode === 'server_tls' && mqttPassword && (
-                <>
-                  <Card>
-                    <CardContent className="pt-6">
-                      <h3 className="font-semibold mb-4 flex items-center gap-2">
-                        <Key className="h-4 w-4" />
-                        MQTT Credentials
-                      </h3>
-                      <div className="space-y-4">
-                        <div>
-                          <div className="text-sm text-muted-foreground mb-1">Username (Device ID)</div>
-                          <div className="flex items-center gap-2">
-                            <code className="flex-1 px-3 py-2 bg-muted rounded-md text-sm font-mono">{deviceId}</code>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => {
-                                navigator.clipboard.writeText(deviceId);
-                                toast.success('Device ID copied to clipboard');
-                              }}
-                            >
-                              <Copy className="h-4 w-4" />
-                            </Button>
-                          </div>
-                        </div>
-                        
-                        <div>
-                          <div className="text-sm text-muted-foreground mb-1">Password</div>
-                          <div className="flex items-center gap-2">
-                            <code className="flex-1 px-3 py-2 bg-muted rounded-md text-sm font-mono">{mqttPassword}</code>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => {
-                                navigator.clipboard.writeText(mqttPassword);
-                                toast.success('Password copied to clipboard');
-                              }}
-                            >
-                              <Copy className="h-4 w-4" />
-                            </Button>
-                          </div>
-                        </div>
-                        
-                        <div className="pt-4 border-t">
-                          <Button
-                            variant="outline"
-                            className="w-full"
-                            onClick={() => {
-                              const credentials = `MQTT Credentials for Device: ${formData.name}\n` +
-                                `================================\n\n` +
-                                `Device ID (Username): ${deviceId}\n` +
-                                `Password: ${mqttPassword}\n\n` +
-                                `MQTT Broker: mqtts://your-broker-address:8883\n` +
-                                `Authentication Mode: Server-TLS (Password-based)\n\n` +
-                                `Note: This password cannot be retrieved after closing this dialog.\n` +
-                                `Please store it securely.`;
-                              
-                              downloadFile(credentials, `${deviceId}-mqtt-credentials.txt`);
-                              toast.success('Credentials file downloaded');
-                            }}
-                          >
-                            <Download className="h-4 w-4 mr-2" />
-                            Download Credentials
-                          </Button>
-                        </div>
-                      </div>
-                    </CardContent>
-                  </Card>
-
-                  <Alert className="border-amber-200 bg-amber-50">
-                    <AlertTriangle className="h-4 w-4 text-amber-600" />
-                    <AlertDescription className="text-amber-800">
-                      <strong>Important:</strong> This password is shown only once and cannot be retrieved later. 
-                      Please save it securely before closing this dialog.
-                    </AlertDescription>
-                  </Alert>
-                </>
+                <OneTimeMqttCredentials
+                  deviceName={formData.name}
+                  deviceId={deviceId}
+                  password={mqttPassword}
+                  onDownload={downloadFile}
+                />
               )}
 
               {/* HTTPs API Key (shown when available) */}
@@ -2031,28 +2010,28 @@ export const DeviceDialog: React.FC<DeviceDialogProps> = ({
                       <Button 
                         variant="outline" 
                         className="justify-start"
-                        onClick={() => downloadFile(certificateBundle!.certificate, `${deviceId}.crt`)}
+                        onClick={() => saveCertificateParts([['certificate', `${deviceId}.crt`]])}
                       >
                         <FileText className="h-4 w-4 mr-2" />
                         Device Certificate
                       </Button>
                       {/* Only show private key download if available (auto-generated certificates) */}
-                      {certificateBundle?.privateKey && (
+                      {hasPrivateKey && (
                         <Button 
                           variant="outline" 
                           className="justify-start"
-                          onClick={() => downloadFile(certificateBundle!.privateKey, `${deviceId}.key`)}
+                          onClick={() => saveCertificateParts([['privateKey', `${deviceId}.key`]])}
                         >
                           <Key className="h-4 w-4 mr-2" />
                           Private Key
                         </Button>
                       )}
                       {/* Show public key for CSR certificates */}
-                      {certificateBundle?.publicKey && !certificateBundle?.privateKey && (
+                      {certificateBundle?.publicKey && !hasPrivateKey && (
                         <Button 
                           variant="outline" 
                           className="justify-start"
-                          onClick={() => downloadFile(certificateBundle!.publicKey, `${deviceId}.pub`)}
+                          onClick={() => saveCertificateParts([['publicKey', `${deviceId}.pub`]])}
                         >
                           <Key className="h-4 w-4 mr-2" />
                           Public Key
@@ -2061,7 +2040,7 @@ export const DeviceDialog: React.FC<DeviceDialogProps> = ({
                       <Button 
                         variant="outline" 
                         className="justify-start"
-                        onClick={() => downloadFile(certificateBundle!.caChain, `${deviceId}-ca.crt`)}
+                        onClick={() => saveCertificateParts([['caChain', `${deviceId}-ca.crt`]])}
                       >
                         <Shield className="h-4 w-4 mr-2" />
                         CA Certificate
@@ -2085,12 +2064,12 @@ export const DeviceDialog: React.FC<DeviceDialogProps> = ({
                   </div>
 
                   {/* Different security notices for CSR vs auto-generated certificates */}
-                  {certificateBundle?.privateKey ? (
+                  {!issuedFromCsr ? (
                     <Alert>
                       <Lock className="h-4 w-4" />
                       <AlertDescription>
-                        <strong>Security Notice:</strong> The private key has been displayed only once. 
-                        Store it securely and never share it. You cannot retrieve it again.
+                        <strong>Security Notice:</strong> The platform generated this certificate and its private key. 
+                        Store the private key securely and never share it.
                       </AlertDescription>
                     </Alert>
                   ) : (

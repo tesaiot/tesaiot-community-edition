@@ -675,10 +675,12 @@ export default function CompleteDeviceManagement() {
             
             // If the API returns the updated device, update it in the local state immediately
             if (updatedDeviceData && updatedDeviceData.device_id) {
+              // the one-time password goes to the dialog only, not into the list
+              const { mqtt_password: _oneTime, ...row } = updatedDeviceData;
               setDevices(prevDevices => 
                 prevDevices.map(dev => 
                   (dev.device_id === updatedDeviceData.device_id || dev.id === updatedDeviceData._id) 
-                    ? { ...dev, ...updatedDeviceData, name: updatedDeviceData.name || dev.name }
+                    ? { ...dev, ...row, name: updatedDeviceData.name || dev.name }
                     : dev
                 )
               );
@@ -688,6 +690,7 @@ export default function CompleteDeviceManagement() {
             await reloadDevices();
             // Success is now handled in the dialog itself
             // Don't close the dialog here
+            return updatedDeviceData;
           } catch (error) {
             console.error('Error updating device:', error);
             toast.error('Failed to update device');

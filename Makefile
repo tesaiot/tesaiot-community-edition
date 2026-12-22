@@ -16,7 +16,7 @@ s            ?=
 
 .PHONY: help install update upgrade set-domain up down restart logs ps health secrets \
         init-pki init-db init-emqx init-apisix preflight build pull backup restore \
-        clean teardown unseal reset-setup
+        clean teardown unseal reset-setup doctor
 
 help: ## Show this help
 	@echo "TESAIoT Community Edition - make targets:"
@@ -56,6 +56,7 @@ pull: ## Pull pre-built images from the registry (api, admin-ui, mqtt-bridge)
 	@$(COMPOSE) pull api admin-ui mqtt-bridge
 
 up: ## Start the full stack
+	@$(SCRIPTS)/check-env-mode.sh
 	@$(SCRIPTS)/check-emqx-conf.sh
 	@$(SCRIPTS)/emqx-node-migrate.sh dump
 	@$(COMPOSE) up -d
@@ -72,6 +73,10 @@ logs: ## Tail logs for all services (or one: make logs s=api)
 
 ps: ## Show container status
 	@$(COMPOSE) ps
+
+doctor: ## Check the install for known problems (.env readable only by its owner); fixes what it safely can
+	@$(SCRIPTS)/check-env-mode.sh
+	@echo "doctor: .env permissions ok"
 
 health: ## Probe all services and print a status table
 	@$(SCRIPTS)/healthcheck.sh

@@ -242,6 +242,13 @@ class DatabaseInitService:
             else:
                 logger.warning("PKI roles initialization deferred - will retry on next startup")
         
+        # Every start: bring stored records to the current format (idempotent)
+        try:
+            from ..utils.device_secrets_migration import scrub_device_secrets
+            scrub_device_secrets(self.db)
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"Device credential clean-up deferred - will retry on next startup: {type(e).__name__}")
+
         # Update migration history
         self.db.migration_history.update_one(
             {"_id": "migrations"},

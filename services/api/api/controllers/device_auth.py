@@ -144,11 +144,16 @@ def register_gateway_device(gateway_id):
         if not device_auth_service.verify_device_api_key(gateway_id, gateway_api_key):
             return jsonify({'error': 'Invalid gateway credentials'}), 401
 
+        # The device named in the URL must be a gateway
+        gateway = device_auth_service.db.devices.find_one({'device_id': gateway_id})
+        if not gateway or gateway.get('type') != 'gateway':
+            return jsonify({'error': 'Only a gateway device can register child devices'}), 403
+
         # Get registration data
-        data = request.get_json()
-        if not data:
+        data = request.get_json(silent=True)
+        if not data or not isinstance(data, dict):
             return jsonify({'error': 'No registration data provided'}), 400
-        
+
         # Validate required fields
         ble_mac = data.get('ble_mac')
         device_name = data.get('device_name', f'BLE Device {ble_mac}')
@@ -175,8 +180,11 @@ def register_gateway_device(gateway_id):
                 'message': 'BLE device registered successfully'
             }), 201
         else:
-            return jsonify({'error': result.get('error', 'Registration failed')}), 400
-            
+            body = {'error': result.get('error', 'Registration failed')}
+            if 'limit' in result:
+                body['limit'] = result['limit']
+            return jsonify(body), result.get('status', 400)
+
     except Exception as e:
         logger.error(f"Error registering BLE device: {e}")
         return jsonify({'error': 'Internal server error'}), 500

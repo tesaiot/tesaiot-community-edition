@@ -9,9 +9,9 @@ layer (login → device list → telemetry) was exercised against a running CE
 - Base URL from `VITE_API_BASE_URL` (default `https://localhost`) — was hardcoded
   `admin.tesaiot.com`.
 - **Removed the committed API key.** CE gates device/telemetry reads behind **JWT**, not a
-  static API key, so the client logs in (`/api/v1/auth/login`) and sends a Bearer token.
-  Credentials come from `VITE_ADMIN_EMAIL`/`VITE_ADMIN_PASSWORD` (or `VITE_JWT`) — never
-  committed.
+  static API key, so the client sends a Bearer token.
+  The token is pasted into the page and kept in memory; no credential is read from a
+  `VITE_*` variable, because a Vite build copies those into the served JavaScript.
 - Endpoints rewritten to CE: device list `/api/v1/devices/` (bare array), telemetry
   `/api/v1/telemetry/unified/{id}` (returns `data_points`), with response-shape mapping.
 - **AI overlay degrades gracefully.** CE excludes the AI/analytics module

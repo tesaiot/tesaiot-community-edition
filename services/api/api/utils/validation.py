@@ -20,7 +20,7 @@ import logging
 import ipaddress
 from functools import wraps
 from urllib.parse import urlparse
-from flask import request, jsonify
+from flask import after_this_request, request, jsonify
 from jsonschema import validate, draft7_format_checker
 from typing import Dict, Any, Optional, List, Tuple
 import time
@@ -36,6 +36,7 @@ request_sizes = {}
 MAX_REQUEST_SIZE = 10 * 1024 * 1024  # 10MB
 MAX_LOGIN_ATTEMPTS = 5
 LOGIN_ATTEMPT_WINDOW = 900  # 15 minutes
+MAX_LOGIN_FAILURES_PER_IP = 100  # wrong passwords from one address, over all accounts
 MIN_PASSWORD_LENGTH = 8
 MAX_FIELD_LENGTH = 1000
 # The host part may be a dotted domain (user@example.com) OR a single-label
@@ -43,10 +44,10 @@ MAX_FIELD_LENGTH = 1000
 # optional; the host must still start and end with an alphanumeric character.
 EMAIL_REGEX = re.compile(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9](?:[a-zA-Z0-9.-]*[a-zA-Z0-9])?$')
 DEVICE_ID_REGEX = re.compile(r'^[a-zA-Z0-9_-]{3,64}$')
-# Prefixes a device id may not start with (compared without regard to case). `tesa_mqtt_`
-# names MQTT API tokens in the broker ACL's vocabulary; a device whose id (and, for server_tls,
-# username) starts with it must never be mistaken for one.
-RESERVED_DEVICE_ID_PREFIXES = ('tesa_mqtt_',)
+from .reserved_names import (  # noqa: F401  (also read through this module)
+    INTERNAL_CLIENT_ID_PREFIXES, RESERVED_DEVICE_ID_PREFIXES, is_internal_client_id,
+    is_platform_service_name,
+)
 
 # ---------------------------------------------------------------------------
 # Emergency rate-limit bypass (env-driven; defaults OFF)
@@ -71,15 +72,44 @@ def _emergency_bypass_active() -> bool:
 # ---------------------------------------------------------------------------
 # Trusted-proxy-aware client IP resolution
 #
-# X-Forwarded-For is attacker-controlled unless the direct TCP peer is a
-# trusted reverse proxy. The API normally sits behind in-cluster nginx/APISIX,
-# so the default trust list is loopback + RFC1918. Override via env:
+# By default X-Forwarded-For is taken from loopback and from the networks this
+# container is attached to (Docker's 172.16.0.0/12 pool if they cannot be read).
+# Override via env:
 #   TRUSTED_PROXY_IPS   - comma-separated IPs
 #   TRUSTED_PROXY_CIDRS - comma-separated CIDRs
 # ---------------------------------------------------------------------------
-_DEFAULT_TRUSTED_PROXY_CIDRS = (
-    '127.0.0.0/8', '::1/128', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'
-)
+_LOOPBACK_CIDRS = ('127.0.0.0/8', '::1/128')
+# Used when the route table cannot be read or lists no attached network.
+_FALLBACK_SERVICE_CIDRS = ('172.16.0.0/12',)
+_ROUTE_TABLE = '/proc/net/route'
+# Widest attached network that is taken as a service network.
+_WIDEST_ATTACHED_NETWORK = 16
+
+
+def _attached_networks() -> List:
+    """IPv4 networks this host is directly attached to (no gateway), from the route table."""
+    networks = []
+    try:
+        with open(_ROUTE_TABLE) as table:
+            rows = table.read().splitlines()[1:]
+    except OSError:
+        return networks
+    for row in rows:
+        fields = row.split()
+        try:
+            destination, gateway, flags, mask = fields[1], fields[2], int(fields[3], 16), fields[7]
+            if flags & 0x2 or int(gateway, 16) != 0 or int(destination, 16) == 0:
+                continue  # via a gateway, or the default route
+            network = ipaddress.ip_network(
+                (socket.inet_ntoa(int(destination, 16).to_bytes(4, 'little')),
+                 socket.inet_ntoa(int(mask, 16).to_bytes(4, 'little'))), strict=False)
+        except (IndexError, ValueError, OverflowError):
+            continue
+        if network.prefixlen >= _WIDEST_ATTACHED_NETWORK:
+            networks.append(network)
+    return networks
+
+
 _trusted_proxy_networks_cache: Optional[List] = None
 
 
@@ -94,7 +124,8 @@ def _get_trusted_proxy_networks() -> List:
         raw = os.getenv(env_key, '')
         entries.extend(part.strip() for part in raw.split(',') if part.strip())
     if not entries:
-        entries = list(_DEFAULT_TRUSTED_PROXY_CIDRS)
+        attached = [str(net) for net in _attached_networks()]
+        entries = list(_LOOPBACK_CIDRS) + (attached or list(_FALLBACK_SERVICE_CIDRS))
 
     networks = []
     for entry in entries:
@@ -401,6 +432,64 @@ def reset_rate_limit(identifier: str):
     login_attempts.pop(identifier, None)
 
 
+def release_rate_limit(identifier: str):
+    """Take back one attempt that turned out not to be a failure."""
+    try:
+        redis_client = _get_rate_limit_redis()
+        if redis_client is not None:
+            key = f"tesa:ratelimit:{identifier}"
+            # at zero the key stays: removing it would race with a try being counted.
+            # Below zero it did not exist and has no expiry, so it goes.
+            if redis_client.decr(key) < 0:
+                redis_client.delete(key)
+            return
+    except Exception as e:
+        logger.warning(f"Could not take back a rate limit attempt: {e}")
+    if login_attempts.get(identifier):
+        login_attempts[identifier].pop()
+
+
+def _positive_setting(name: str, default: int) -> int:
+    try:
+        value = int(os.getenv(name, '').strip() or default)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def reserve_sign_in(client_ip: str, email: str):
+    """Count a sign-in; ``settle_sign_in`` takes it back unless the password was wrong.
+
+    Returns:
+        tuple: (counters, retry_after_seconds). counters is None when the sign-in is refused.
+    """
+    window = _positive_setting('LOGIN_FAILURE_WINDOW', LOGIN_ATTEMPT_WINDOW)
+    account = f"auth_fail:{client_ip}:{str(email).strip().lower()}"
+    address = f"auth_fail_ip:{client_ip}"
+    allowed, retry_after = check_rate_limit_status(
+        account, _positive_setting('LOGIN_MAX_FAILURES_PER_ACCOUNT', MAX_LOGIN_ATTEMPTS), window)
+    if not allowed:
+        return None, retry_after
+    allowed, retry_after = check_rate_limit_status(
+        address, _positive_setting('LOGIN_MAX_FAILURES_PER_IP', MAX_LOGIN_FAILURES_PER_IP), window)
+    if not allowed:
+        release_rate_limit(account)
+        return None, retry_after
+    return (account, address), 0
+
+
+def settle_sign_in(counters, status: int):
+    """Keep the count of a wrong password; take back every other one."""
+    if status == 401 or status >= 500:
+        return
+    account, address = counters
+    if status < 300:
+        reset_rate_limit(account)
+    else:
+        release_rate_limit(account)
+    release_rate_limit(address)
+
+
 def check_rate_limit(identifier: str, max_attempts: int = MAX_LOGIN_ATTEMPTS,
                     window_seconds: int = LOGIN_ATTEMPT_WINDOW) -> bool:
     """
@@ -649,14 +738,18 @@ def validate_auth_request():
                 _peek = request.get_json(silent=True) or {}
                 _bypass = admin_bypass_rate_limit(_peek.get('email', ''))
 
-                # Check rate limiting (per-IP)
+                # Sign-ins are limited by the wrong passwords only.
                 if not _bypass:
-                    allowed, retry_after = check_rate_limit_status(f"auth_ip:{client_ip}")
-                    if not allowed:
+                    counters, retry_after = reserve_sign_in(client_ip, _peek.get('email', ''))
+                    if counters is None:
                         logger.warning(f"Rate limit exceeded for IP: {client_ip}")
+                        minutes = max(1, -(-retry_after // 60))
                         return rate_limit_response(
-                            'Too many login attempts.', retry_after
+                            f'Too many failed sign-ins. Try again in {minutes} minute{"s" if minutes > 1 else ""}.',
+                            retry_after
                         )
+                    after_this_request(
+                        lambda response, counters=counters: settle_sign_in(counters, response.status_code) or response)
                 
                 # Validate request size
                 if request.content_length and request.content_length > MAX_REQUEST_SIZE:

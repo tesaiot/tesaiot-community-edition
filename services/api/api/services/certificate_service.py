@@ -41,6 +41,7 @@ from .notification_service import (
 from .notification_acl_service import notification_acl_service
 from .auto_device_registration_service import auto_device_registration_service
 from .key_encryption_service import encrypt_private_key_for_device, get_encryption_tier_for_device
+from .private_key_custody import KEY_MISMATCH, has_key, key_fields, key_fits_certificate, read_key
 # Local certificate generator will be imported conditionally if needed
 import sys
 sys.path.append('/app/audit')
@@ -503,11 +504,16 @@ def _persist_modular_issuance(device_id: str, user: dict, modular_result: dict) 
             'certificate_algorithm': _normalize_algorithm(key_algo),
             'certificate': modular_result.get('certificate', ''),
             'certificate_chain': modular_result.get('ca_chain', []),
-            'private_key': modular_result.get('private_key', ''),
         }
+        # see private_key_custody
+        key_set, key_unset = key_fields(device, modular_result.get('private_key', ''), key_algo)
+        update_data.update(key_set)
+        update = {'$set': update_data}
+        if key_unset:
+            update['$unset'] = key_unset
 
         try:
-            db.devices.update_one({'_id': device['_id']}, {'$set': update_data})
+            db.devices.update_one({'_id': device['_id']}, update)
         except Exception:
             # Do not fail issuance on persistence problems
             pass
@@ -1162,17 +1168,23 @@ def issue_device_certificate(device_id, user):
         'certificate_serial': cert_data.get('serial_number'),
         'certificate': cert_data.get('certificate', ''),
         'certificate_chain': cert_data.get('ca_chain', []),
-        'private_key': cert_data.get('private_key', ''),
         'certificate_algorithm': _normalize_algorithm(cert_algorithm if cert_algorithm else ('ecc-p256' if key_type == 'ec' else 'rsa-3072'))
     }
     
     # Also ensure it's in metadata
     update_data['metadata.certificate_algorithm'] = update_data['certificate_algorithm']
     
+    # see private_key_custody
+    key_set, key_unset = key_fields(device, cert_data.get('private_key', ''), key_algorithm)
+    update_data.update(key_set)
+    update = {'$set': update_data}
+    if key_unset:
+        update['$unset'] = key_unset
+
     try:
         result = db.devices.update_one(
             {'_id': device['_id']},
-            {'$set': update_data}
+            update
         )
         if result.modified_count == 0:
             logger.warning(f"Device update for certificate failed - no documents modified for device {device_real_id}")
@@ -1622,7 +1634,7 @@ def download_certificate_file(device_id, file_type, user, skip_audit=False, auto
             logger.warning(f"Device {device_id} has no stored certificate on device record; attempting fallback sources")
         
         # For non-CSR devices, also check private key
-        if not is_csr_device and not is_trustm_mode and not device.get('private_key'):
+        if not is_csr_device and not is_trustm_mode and not has_key(device):
             logger.warning(f"Device {device_id} has no private key")
             return ({'error': 'Certificate not found. Please generate certificate first.'}, 404)
         
@@ -1666,7 +1678,15 @@ def download_certificate_file(device_id, file_type, user, skip_audit=False, auto
                 stored_cert = _extract_pem(csr_cert.get('certificate', ''))
                 logger.info(f"Found certificate for CSR device {device_id} in csr_certificates collection")
         
-        stored_key = _extract_pem(device.get('private_key', '')) if not is_csr_device else None
+        # for the files that carry the key
+        carries_key = file_type not in ('device-cert', 'ca-chain', 'mqtt-broker-cert', 'endpoints',
+                                        'trustm-starter-bundle', 'trustm-starter')
+        # keys have their own filter
+        def _key_pem(value):
+            text = value.decode('utf-8') if isinstance(value, bytes) else value
+            return text if isinstance(text, str) and 'PRIVATE KEY-----' in text else ''
+
+        stored_key = _key_pem(read_key(device, requester=user)) if carries_key and not is_csr_device else None
         raw_chain = device.get('certificate_chain', []) or cert_info.get('ca_chain', [])
         # Normalize chain values to strings
         stored_chain = []
@@ -1693,10 +1713,13 @@ def download_certificate_file(device_id, file_type, user, skip_audit=False, auto
                         elif isinstance(chain_val, str):
                             stored_chain = [chain_val]
                     if not is_csr_device and not stored_key:
-                        stored_key = _extract_pem(latest.get('private_key_pem', stored_key))
+                        stored_key = _key_pem(latest.get('private_key_pem')) or stored_key
             except Exception as e:
                 logger.debug(f"device_certificates lookup failed for {device_id}: {e}")
         
+        if stored_key and not key_fits_certificate(stored_key, stored_cert or ''):
+            return (dict(KEY_MISMATCH), 409)
+
         # Update download count
         db.devices.update_one(
             {'_id': device['_id']},

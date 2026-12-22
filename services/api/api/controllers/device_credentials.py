@@ -12,7 +12,7 @@ Handles MQTT password reset and credential management
 
 from flask import Blueprint, request, jsonify, g
 from ..core.auth import require_auth
-from ..core.rbac import RBAC
+from ..core.rbac import RBAC, Permission, require_permission
 from ..core.database import get_db
 from ..services.api_key_security_service import APIKeySecurityService
 import secrets
@@ -32,6 +32,7 @@ def generate_mqtt_password(length=16):
 
 @device_credentials_bp.route('/api/v1/devices/<device_id>/reset-mqtt-password', methods=['POST'])
 @require_auth
+@require_permission(Permission.DEVICE_UPDATE)
 def reset_mqtt_password(device_id):
     """
     Reset MQTT password for a device using username/password authentication
@@ -122,6 +123,7 @@ def reset_mqtt_password(device_id):
 
 @device_credentials_bp.route('/api/v1/devices/<device_id>/regenerate-api-key', methods=['POST'])
 @require_auth
+@require_permission(Permission.DEVICE_UPDATE)
 def regenerate_api_key(device_id):
     """
     Regenerate API key for a device.
@@ -247,8 +249,8 @@ def get_device_credentials(device_id):
             "device_id": device_id,
             "authentication_method": auth_info.get('method'),
             "mqtt_username": auth_info.get('mqtt_username'),
-            "has_api_key": bool(device.get('api_key')),
-            "has_mqtt_password": bool(auth_info.get('mqtt_password')),
+            "has_api_key": bool(device.get('api_key_hash') or device.get('api_key_hint') or device.get('api_key')),
+            "has_mqtt_password": bool(device.get('password_hash') or auth_info.get('mqtt_password')),
             "has_certificate": bool(auth_info.get('certificate')),
             "credentials_updated_at": device.get('credentials_updated_at'),
             "credentials_updated_by": device.get('credentials_updated_by')

@@ -69,6 +69,94 @@ irreversible() {  # from  to : releases in between whose data changes cannot be 
   done
 }
 
+# --- what 1.5.3 changes for an installation that comes from an older release ---
+RULES_RELEASE=1.5.3
+crosses_rules() {  # from  to
+  newer "${RULES_RELEASE}" "$1" && ! newer "${RULES_RELEASE}" "$2"
+}
+
+# One line per affected device, "<group> <id>", and END when all were read. Only
+# ids are read out; the database sign-in stays in the MongoDB container.
+DEVICE_QUERY='
+const list = (v) => (v || "").split("\n").filter(Boolean).map((s) => s.toLowerCase());
+const prefixes = list(process.env.PREFIXES), names = list(process.env.NAMES);
+const show = (group, d) => print(group + " " + String(d.device_id).replace(/[\x00-\x1f\x7f-\x9f]/g, "?"));
+const only = {_id: 0, device_id: 1}, none = {$in: [null, ""]};
+db.devices.find({auth_mode: /^server_tls$/i, password_hash: none, mqtt_password: none,
+                 "authentication.mqtt_password": none}, only).forEach((d) => show("PASSWORD", d));
+db.devices.find({device_id: {$type: "string"}}, only).forEach((d) => {
+  const id = d.device_id.toLowerCase();
+  if (names.includes(id) || prefixes.some((p) => id.startsWith(p))) show("RESERVED", d);
+});
+const parents = db.devices.distinct("parent_gateway_id").filter((p) => typeof p === "string" && p !== "");
+db.devices.find({device_id: {$in: parents}, type: {$ne: "gateway"}}, only).forEach((d) => show("PARENT", d));
+print("END");
+'
+
+device_query() {  # target-version
+  local prefixes names
+  # the reserved prefixes are read from the release being installed
+  prefixes="$(git show "v$1:services/api/api/utils/reserved_names.py" 2>/dev/null |
+    awk '/^INTERNAL_CLIENT_ID_PREFIXES = \(/ {on = 1; print; next} on && /^\)/ {on = 0}
+         on || /^RESERVED_DEVICE_ID_PREFIXES = /' |
+    sed 's/#.*//' | grep -o "'[^']*'" | tr -d "'")" || return 1
+  names="$(printf '%s\n' bridge-user mqtt_user mqtt-bridge "$(env_value BRIDGE_MQTT_USERNAME)" \
+    "$(env_value MQTT_USERNAME)" "$(env_value PROTECTED_UPDATE_MQTT_USERNAME)" | tr -d "'\r")"
+  docker exec -e PREFIXES="${prefixes}" -e NAMES="${names}" -e DB="$(env_value MONGODB_DATABASE)" \
+    -e JS="${DEVICE_QUERY}" tesa-mongodb sh -c 'exec mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" \
+      -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin "${DB:-tesa_iot}" --eval "$JS"' 2>/dev/null
+}
+
+device_group() {  # query-output  group  title  fix
+  local ids
+  ids="$(sed -n "s/^$2 //p" <<< "$1")"
+  if [ -z "${ids}" ]; then say "  $3: none"; return 0; fi
+  say "  $3: $(wc -l <<< "${ids}" | tr -d ' ')"
+  say "    Fix: $4"
+  sed 's/^/      /' <<< "${ids}"
+}
+
+device_report() {  # target-version
+  local out
+  say "Devices that ${RULES_RELEASE} treats differently:"
+  if ! out="$(device_query "$1")" || ! grep -qx END <<< "${out}"; then
+    say "  They could not be checked (the running database did not answer); the upgrade does not depend on it."
+    say "  See \"From 1.5.2 or earlier\" in docs/en/upgrade.md."
+  else
+    device_group "${out}" PASSWORD "server-TLS devices without a password" \
+      "reset the password of each in the console and set it on the device; until then it is refused."
+    device_group "${out}" RESERVED "device ids reserved in this release" \
+      "create each device again under another id and move the hardware to it."
+    device_group "${out}" PARENT "devices with child devices whose type is not gateway" \
+      "set the type of each to gateway; until then it cannot register new children."
+  fi
+  say ""
+}
+
+# ADMIN_BYPASS_RATE_LIMIT=true was the old default. The last line of a key wins.
+BYPASS_KEY='^[[:space:]]*(export[[:space:]]+)?ADMIN_BYPASS_RATE_LIMIT[[:space:]]*='
+BYPASS_MARK=.git/upgrade-bypass-was-on   # this upgrade turned it off; going back turns it on
+admin_bypass_is_on() {
+  local value
+  value="$({ grep -E "${BYPASS_KEY}" .env || true; } | tail -n1 | sed 's/^[^=]*=//; s/[[:space:]]#.*//' |
+    tr -d "\"' \t\r")"
+  grep -qix true <<<"${value}"
+}
+set_admin_bypass() {  # true|false
+  local file new
+  file="$(readlink -f .env)"; new="${file}.upgrade"
+  cp -p "${file}" "${new}" && sed -E "s/(${BYPASS_KEY}).*/\1$1/" "${file}" > "${new}" &&
+    chmod 600 "${new}" && mv "${new}" "${file}"
+}
+turn_off_admin_bypass() {  # from  to
+  local copy
+  crosses_rules "$1" "$2" && admin_bypass_is_on || return 0
+  copy="backups/env-before-$2-$(date +%Y%m%d-%H%M%S)"
+  mkdir -p backups && (umask 077 && cp .env "${copy}") && chmod 600 "${copy}" &&
+    : > "${BYPASS_MARK}" && set_admin_bypass false || return 1
+  say "  .env: ADMIN_BYPASS_RATE_LIMIT was true, now false; to turn it back on set it to true and run: make up (old file: ${copy})"
+}
+
 # --- what must be true before anything changes -------------------------------
 check_files() {  # target-version
   local changed
@@ -237,9 +325,12 @@ To go back, follow \"Rolling back\" in docs/en/upgrade.md with ${BACKUP}. Log: $
   KEEP_LOCAL=1
   git checkout -q "${FROM_REF}" || die "could not check out ${FROM}. Run again: bash .git/upgrade.sh"
   broker_retire
+  if [ -f "${BYPASS_MARK}" ]; then
+    set_admin_bypass true || say "  .env was not changed back: ADMIN_BYPASS_RATE_LIMIT stays false."
+  fi
   if bring_up "${FROM_REF}" "v${TO}"; then
     broker_data_back
-    rm -f "${STATE}"
+    rm -f "${STATE}" "${BYPASS_MARK}"
     die "this installation is back on ${FROM}. Backup taken before the upgrade: ${BACKUP}
 Why it failed: ${LOG}"
   fi
@@ -262,8 +353,10 @@ upgrade() {
     save_state apply
   fi
   add_env_keys "${FROM_REF}"
+  turn_off_admin_bypass "${FROM}" "${TO}" ||
+    say "  .env was not changed: set ADMIN_BYPASS_RATE_LIMIT=false in it yourself."
   bring_up "v${TO}" "${FROM_REF}" || go_back
-  rm -f "${STATE}"
+  rm -f "${STATE}" "${BYPASS_MARK}"
   say ""
   say "Upgraded to ${TO}. Backup of ${FROM}: ${BACKUP}"
   say "What to know after this upgrade: docs/en/upgrade.md"
@@ -318,7 +411,10 @@ main() {
     say "What changes up to ${target}:"
     changes "${current}" "${target}"
     say ""
-    if [ "${mode}" = check ]; then say "To upgrade: make upgrade"; return 0; fi
+    if [ "${mode}" = check ]; then
+      ! crosses_rules "${current}" "${target}" || device_report "${target}"
+      say "To upgrade: make upgrade"; return 0
+    fi
     FROM="${current}"; TO="${target}"; PHASE=apply; BACKUP=""
     FROM_REF="$(git rev-parse HEAD)"
     [ "$(tr -d '[:space:]' < VERSION.txt)" = "${current}" ] || FROM_REF="$(git rev-parse "v${current}^{commit}")"
@@ -333,6 +429,7 @@ main() {
       say "This upgrade changes stored data and is NOT undone by itself if it fails:"
       irreversible "${FROM}" "${TO}"
     fi
+    ! crosses_rules "${FROM}" "${TO}" || device_report "${TO}"
     if [ "${YES:-}" != 1 ]; then
       [ -t 0 ] || die "no terminal to ask on; use: make upgrade YES=1"
       printf 'Upgrade %s -> %s now? Readings sent while it runs can be lost. [y/N] ' "${FROM}" "${TO}"
@@ -347,6 +444,7 @@ main() {
     if kill -0 "$(cat .git/upgrade.lock/pid 2>/dev/null)" 2>/dev/null; then die "an upgrade is already running."; fi
   }
   RESUME="${resume}"
+  [ "${resume}" = 1 ] || rm -f "${BYPASS_MARK}"
   echo $$ > .git/upgrade.lock/pid
   trap 'rm -rf .git/upgrade.lock' EXIT
   trap 'printf "\nupgrade: interrupted. Run again to go on: bash .git/upgrade.sh\n" >&2; exit 130' INT TERM HUP

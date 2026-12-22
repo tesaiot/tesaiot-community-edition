@@ -28,6 +28,7 @@ import sys
 import types
 
 import pytest
+from loading import Api
 
 flask = pytest.importorskip('flask')
 pytest.importorskip('jsonschema')
@@ -111,10 +112,7 @@ class TestTheIdCannotBeRegistered:
 
     @pytest.fixture(scope='class')
     def validation(self):
-        spec = importlib.util.spec_from_file_location('validation_under_test', os.path.join(_API_DIR, 'utils', 'validation.py'))
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        return module
+        return Api('ce_api_reserved_prefix').load('utils.validation')
 
     @pytest.mark.parametrize('device_id', ['tesa_mqtt_scene', 'tesa_mqtt_', 'TESA_MQTT_scene', 'Tesa_Mqtt_x1'])
     def test_the_reserved_prefix_is_refused(self, validation, device_id):

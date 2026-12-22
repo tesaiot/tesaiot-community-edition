@@ -25,7 +25,7 @@ from ..core import access_guard
 from ..core.record_scope import reaches_device
 from ..core.auth import require_auth, require_role
 from ..core.database import get_db, get_vault
-from ..core.rbac import Permission, require_permission
+from ..core.rbac import RBAC, Permission, require_permission
 from ..services.audit_service import audit_log, AuditAction
 from ..services.certificate_service import (
     get_device_certificate_info,
@@ -60,6 +60,7 @@ from ..services.key_provisioning_service import (
 from ..services.key_escrow_service import key_escrow_service
 from ..services.vault_key_service import vault_key_service
 from ..utils.data_fixes import fix_certificate_data
+from ..utils.device_view import public_device_view
 from ..services.certificate_service import validate_external_csr, sign_device_csr, ValidationError
 
 logger = logging.getLogger(__name__)
@@ -114,9 +115,14 @@ def get_device_certificate(device_id):
         
         if not cert_info:
             return jsonify({'error': 'Device not found'}), 404
-        
+
+        if isinstance(cert_info.get('certificate'), dict):
+            # the stored certificate record
+            shown = public_device_view({'certificate_info': cert_info['certificate']})
+            cert_info = {**cert_info, 'certificate': shown['certificate_info']}
+
         return jsonify(cert_info), 200
-        
+
     except Exception as e:
         logger.error(f"Error getting certificate info: {e}")
         return jsonify({'error': 'Failed to retrieve certificate info'}), 500
@@ -525,6 +531,9 @@ def manage_auto_renewal():
             return jsonify({'error': 'Failed to retrieve settings'}), 500
     
     else:  # POST
+        # the settings cover every certificate of the organization
+        if not RBAC.has_permission(g.current_user.get('role'), Permission.CERTIFICATE_CREATE):
+            return jsonify({'error': 'Insufficient permissions', 'code': 'AUTH_FORBIDDEN'}), 403
         try:
             data = request.get_json()
             
@@ -549,6 +558,7 @@ def manage_auto_renewal():
 
 @certificates_bp.route('/auto-renewal/trigger', methods=['POST'])
 @require_auth
+@require_permission(Permission.CERTIFICATE_CREATE)
 def trigger_renewal():
     """
     Manually trigger certificate auto-renewal check.

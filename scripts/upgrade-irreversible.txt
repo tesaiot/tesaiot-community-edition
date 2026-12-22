@@ -1,3 +1,6 @@
 # Releases whose data changes cannot be undone by going back to the older code.
 # One per line: <version> <what changes>. make upgrade says so before it starts and
 # does not go back by itself if such an upgrade fails.
+1.5.3 Stored device records are brought to a new format when the API starts. Going back to older code does not restore the earlier format: restore the backup to go back.
+1.5.3 Private keys the platform generated are kept in Vault. An older release may not look for them there: restore the backup to go back.
+1.5.3 Some devices need attention after this upgrade. make upgrade lists them before it starts, with what to do for each.

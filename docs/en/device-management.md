@@ -95,15 +95,15 @@ The certificate is issued from the Vault PKI `iot-device-ecc` / `device-cert` /
 The password is validated by EMQX via the API auth webhook on the serverTLS
 listener (`:8884`).
 
-### 3.3 API key (HTTPS telemetry via APISIX)
+### 3.3 API key (HTTPS telemetry)
 
 | Method & path | Purpose |
 |---------------|---------|
 | `POST /api/v1/devices/<id>/regenerate-api-key` | (Re)issue the device API key. |
 
-The key is presented as `X-API-Key` to APISIX, which applies a route-level
-rate limit (shared, not per-device in standalone mode) and forwards to the API,
-where the key is validated. There is no per-key rate limit.
+The device sends the key as `X-API-Key` to `POST /api/v1/telemetry` on `443`.
+nginx limits `/api/` per client address and the API validates the key. There is
+no per-key rate limit.
 
 A device key sends for its own device. A standard API key that names no device
 can send readings for **any device of its organization**, and for no device of
@@ -146,26 +146,26 @@ You can mix modes across the fleet. See
 
 ### MQTT (preferred)
 Publish to a device-scoped topic; the broker authorizes via the API ACL webhook
-and the bridge forwards it to TimescaleDB:
+and the bridge forwards it to TimescaleDB. The client ID (`-i`) must be the device ID; without it the broker answers `not authorised`.
 
 ```bash
 # mTLS
-mosquitto_pub -h <DOMAIN> -p 8883 \
+mosquitto_pub -h <DOMAIN> -p 8883 -i sensor-01 \
   --cafile ca-bundle.pem --cert device-cert.pem --key device-key.pem \
   -t "devices/sensor-01/telemetry" -m '{"temperature":23.5}'
 
 # serverTLS (username/password)
-mosquitto_pub -h <DOMAIN> -p 8884 --cafile ca-bundle.pem \
-  -u sensor-01 -P "<device-password>" \
+mosquitto_pub -h <DOMAIN> -p 8884 -i sensor-01 --cafile ca-bundle.pem \
+  -u sensor-01 -P '<device-password>' \
   -t "devices/sensor-01/telemetry" -m '{"temperature":23.5}'
 ```
 
 ### HTTPS
 ```bash
-# Via APISIX with an API key
-curl -k -X POST https://<DOMAIN>:9443/api/v1/devices/sensor-01/telemetry \
+# With an API key (nginx, 443)
+curl --cacert ca-bundle.pem -X POST https://<DOMAIN>/api/v1/telemetry \
   -H "X-API-Key: <device-api-key>" -H 'Content-Type: application/json' \
-  -d '{"temperature":23.5}'
+  -d '{"device_id":"sensor-01","data":{"temperature":23.5}}'
 
 # Via nginx mTLS ingest with a client certificate
 curl --cert device-cert.pem --key device-key.pem --cacert ca-bundle.pem \
@@ -173,6 +173,12 @@ curl --cert device-cert.pem --key device-key.pem --cacert ca-bundle.pem \
   -H 'Content-Type: application/json' \
   -d '{"device_id":"sensor-01","data":{"temperature":23.5}}'
 ```
+
+The body needs both `device_id` and `data`, and `device_id` must be the device
+the key belongs to. Send API-key telemetry to `443`: the APISIX gateway on
+`9443` answers `401` to a device key on the telemetry paths.
+
+**Which CA file.** `443`, `9443` and `9444` are verified with the server's CA, `config/tls/ca-bundle.pem` on the server (copy it to the device as `ca-bundle.pem`). The `ca-chain.pem` / `ca-root.pem` inside a device bundle is for MQTT (`8883`/`8884`) only and does not verify HTTPS. If you have replaced the server certificate, use the CA that issued it.
 
 ### The time of a reading
 

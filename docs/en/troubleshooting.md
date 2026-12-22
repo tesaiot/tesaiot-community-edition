@@ -116,9 +116,9 @@ Common causes: a dependency (Mongo/Timescale/Redis/Vault) not healthy yet
 The healthcheck hits `http://localhost:5566/api/v1/health`.
 
 **Login returns 429 (rate limited)**
-Per-IP login limiting kicked in. Wait, or restart the API
-(`docker compose restart api`) to clear it. The bootstrap admin bypasses it when
-`ADMIN_BYPASS_RATE_LIMIT=true`.
+Too many wrong passwords: 5 for one account from one address, or 100 from one address
+over all accounts, in 15 minutes. Wait as long as the message says, or clear the counts
+with `make restart s=redis`.
 
 ---
 

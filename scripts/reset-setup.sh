@@ -24,8 +24,9 @@ env_set() {  # key value   (same portable in-place edit as init-vault-pki.sh)
   val="${val//|/\\|}"
   val="${val//&/\\&}"
   if grep -qE "^${key}=" "${ENV_FILE}"; then
-    sed "s|^${key}=.*|${key}=${val}|" "${ENV_FILE}" > "${ENV_FILE}.tmp" \
-      && mv "${ENV_FILE}.tmp" "${ENV_FILE}"
+    # Written under umask 077 and kept 0600.
+    ( umask 077; sed "s|^${key}=.*|${key}=${val}|" "${ENV_FILE}" > "${ENV_FILE}.tmp" ) \
+      && mv "${ENV_FILE}.tmp" "${ENV_FILE}" && chmod 600 "${ENV_FILE}"
   else
     printf "%s=%s\n" "${key}" "${val}" >> "${ENV_FILE}"
   fi

@@ -188,7 +188,8 @@ def login():
             if locked:
                 logger.warning(f"Account lockout active for {email}")
                 return rate_limit_response(
-                    'Account temporarily locked after too many failed login attempts.',
+                    'Account temporarily locked after too many failed sign-ins. '
+                    f'Try again in {max(1, -(-lock_retry_after // 60))} min.',
                     lock_retry_after,
                     code='ACCOUNT_LOCKED'
                 )

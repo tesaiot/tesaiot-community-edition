@@ -68,3 +68,23 @@ export function isSameSiteHost(hostname: string, self: string = currentHost()): 
   const bare = base.slice(1); // 'acme.com'
   return hostname === bare || hostname.endsWith(base); // base already has the leading dot
 }
+
+/** The post-sign-in `redirect` value to use, or null for the default page. */
+export function safeRedirectTarget(raw: string | null | undefined, self: string = currentHost()): string | null {
+  if (typeof raw !== 'string' || raw.length === 0) return null;
+  if (/[\u0000-\u0020\u007f-\u009f\\]/.test(raw)) return null;
+
+  if (raw.startsWith('/')) {
+    return raw.startsWith('//') ? null : raw;
+  }
+
+  if (!/^https?:\/\/[^/?#]/i.test(raw)) return null;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    if (!isSameSiteHost(url.hostname, self)) return null;
+    return raw;
+  } catch {
+    return null;
+  }
+}

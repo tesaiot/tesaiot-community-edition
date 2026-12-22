@@ -30,11 +30,32 @@ from ..services.mqtt_auth_service import (
     get_mqtt_auth_stats
 )
 from ..core.database import get_db, get_vault
+from ..utils.reserved_names import is_internal_client_id, is_platform_service_name
 
 logger = logging.getLogger(__name__)
 
 # Create Blueprint
 emqx_auth_bp = Blueprint('emqx_auth', __name__, url_prefix='/api/v1/emqx')
+
+def _is_internal_service_client(client_id, username=''):
+    """Whether a broker client is one of the platform's own services."""
+    if not is_internal_client_id(client_id):
+        return False
+    if is_platform_service_name(username):
+        # names reserved for platform services
+        return True
+    try:
+        db = get_db()
+        for name in {client_id, client_id.lower(), username or '', (username or '').lower()} - {''}:
+            if db.devices.find_one({'device_id': name}):
+                logger.warning(f"ACL: client {client_id!r} (username {username!r}) is a registered device; "
+                               f"it gets the ordinary device ACL")
+                return False
+    except Exception as e:
+        logger.error(f"ACL: could not check the device registry for {client_id!r}: {type(e).__name__}")
+        return False
+    return True
+
 
 def _redact_webhook_payload(data):
     """Return a copy of a webhook payload safe for logging.
@@ -221,23 +242,9 @@ def emqx_acl_webhook():
         
         logger.info(f"EMQX ACL request: client={client_id}, action={action}, topic={topic}")
         
-        # Check if it's an internal service account
-        internal_service_patterns = [
-            'mqtt-bridge',
-            'service-mqtt-bridge',
-            'grafana-mqtt',
-            'analytics-service',
-            'tesa-protected-update-service',
-            'protected-update-service',
-            'protected-update',
-            # OTA Phase 2: MQTT Chunk-based Transfer (Added: 2026-01-05)
-            'ota-mqtt-publisher',
-            'tesa-ota-service',
-            'ota-service'
-        ]
-        
-        is_internal_service = any(client_id.startswith(pattern) for pattern in internal_service_patterns)
-        
+        # one of the platform's own broker clients
+        is_internal_service = _is_internal_service_client(client_id, username)
+
         # There is no "API token client" here. An earlier version let any username that
         # started with `tesa_mqtt_` subscribe to every device's telemetry. CE has no
         # service that issues such tokens, and the only thing the branch looked at was

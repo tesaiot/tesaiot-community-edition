@@ -334,9 +334,8 @@ class RBAC:
 
     @staticmethod
     def holds_device(user: dict, device: dict) -> bool:
-        """An organization user changes only devices they created or own, as
-        with editing and deleting; other roles are decided elsewhere."""
-        if user.get('role') != 'org_user':
+        """Whether an organization user or a device account holds this device."""
+        if user.get('role') not in ('org_user', 'device'):
             return True
         mine = {str(user.get('_id') or ''), user.get('email')} - {'', None}
         return (device.get('created_by') in mine

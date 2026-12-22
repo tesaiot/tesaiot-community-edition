@@ -46,12 +46,6 @@ export function ChangePasswordPage() {
     searchParams.get('code') ||
     searchParams.get('token_hash');
 
-  console.log('Reset token from URL:', token);
-  console.log(
-    'All search parameters:',
-    Object.fromEntries(searchParams.entries()),
-  );
-
   // Process Supabase recovery token
   useEffect(() => {
     // This automatically processes the token in the URL
@@ -78,7 +72,6 @@ export function ChangePasswordPage() {
       hashParams.get('token_hash');
 
     if (hashToken && !token) {
-      console.log('Found token in URL hash fragment:', hashToken);
       // Optionally, you could update the state or reload the page with the token as a query param
     }
   }, [token]);

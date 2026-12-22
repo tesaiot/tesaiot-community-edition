@@ -73,13 +73,17 @@ consumers:
 > APISIX consumers in standalone mode. To get true per-device gateway consumers
 > you must run APISIX with an etcd control plane (out of scope for the CE).
 
-Send telemetry through the gateway:
+A device key cannot send telemetry through this gateway: `9443` answers `401` on
+the telemetry paths, because its `key-auth` knows only the keys declared in
+`apisix.yaml`. Send it to nginx on `443`:
 
 ```bash
-curl -k -X POST https://<DOMAIN>:9443/api/v1/devices/sensor-01/telemetry \
+curl --cacert ca-bundle.pem -X POST https://<DOMAIN>/api/v1/telemetry \
   -H "X-API-Key: <device-api-key>" -H 'Content-Type: application/json' \
-  -d '{"temperature": 23.5}'
+  -d '{"device_id":"sensor-01","data":{"temperature":23.5}}'
 ```
+
+**Which CA file.** `443`, `9443` and `9444` are verified with the server's CA, `config/tls/ca-bundle.pem` on the server (copy it to the device as `ca-bundle.pem`). The `ca-chain.pem` / `ca-root.pem` inside a device bundle is for MQTT (`8883`/`8884`) only and does not verify HTTPS. If you have replaced the server certificate, use the CA that issued it.
 
 ---
 

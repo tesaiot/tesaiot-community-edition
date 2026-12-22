@@ -149,14 +149,17 @@ function App() {
 
   // Update API config when the token changes
   useEffect(() => {
-    if (jwt) {
-      configureApi({ token: jwt });
-    }
+    configureApi({ token: jwt });
   }, [jwt]);
 
-  // Fetch devices on mount
+  // Fetch devices once there is a token, and again when it changes
   useEffect(() => {
     async function loadDevices() {
+      if (!jwt) {
+        setDevices([]);
+        setError('Paste a token above to load devices');
+        return;
+      }
       try {
         setError(null);
         const deviceList = await fetchDevices();
@@ -172,7 +175,7 @@ function App() {
     }
 
     loadDevices();
-  }, []);
+  }, [jwt]);
 
   // Fetch telemetry data
   const handleFetchData = useCallback(async () => {
@@ -228,13 +231,13 @@ function App() {
 
           <div style={styles.formGrid}>
             <div style={styles.formGroup}>
-              <label style={styles.label}>JWT (optional)</label>
+              <label style={styles.label}>JWT</label>
               <input
                 type="password"
                 style={styles.input}
                 value={jwt}
                 onChange={(e) => setJwt(e.target.value)}
-                placeholder="paste a token, or set VITE_ADMIN_EMAIL/PASSWORD"
+                placeholder="paste a token"
               />
             </div>
 
@@ -342,8 +345,8 @@ function App() {
               time range selector, anomaly markers.
             </p>
             <p style={{ marginTop: 8 }}>
-              <strong>Signing in:</strong> set VITE_ADMIN_EMAIL and VITE_ADMIN_PASSWORD and the
-              app logs in for you, or paste a JWT above.
+              <strong>Signing in:</strong> paste a JWT above. It stays in this page&apos;s
+              memory and is not stored.
             </p>
           </div>
         </div>

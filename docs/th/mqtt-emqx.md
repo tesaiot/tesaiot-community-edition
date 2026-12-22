@@ -93,13 +93,15 @@ EMQX (8885 serverTLS ภายใน) -> mqtt-bridge -> API (5566 ภายใ�
 
 ## การ publish telemetry
 
+client ID (`-i`) ต้องเป็น device ID ถ้าไม่ใส่ broker จะตอบ `not authorised`
+
 ### serverTLS (พอร์ต 8884)
 
 ```bash
 mosquitto_pub \
-  -h localhost -p 8884 \
+  -h localhost -p 8884 -i dev-001 \
   --cafile ca-bundle.pem \
-  -u <device-username> -P <device-password> \
+  -u <device-username> -P '<device-password>' \
   -t "devices/dev-001/telemetry" \
   -m '{"temp": 25.4}'
 ```
@@ -108,7 +110,7 @@ mosquitto_pub \
 
 ```bash
 mosquitto_pub \
-  -h localhost -p 8883 \
+  -h localhost -p 8883 -i dev-001 \
   --cafile ca-bundle.pem \
   --cert device-cert.pem \
   --key device-key.pem \

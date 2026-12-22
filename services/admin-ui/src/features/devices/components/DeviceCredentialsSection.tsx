@@ -42,6 +42,7 @@ import { CertificateGenerationDialog } from './CertificateGenerationDialog';
 import { tesaApi } from '@/services/api/tesaApi';
 import { deviceService } from '../services/deviceService';
 import { useAuth } from '@/hooks/useAuth';
+import { mayOperateDevices } from '@/auth/lib/roles';
 import authFetch from '@/utils/auth-fetch';
 import { EnterpriseOnlyBadge } from '@/components/common/EnterpriseOnly';
 
@@ -59,6 +60,7 @@ export const DeviceCredentialsSection: React.FC<DeviceCredentialsProps> = ({
 }) => {
   const { user: currentUser } = useAuth();
   const isHighRole = ['org_admin', 'organization_admin', 'admin', 'super_admin'].includes(currentUser?.role || '');
+  const mayRenewCredentials = mayOperateDevices(currentUser?.role);
 
   // Public endpoints for the display/copy snippets are derived from the host
   // the UI is served from (domain-agnostic self-host) instead of hardcoded
@@ -1037,17 +1039,24 @@ function publishTelemetry(data) {
                       <p className="text-sm text-orange-700 dark:text-orange-300">
                         Password was only shown during device creation and cannot be retrieved
                       </p>
+                      {!mayRenewCredentials && (
+                        <p className="text-xs text-muted-foreground">
+                          Only an operator or administrator can reset it.
+                        </p>
+                      )}
                     </div>
                     <div className="flex items-center gap-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setShowPasswordResetDialog(true)}
-                        className="bg-white hover:bg-orange-50"
-                      >
-                        <Lock className="h-4 w-4 mr-1" />
-                        Reset Password
-                      </Button>
+                      {mayRenewCredentials && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setShowPasswordResetDialog(true)}
+                          className="bg-white hover:bg-orange-50"
+                        >
+                          <Lock className="h-4 w-4 mr-1" />
+                          Reset Password
+                        </Button>
+                      )}
                       <AlertCircle className="h-5 w-5 text-orange-600" />
                     </div>
                   </div>
@@ -1070,15 +1079,17 @@ function publishTelemetry(data) {
                       >
                         {copiedField === 'API Key' ? <CheckCircle className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                       </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={regenerateApiKey}
-                        disabled={isRegenerating}
-                        title={!apiKeyInfo ? "Generate API key for this device" : "Regenerate API key"}
-                      >
-                        <RefreshCw className={`h-4 w-4 ${isRegenerating ? 'animate-spin' : ''}`} />
-                      </Button>
+                      {mayRenewCredentials && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={regenerateApiKey}
+                          disabled={isRegenerating}
+                          title={!apiKeyInfo ? "Generate API key for this device" : "Regenerate API key"}
+                        >
+                          <RefreshCw className={`h-4 w-4 ${isRegenerating ? 'animate-spin' : ''}`} />
+                        </Button>
+                      )}
                     </div>
                   </div>
                   {apiKeyInfoLoading ? (
@@ -1093,11 +1104,9 @@ function publishTelemetry(data) {
                         variant="outline"
                         size="sm"
                         onClick={() => {
+                          // Only hides the key. The parent's callback regenerates, which would
+                          // replace the key that was just copied.
                           setNewlyGeneratedApiKey(null);
-                          // Now safe to refresh device data from parent
-                          if (onRegenerateApiKey) {
-                            onRegenerateApiKey();
-                          }
                         }}
                         className="text-xs"
                       >
@@ -1115,11 +1124,20 @@ function publishTelemetry(data) {
                       </div>
                     </div>
                   ) : (
-                    <p className="text-sm text-yellow-600">No API key generated - Click regenerate button to create one</p>
+                    <p className="text-sm text-yellow-600">
+                      {mayRenewCredentials
+                        ? 'No API key generated - Click regenerate button to create one'
+                        : 'No API key generated'}
+                    </p>
                   )}
                   <p className="text-xs text-muted-foreground mt-2">
                     Use this API key in X-API-Key header for HTTPS REST API calls
                   </p>
+                  {!mayRenewCredentials && (
+                    <p className="text-xs text-muted-foreground">
+                      Only an operator or administrator can generate or replace this key.
+                    </p>
+                  )}
                 </div>
               )}
 

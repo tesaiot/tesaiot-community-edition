@@ -25,6 +25,7 @@ from ..core.exceptions import (
     ValidationError,
     NotFoundError
 )
+from ..utils.device_view import public_device_view
 
 # Create blueprint
 device_groups_bp = Blueprint('device_groups', __name__, url_prefix='/api/v1')
@@ -262,7 +263,7 @@ class DeviceGroupsService:
             device['_id'] = str(device['_id'])
 
         return {
-            'devices': devices,
+            'devices': [public_device_view(device) for device in devices],
             'total': total,
             'limit': limit,
             'offset': offset

@@ -19,12 +19,14 @@ from datetime import datetime
 import os
 from bson import ObjectId
 from ..core.auth import require_auth
+from ..core.access_guard import PUBLIC_FILES
 from ..core.rbac import RBAC
 from ..core.database import get_vault_client
 from ..services.public_key import device_sealer, key_policy, private_key_delivery, usable_public_key
 from ..services.certificate_service import _build_mqtt_client_config_header_full, download_certificate_file as svc_download_certificate_file
 from ..services.vault_certificate_storage_service import vault_certificate_storage_service
 from ..services.vault_private_key_storage_service import vault_private_key_storage_service
+from ..services import private_key_custody
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +81,10 @@ def download_certificate_component(device_id, download_type):
                 g.current_user.get('email'), device_id, device.get('organization_id')
             )
             return jsonify({'error': 'Access denied'}), 403
+
+        # Files other than the public ones are for the holder of the device
+        if download_type not in PUBLIC_FILES and not RBAC.holds_device(g.current_user, device):
+            return jsonify({'error': 'Access denied', 'code': 'NOT_DEVICE_HOLDER'}), 403
 
         # Determine if device is Trust M (allows starter bundle without platform certificate)
         auth_mode = str(device.get('auth_mode', 'mtls')).lower()
@@ -376,12 +382,18 @@ def download_certificate_component(device_id, download_type):
         except Exception as e:
             logger.debug(f"Vault KV v2 private key retrieval failed for {device_id}: {e}")
 
-        # BACKWARD COMPATIBILITY: Try private key from device record (legacy)
-        try:
-            if not is_csr_device and not private_key:
-                private_key = device.get('private_key')
-        except Exception:
-            private_key = None
+        # A key kept in the device row is the newest one (the key store did not take it)
+        if not is_csr_device and device.get('private_key'):
+            private_key = device.get('private_key')
+
+        issued = cert_data.get('certificate_pem') or cert_data.get('certificate') if isinstance(cert_data, dict) else cert_data
+        if isinstance(issued, bytes):
+            issued = issued.decode('utf-8', 'replace')
+        if not isinstance(issued, str):
+            issued = ''
+        if download_type not in PUBLIC_FILES and private_key \
+                and not private_key_custody.key_fits_certificate(private_key, issued):
+            return jsonify(private_key_custody.KEY_MISMATCH), 409
 
         # Get MQTT broker certificate (for client to validate server)
         try:
@@ -801,7 +813,7 @@ def get_certificate_info(device_id):
         has_private_key = False
         if not is_csr_device:
             try:
-                has_private_key = bool(device.get('private_key'))
+                has_private_key = private_key_custody.has_key(device)   # in the row or in Vault
                 if not has_private_key:
                     latest = db.device_certificates.find_one(
                         {'device_id': device_id},

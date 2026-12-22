@@ -7,6 +7,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.3] - 2026-12-23
+
+A security fix and hardening release: upgrading is recommended for every installation.
+Run `make upgrade` ([docs/en/upgrade.md](docs/en/upgrade.md)). Before it starts, it lists
+the devices that need your attention. (`make update` of 1.5.2 or earlier does not list them: use
+`make upgrade`.) It changes stored data, so a failed upgrade is not
+undone by itself (`scripts/upgrade-irreversible.txt`). After upgrading, set new device
+passwords, API keys and device certificates, and change the administrator password.
+
+### Security
+
+- Security fixes and hardening in sign-in, account permissions, broker permissions,
+  credential storage and the default configuration.
+
+### Changed
+
+- After upgrading, `make upgrade` lists devices that need a new password.
+- Reading or updating a device answers its public fields. A password or key is shown once,
+  when it is created or reset.
+- Credential actions, bundle downloads and key downloads follow the account's role and the
+  holder of the device.
+- Changing a device's status, organization API keys and certificate auto-renewal settings
+  follow role permissions, and the console offers actions to the roles that may use them.
+- Switching a device to server TLS shows its password once when a new one is made.
+- Names of child devices registered by a gateway are plain text.
+- Names reserved for platform services cannot be used as device ids.
+- Sign-in limits count wrong passwords only: 5 for one account from one address, and 100
+  from one address over all accounts, in 15 minutes (`LOGIN_MAX_FAILURES_PER_ACCOUNT`,
+  `LOGIN_MAX_FAILURES_PER_IP`, `LOGIN_FAILURE_WINDOW`). A successful sign-in clears the
+  count of that account. The refusal says how long to wait.
+- Child devices are registered by a device of type `gateway`, up to 500 for each
+  (`GATEWAY_MAX_CHILD_DEVICES`).
+- `ADMIN_BYPASS_RATE_LIMIT` is `false` by default, and `make upgrade` sets it so, keeping a
+  copy of `.env`.
+- `make up` keeps `.env` readable by its owner only.
+- The React dashboard example signs in with a pasted token and listens on 127.0.0.1.
+
+### Fixed
+
+- Adding a device in the console no longer fails with a server error on a new install.
+- The HTTPS + mTLS bundle and the other key downloads made by the certificate service
+  include the device's private key, where key retention is on.
+- A key download answers with a message to issue a new certificate when the key on record
+  is not the one of the current certificate.
+- Hiding a newly generated device API key in the console no longer generates another one.
+- "Download All" for a device certificate saves the certificate, CA chain and key files, or
+  says which one is missing.
+- The documented HTTPS telemetry address, the `mosquitto_pub` examples and the notes on
+  which CA file to use are corrected.
+
 ## [1.5.2] - 2026-12-22
 
 A small patch release on top of 1.5.1. To upgrade from 1.5.1, run `make update` and

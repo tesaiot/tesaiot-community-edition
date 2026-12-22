@@ -157,6 +157,9 @@ def web(modules, monkeypatch):
     app = flask.Flask('codes')
     app.register_blueprint(otp.otp_auth_bp)
     client = app.test_client()
+    # the gateway is named here, so the answer does not rest on the networks of the machine running the test
+    monkeypatch.setenv('TRUSTED_PROXY_CIDRS', '172.19.0.0/16')
+    monkeypatch.setitem(otp.get_proxy_client_ip.__globals__, '_trusted_proxy_networks_cache', None)
 
     def post(route, headers=None, **body):
         # as behind the gateway: the peer is nginx, which names the client

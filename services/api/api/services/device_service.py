@@ -44,6 +44,7 @@ from api.tolerance_methods.retry import (
 from api.tolerance_methods.validation import (
     validate_device_id, sanitize_string, ValidationError
 )
+from ..utils.reserved_names import RESERVED_DEVICE_ID_PREFIXES, is_platform_service_name
 
 logger = logging.getLogger(__name__)
 
@@ -227,7 +228,8 @@ def get_devices_for_user(user):
             # Include auth_mode field
             'auth_mode': device.get('auth_mode', device.get('auth_type', 'mtls')),
             # Include API key status (but not the key itself for security)
-            'has_api_key': bool(device.get('api_key') or device.get('https_api_key')),
+            'has_api_key': bool(device.get('api_key_hint') or device.get('api_key_hash')
+                                or device.get('api_key') or device.get('https_api_key')),
             'consumer_name': device.get('consumer_name', device.get('https_consumer_name', '')),
             # CRITICAL: Include CSR fields for frontend detection
             'certificate_generation_method': device.get('certificate_generation_method'),
@@ -288,6 +290,9 @@ def validate_device_input(data):
     if 'device_id' in data and data['device_id']:
         if not validate_device_id(data['device_id']):
             errors.append("Invalid device ID format")
+        elif (str(data['device_id']).lower().startswith(RESERVED_DEVICE_ID_PREFIXES)
+              or is_platform_service_name(data['device_id'])):
+            errors.append("This device ID is reserved for a platform service")
     
     if errors:
         raise ValidationError(f"Invalid device data: {'; '.join(errors)}")
@@ -372,6 +377,7 @@ def create_device(data, user):
         protocols = [protocols.lower()]
     else:
         protocols = [p.lower() for p in protocols]
+    https_only = 'https' in protocols and not {'mqtt', 'mqtts'} & set(protocols)
     
     # Generate API key for ALL devices (unified access through APISIX)
     # This ensures both mTLS and server-TLS devices can access HTTPS endpoints
@@ -399,18 +405,18 @@ def create_device(data, user):
             error_msg = api_key_result.get('error', 'Unknown error')
             logger.error(f"Failed to create device consumer: {error_msg}")
             # For HTTPS-only devices, this is critical
-            if 'https' in protocols and 'mqtt' not in protocols:
+            if https_only:
                 raise Exception(f"Failed to generate API key for HTTPS-only device: {error_msg}")
             # For other devices, log warning but continue (they can still use MQTT)
             else:
                 logger.warning(f"Device {device_id} created without API key - MQTT access still available")
     except ImportError as e:
         logger.error(f"Failed to import device_auth_service: {e}")
-        if 'https' in protocols and 'mqtt' not in protocols:
+        if https_only:
             raise Exception("Device auth service not available for HTTPS-only device")
     except Exception as e:
         logger.error(f"Failed to generate API key for device {device_id}: {e}")
-        if 'https' in protocols and 'mqtt' not in protocols:
+        if https_only:
             raise Exception(f"Failed to generate API key for HTTPS-only device: {e}")
     
     # Prepare metadata - ensure certificate_algorithm is preserved
@@ -649,28 +655,28 @@ def create_device(data, user):
     
     # Add MQTT password for server_tls devices
     if mqtt_password and password_hash:
-        # Store the hash, not the plaintext
+        # The password is in the creation response.
         device['password_hash'] = password_hash
         device['password_algorithm'] = 'argon2id' if 'argon2' in password_hash else 'bcrypt'
         device['password_created_at'] = datetime.utcnow()
-        
-        # Keep plaintext temporarily ONLY for the creation response
-        device['mqtt_password'] = mqtt_password
-        logger.info(f"Storing hashed MQTT password for server_tls device {device_id} (plaintext will be available only during creation)")
-        # Note: The plaintext password is only returned during device creation for security reasons
-    
-    # Add API key for all devices that have one generated
+        logger.info(f"Storing hashed MQTT password for server_tls device {device_id}")
+
+    # The API key is in the creation response.
     if https_api_key:
-        device['https_api_key'] = https_api_key
         device['https_consumer_name'] = https_consumer_name
-        device['api_key'] = https_api_key  # Store as both https_api_key and api_key for compatibility
         device['consumer_name'] = https_consumer_name
-        logger.info(f"Storing API key for device {device_id} (auth_mode: {auth_mode_value}, key will be available only during creation)")
-    
+        device['api_key_hint'] = https_api_key[:20] + '...'
+        logger.info(f"Storing API consumer for device {device_id} (auth_mode: {auth_mode_value})")
+
     # Store device in database
     db.devices.insert_one(device)
-    
-    # Remove the password hash from the response object (keep plaintext for creation response only)
+
+    # From here on `device` is the creation response.
+    device = dict(device)
+    if mqtt_password and password_hash:
+        device['mqtt_password'] = mqtt_password
+
+    # Remove the password hash from the response object
     if 'password_hash' in device:
         del device['password_hash']
     
@@ -701,8 +707,7 @@ def create_device(data, user):
         except Exception as e:
             logger.warning(f"Failed to log MQTT password generation: {e}")
     
-    # API key was already stored in device record above
-    # Ensure it's in the response object for the creation response
+    # shown in the creation response
     if https_api_key:
         device['api_key'] = https_api_key
         device['consumer_name'] = https_consumer_name
@@ -848,15 +853,36 @@ def create_device(data, user):
     
     return device
 
-def update_device(device_id, data, user):
+def _new_device_password():
+    """A new MQTT password and its hash: (password, hash, algorithm)."""
+    try:
+        import sys
+        import os
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))))
+        from security.security_utils import SecurityUtils
+        password = SecurityUtils.generate_secure_password(length=32)
+        return password, SecurityUtils.hash_password(password), 'argon2id'
+    except Exception as e:
+        logger.warning(f"Failed to use SecurityUtils, falling back to bcrypt: {e}")
+    import secrets
+    import string
+    import bcrypt
+    alphabet = string.ascii_letters + string.digits + "!@#$%^&*"
+    password = ''.join(secrets.choice(alphabet) for _ in range(32))
+    return password, bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt(rounds=12)).decode('utf-8'), 'bcrypt'
+
+
+def update_device(device_id, data, user, issued=None):
     """
     Update device information.
-    
+
     Args:
         device_id: Device identifier (can be device_id or MongoDB ObjectId)
         data: Update data
         user: Current user
-        
+        issued: Optional dict that receives a new MQTT password, as
+            ``mqtt_password``, when the update makes one.
+
     Returns:
         bool: True if successful
     """
@@ -917,6 +943,7 @@ def update_device(device_id, data, user):
             # Build update data
             # SECURITY: Never update mqtt_password field - it's only set during device creation
             update_data = {'updated_at': datetime.now()}
+            new_mqtt_password = None
             
             if 'name' in data:
                 update_data['name'] = data['name']
@@ -1009,6 +1036,13 @@ def update_device(device_id, data, user):
                     update_data['auth_type'] = 'api_key'
                     update_data['key_encryption_enabled'] = False
                     update_data['key_registration_status'] = 'not_registered'
+                    if not device.get('password_hash') and not device.get('mqtt_password'):
+                        # A server_tls device without a password gets one here.
+                        new_password, new_hash, new_algorithm = _new_device_password()
+                        update_data['password_hash'] = new_hash
+                        update_data['password_algorithm'] = new_algorithm
+                        update_data['password_created_at'] = datetime.utcnow()
+                        new_mqtt_password = new_password
                 elif auth_mode == 'mtls':
                     update_data['auth_type'] = 'certificate'
                     update_data['key_encryption_enabled'] = True
@@ -1034,7 +1068,10 @@ def update_device(device_id, data, user):
             result = db.devices.update_one({'_id': device['_id']}, {'$set': update_data})
             
             success = result.modified_count > 0
-            
+
+            if success and new_mqtt_password and issued is not None:
+                issued['mqtt_password'] = new_mqtt_password
+
             # GDPR audit log for device update with error handling
             if success:
                 try:

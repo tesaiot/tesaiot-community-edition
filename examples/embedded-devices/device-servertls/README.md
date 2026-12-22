@@ -52,6 +52,7 @@ cp -r /path/to/downloaded/bundle/* ../../shared/devices_credentials/<device-name
 ---
 
 ## Quick Start (EN)
+- HTTPS (`443`): the `ca-chain.pem` in the bundle is for MQTT only and does not verify HTTPS. After `make prepare`, put the server's CA in its place (it works for MQTT too), from this folder: `cp ../../../config/tls/ca-bundle.pem certs_credentials/ca-chain.pem`
 - Download Server‑TLS bundles in Admin UI → Credentials (include_password / include_api_key if needed)
 - `make prepare` to sync into `./certs_credentials`
 - Run for 2 minutes (every 10s):
@@ -59,6 +60,7 @@ cp -r /path/to/downloaded/bundle/* ../../shared/devices_credentials/<device-name
   - MQTTS: `COMM_MODE=MQTTS MQTT_HOST=localhost MQTT_PORT=8884 CERTS_DIR=./certs_credentials ./device_client --period 2 --interval 10`
 
 สรุปเริ่มต้นเร็ว (TH)
+- HTTPS (`443`): `ca-chain.pem` ในบันเดิลใช้กับ MQTT เท่านั้น ตรวจสอบ HTTPS ไม่ได้ หลัง `make prepare` ให้ใช้ CA ของเซิร์ฟเวอร์แทนที่ (ใช้กับ MQTT ได้ด้วย) โดยรันในโฟลเดอร์นี้: `cp ../../../config/tls/ca-bundle.pem certs_credentials/ca-chain.pem`
 - ดาวน์โหลด Server‑TLS bundles จาก Admin UI (เลือก include_password/include_api_key เมื่อจำเป็น)
 - รัน `make prepare` เพื่อซิงค์ให้ตรงกับฐานข้อมูล
 - รันทดสอบ 2 นาที (ส่งทุก 10 วินาที): HTTPS และ MQTTS ตามคำสั่งด้านบน

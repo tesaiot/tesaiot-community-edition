@@ -74,7 +74,7 @@ import {
 } from 'lucide-react';
 import { getFeatureFlags } from '@/config/features.config';
 
-type UserRole = 'admin' | 'organization_admin' | 'user' | 'platform_admin' | 'super_admin';
+type UserRole = 'admin' | 'organization_admin' | 'user' | 'org_user' | 'platform_admin' | 'super_admin';
 
 interface SearchItem {
   id: string;
@@ -107,6 +107,7 @@ function hasRequiredRole(userRole: UserRole | undefined, requiredRoles?: UserRol
     'admin': 3,
     'organization_admin': 2,
     'user': 1,
+    'org_user': 1,
   };
 
   const userLevel = roleHierarchy[userRole] || 0;
