@@ -113,6 +113,7 @@ jobs:
         with:
           python-version: "3.12"
       # pymongo comes along for bson.ObjectId, which data_fixes imports.
+      # qrcode[pil] brings Pillow, which test_qr_image opens the drawn picture with.
       - name: Install pytest
         # pymongo and pydantic are read out of requirements.txt rather than
         # repeated here, so the tests always run against the versions the image
@@ -123,7 +124,8 @@ jobs:
           python -m pip install --upgrade pip pytest
           python -m pip install \
             "$(grep -E '^pymongo==' services/api/requirements.txt | head -1)" \
-            "$(grep -E '^pydantic==' services/api/requirements.txt | head -1)"
+            "$(grep -E '^pydantic==' services/api/requirements.txt | head -1)" \
+            "$(grep -E '^qrcode' services/api/requirements.txt | head -1)"
       # These tests need no stack — no Mongo, no Vault, no broker — so they run
       # here without any service containers or secrets.
       #
