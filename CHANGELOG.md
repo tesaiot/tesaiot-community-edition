@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Restarting the MQTT bridge several times in a row no longer locks it out of the API.
+  The bridge logged in at every start, the API counts every login of an address (the
+  five it allows in 15 minutes are used up by successful ones too), and from the sixth
+  restart in a row the bridge waited about twelve minutes without sending anything. The
+  bridge now keeps the token the API gave in a small file of its own volume
+  (`mqtt-bridge-state`, a cache that is safe to lose) and uses it again while it is
+  valid; the API still checks it on every request, a token it refuses is dropped and the
+  bridge logs in again, and a token is not used after the account, its password or the
+  API address changed. The login limit itself is unchanged for everyone.
+
 ## [1.5.1] - 2026-12-22
 
 Newer patch releases of the broker and two databases, a fixed EMQX node name,

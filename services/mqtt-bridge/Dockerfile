@@ -23,7 +23,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY mqtt_telemetry_bridge.py .
 
 # Run as a non-root user.
-RUN useradd -m -u 1000 mqttbridge && chown -R mqttbridge:mqttbridge /app
+RUN useradd -m -u 1000 mqttbridge && chown -R mqttbridge:mqttbridge /app \
+    && install -d -o mqttbridge -g mqttbridge -m 0700 /var/lib/mqtt-bridge
 USER mqttbridge
 
 ENV PYTHONUNBUFFERED=1 \

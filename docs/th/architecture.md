@@ -82,6 +82,7 @@ Docker ไม่ผ่าน edge bridge ออกแบบตามหลัก
 | `redis-data` | redis | snapshot ของ Redis |
 | `emqx-data` | emqx | สถานะของ EMQX |
 | `emqx-certs` | vault-agent → emqx/api/bridge | ใบรับรองที่ vault-agent render ออกมา (แชร์กัน) |
+| `mqtt-bridge-state` | mqtt-bridge | token ของ API ที่ bridge ได้รับ เพื่อให้การ restart ไม่ต้อง login ใหม่ (เป็นแคช ไม่ต้องสำรอง ลบได้) |
 
 ## การไหลของข้อมูล
 

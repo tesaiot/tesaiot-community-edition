@@ -638,6 +638,9 @@ services:
       TZ: ${TZ:-Asia/Bangkok}
     volumes:
       - emqx-certs:/vault/certs:ro
+      # The API token it was given, so that a restart does not log in again (the API
+      # allows five logins per address in 15 minutes). A cache: safe to lose.
+      - mqtt-bridge-state:/var/lib/mqtt-bridge
     networks:
       - tesa-internal
     depends_on:
@@ -757,6 +760,7 @@ volumes:
   redis-data:
   emqx-data:
   emqx-certs:        # shared: vault-agent renders certs -> emqx + api + bridge
+  mqtt-bridge-state: # the bridge's API token (a cache, not backed up)
 
 networks:
   # LAN-edge network. Only the TLS terminators (nginx, apisix) sit here; the
