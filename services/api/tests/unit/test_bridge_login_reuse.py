@@ -151,3 +151,43 @@ def test_without_a_token_file_setting_nothing_is_kept(make, monkeypatch):
     make.start().ensure_authenticated()
     assert make.logins == 2
     assert not make.file.exists()
+
+
+def test_the_file_holds_no_plain_hash_of_the_password_and_a_new_salt_each_time(make):
+    import hashlib
+    password = 'not-a-real-password'
+    make.start().ensure_authenticated()
+    first = make.file.read_text()
+    kept = json.loads(first)
+    assert set(kept) == {'owner', 'salt', 'check', 'token'}
+    assert password not in first
+    for plain in (password, f'api-token:{password}', f'{password}\n'):
+        for digest in (hashlib.sha256, hashlib.sha1, hashlib.md5, hashlib.sha512):
+            blob = digest(plain.encode())
+            assert blob.hexdigest() not in first
+            assert base64.b64encode(blob.digest()).decode() not in first
+    assert len(base64.b64decode(kept['salt'])) == 32
+    make.file.unlink()
+    make.start().ensure_authenticated()
+    assert json.loads(make.file.read_text())['salt'] != kept['salt']
+    assert json.loads(make.file.read_text())['check'] != kept['check']
+
+
+def test_a_file_with_a_wrong_check_or_a_short_salt_is_not_used(make):
+    make.start().ensure_authenticated()
+    kept = json.loads(make.file.read_text())
+    for change in ({'check': base64.b64encode(b'x' * 32).decode()}, {'salt': base64.b64encode(b'x' * 8).decode()},
+                   {'salt': 'not base64 !!'}):
+        make.file.write_text(json.dumps({**kept, **change}))
+        assert make.start().api_token is None
+
+
+def test_the_token_never_reaches_the_log(make, caplog):
+    import logging
+    caplog.set_level(logging.DEBUG)
+    first = make.start()
+    first.ensure_authenticated()
+    again = make.start()
+    again.api_request('GET', 'http://api/x', None)
+    assert first.api_token not in caplog.text
+    assert 'not-a-real-password' not in caplog.text

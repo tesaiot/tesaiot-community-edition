@@ -316,10 +316,14 @@ class MQTTTelemetryBridge:
         return os.environ.get('MQTT_CLIENT_ID') or f"mqtt-bridge-{digest[:20]}"
 
     def token_owner(self):
-        """Who a kept token belongs to: the API address, the account and a one-way mark of its
-        password, so that a token is not used after any of them changed."""
-        mark = hashlib.sha256(f"api-token:{self.api_password}".encode()).hexdigest()[:16]
-        return f"{self.api_base_url}|{self.api_user}|{mark}"
+        """Who a kept token belongs to: the API address and the account (neither is secret)."""
+        return f"{self.api_base_url}|{self.api_user}"
+
+    def password_check(self, salt):
+        """A slow, salted one-way mark of the password (scrypt), kept next to the token so that a
+        token is not used after the password changed. The salt is random and in the same file; a
+        plain hash of the password is never kept, so a leaked file cannot be tried offline cheaply."""
+        return hashlib.scrypt(self.api_password.encode(), salt=salt, n=2 ** 14, r=8, p=1, dklen=32)
 
     def load_saved_token(self):
         """Use the token kept by an earlier start while it is valid: no login, so a bridge that is
@@ -336,10 +340,14 @@ class MQTTTelemetryBridge:
             token = kept.get('token') if isinstance(kept, dict) else None
             if kept.get('owner') != self.token_owner() or not isinstance(token, str):
                 return
+            salt = base64.b64decode(kept['salt'], validate=True)
+            if len(salt) != 32 or not hmac.compare_digest(
+                    base64.b64decode(kept['check'], validate=True), self.password_check(salt)):
+                return
             exp = decode_jwt_exp(token)
             if not exp or time.time() >= exp - self.token_refresh_margin:
                 return
-        except (OSError, ValueError, AttributeError):
+        except (OSError, ValueError, AttributeError, KeyError, TypeError):
             return
         self.api_token = token
         self.api_token_expiry = exp - self.token_refresh_margin
@@ -354,7 +362,10 @@ class MQTTTelemetryBridge:
             temporary = f"{self.token_file}.{os.getpid()}.tmp"
             descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(descriptor, 'w') as handle:
-                json.dump({'owner': self.token_owner(), 'token': self.api_token}, handle)
+                salt = os.urandom(32)
+                json.dump({'owner': self.token_owner(), 'salt': base64.b64encode(salt).decode(),
+                           'check': base64.b64encode(self.password_check(salt)).decode(),
+                           'token': self.api_token}, handle)
             os.replace(temporary, self.token_file)
         except OSError as e:
             logger.debug(f"Could not keep the API token in {self.token_file}: {e}")
