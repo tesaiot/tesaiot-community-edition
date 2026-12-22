@@ -335,6 +335,8 @@ Linux และบน **Docker Desktop** (macOS ทั้ง Intel และ App
 อิมเมจทั้งหมดเป็น multi-arch
 
 ```bash
+git clone https://github.com/tesaiot/tesaiot-community-edition.git
+cd tesaiot-community-edition
 cp .env.example .env
 
 # ทางหลัก (เร็ว) — ดึงอิมเมจ pre-built แบบ multi-arch จาก ghcr.io/tesaiot/…
