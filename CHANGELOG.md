@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.2] - 2026-12-22
+
+A small patch release on top of 1.5.1. To upgrade from 1.5.1, run `make update` and
+then `make upgrade` ([docs/en/upgrade.md](docs/en/upgrade.md)). The new volume is
+created for you: there is nothing to migrate and nothing to set.
+
 ### Fixed
 
 - The MQTT bridge is no longer locked out of signing in when it is restarted several
@@ -16,6 +22,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   request; a token it refuses is dropped and the bridge signs in again, and a kept token
   is not used after the API address, the account or its password changed. Sign-in for
   users is unchanged.
+
+### Changed
+
+- Continuous integration: the Python dependency check was adjusted for one imaging
+  library (Pillow), and the unit-test job now installs the QR library its new test
+  needs. There is no change to what the release ships.
 
 ## [1.5.1] - 2026-12-22
 
