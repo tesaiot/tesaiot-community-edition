@@ -235,7 +235,7 @@ Only what was actually run is marked as tested. Tested here means run against v1
 | Boards and clients | Status |
 |---|---|
 | TESAIoT Dev Kit with MicroPython | Connects over TLS on port 8884 with username and password. Needs firmware **2.8.9 or newer** ([how](#connect-a-tesaiot-dev-kit)). Telemetry and commands were tested with a pre-release build of 2.8.9. Certificate expiry is not checked yet. |
-| Other TESAIoT kits (Eva) | Not tested |
+| TESAIoT Eva Kit with MicroPython | Needs firmware **1.14.3 or newer**. It uses the hybrid key exchange X25519MLKEM768 (group 0x11ec). Tested against CE 1.5.0: 10 of 10 connections connected and were acknowledged, with no HelloRetryRequest. |
 | ESP32 ([example](examples/embedded-devices/esp32-servertls)) | Topic and payload were checked with a simulator on a computer in an earlier release. Not run on an ESP32 board. |
 | Raspberry Pi ([Python example](examples/embedded-devices/rpi-servertls)) | The example was verified in an earlier release. Not tested on a Raspberry Pi with v1.4.0. |
 
