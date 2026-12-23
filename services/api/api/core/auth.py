@@ -1002,6 +1002,17 @@ def authenticate_mtls_request():
         }), 401)
 
 
+def _heard_over_https():
+    """A device's own credential was just accepted over HTTPS: record when (presence)."""
+    device_id = g.get('device_id')
+    if not device_id:
+        return  # an account or an organisation key, not a device
+    try:
+        get_db().devices.update_one({'device_id': device_id}, {'$set': {'https_last_seen': datetime.utcnow()}})
+    except Exception as e:
+        logger.warning(f"Could not record when a device was heard: {type(e).__name__}")
+
+
 def require_api_key_or_mtls(f):
     """
     Decorator to require either API key OR mTLS certificate authentication.
@@ -1024,6 +1035,7 @@ def require_api_key_or_mtls(f):
         if mtls_attempted:
             if mtls_error:
                 return mtls_error
+            _heard_over_https()
             return f(*args, **kwargs)
 
         # Fall back to API key authentication
@@ -1079,6 +1091,7 @@ def require_api_key_or_mtls(f):
                 'code': 'AUTH_ERROR'
             }), 500
 
+        _heard_over_https()
         return f(*args, **kwargs)
 
     return decorated_function
@@ -1137,6 +1150,7 @@ def require_telemetry_ingest(f):
         if mtls_attempted:
             if mtls_error:
                 return mtls_error
+            _heard_over_https()
             return f(*args, **kwargs)
 
         # 2. API key (device or standard) - reuses the shared validator that
@@ -1162,6 +1176,7 @@ def require_telemetry_ingest(f):
                     {'_id': api_key_record['_id']},
                     {'$set': {'last_used': datetime.utcnow()}, '$inc': {'usage_count': 1}}
                 )
+            _heard_over_https()
             return f(*args, **kwargs)
 
         # 3. A bearer token: the service account relays for any device, a

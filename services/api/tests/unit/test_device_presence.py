@@ -134,13 +134,14 @@ def test_what_the_device_list_shows():
     shown = presence.shown_status
     confirmed = {'auth_mode': 'mtls', 'connection_status': 'connected', 'broker_session_ms': 1}
     assert shown({**confirmed, 'last_seen': old}, now) == 'connected'
+    assert shown({**confirmed, 'connection_status': 'online'}, now) == 'disconnected'
     # recorded by an earlier release, never confirmed by the broker: only while heard
     assert shown({'auth_mode': 'mtls', 'connection_status': 'connected', 'last_seen': old}, now) == 'disconnected'
     assert shown({'auth_mode': 'mtls', 'connection_status': 'connected', 'last_seen': recent}, now) == 'connected'
     assert shown({'auth_mode': 'mtls', 'last_seen': recent}, now) == 'disconnected'
     assert shown({'auth_mode': 'api_key', 'last_seen': recent}, now) == 'connected'
     assert shown({'auth_mode': 'api_key', 'last_seen': recent.replace(tzinfo=None)}, now) == 'connected'
-    # making a key writes last_activity; the device has not been heard
+    # every device route writes https_last_seen; last_activity alone says nothing
     assert shown({'auth_mode': 'api_key', 'last_activity': recent}, now) == 'disconnected'
     assert shown({'auth_mode': 'api_key', 'last_seen': old, 'connection_status': 'connected'}, now) == 'disconnected'
     assert shown({'auth_mode': 'api_key', 'last_seen': ahead}, now) == 'disconnected'

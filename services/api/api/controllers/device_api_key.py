@@ -208,7 +208,8 @@ def update_status():
         
         # Add status fields if provided
         if 'status' in status_data:
-            update_fields['connection_status'] = status_data['status']
+            # the device's own word; connection_status is what the broker says
+            update_fields['reported_status'] = status_data['status']
         
         if 'health' in status_data:
             update_fields['health_status'] = status_data['health']

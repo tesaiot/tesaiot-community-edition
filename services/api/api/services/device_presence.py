@@ -42,8 +42,8 @@ CLIENT_ID_PREFIX = 'service-mqtt-bridge-presence-'
 TOKEN_PREFIX = 'tesa_mqtt_'
 TAKEOVER_REASONS = ('takenover', 'discarded')
 
-# A device heard from this recently is not judged by the client list: it may hold
-# its session under a client id other than the ones we can ask about.
+# A device heard from this recently is not marked disconnected on the client list's
+# word: it may hold its session under a client id other than the ones we ask about.
 RECENTLY_SEEN = timedelta(minutes=2)
 # HTTPS holds no session: a device counts as connected while it reports that way.
 HTTPS_ONLINE = timedelta(minutes=5)
@@ -128,8 +128,9 @@ def _within(value, window, now):
 def shown_status(device, now=None):
     """The connection_status a device answers with: 'connected' or 'disconnected'.
 
-    https_last_seen is written only by the device HTTPS routes. A device whose
-    record says api_key has no other way in, so anything it was heard by counts.
+    https_last_seen is written where a device's own credential is accepted over
+    HTTPS. A device whose record says api_key has no other way in, so anything it
+    was heard by counts.
     A 'connected' the broker never confirmed (by an event or by its client list),
     such as one recorded before this listener existed, counts only while the device
     is heard.
@@ -139,11 +140,10 @@ def shown_status(device, now=None):
     fields = ('https_last_seen', 'last_seen') if only_https else ('https_last_seen',)
     if any(_within(device.get(name), HTTPS_ONLINE, now) for name in fields):
         return 'connected'
-    status = 'disconnected' if only_https else device.get('connection_status') or 'disconnected'
-    confirmed = device.get('broker_session_ms') or device.get('connection_confirmed')
-    if status == 'connected' and not confirmed and not _within(device.get('last_seen'), HTTPS_ONLINE, now):
+    if only_https or device.get('connection_status') != 'connected':
         return 'disconnected'
-    return status
+    confirmed = device.get('broker_session_ms') or device.get('connection_confirmed')
+    return 'connected' if confirmed or _within(device.get('last_seen'), HTTPS_ONLINE, now) else 'disconnected'
 
 
 def reconcile():
@@ -162,8 +162,6 @@ def reconcile():
     rows = db.devices.find({'connection_status': 'connected', 'auth_mode': {'$ne': 'api_key'}},
                            {'device_id': 1, 'trustm_uid': 1, 'last_seen': 1})
     for device in list(rows):
-        if _within(device.get('last_seen'), RECENTLY_SEEN, started):
-            continue
         uid = device.get('trustm_uid')
         client_ids = [device.get('device_id')] + ([uid, uid.upper(), uid.lower()] if uid else [])
         client_ids = list(dict.fromkeys(c for c in client_ids if c))
@@ -187,7 +185,7 @@ def reconcile():
         if held:
             db.devices.update_one({'_id': device['_id'], 'connection_status': 'connected'},
                                   {'$set': {'connection_confirmed': True}})
-        else:
+        elif not _within(device.get('last_seen'), RECENTLY_SEEN, started):
             # a session that began while we asked wins
             not_newer = {'$or': [{'broker_session_ms': {'$exists': False}},
                                  {'broker_session_ms': {'$lt': started_ms}}]}

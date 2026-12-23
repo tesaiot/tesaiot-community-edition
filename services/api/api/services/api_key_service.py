@@ -167,7 +167,7 @@ def validate_device_api_key(api_key, device_id=None):
             {
                 '$set': {
                     'last_activity': now_utc(),
-                    'connection_status': 'connected'
+                    'https_last_seen': now_utc()  # heard over HTTPS, which holds no session
                 }
             }
         )

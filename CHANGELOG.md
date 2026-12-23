@@ -20,6 +20,8 @@ Online and Offline now follow each device's connection. Upgrade with
   `disconnected`.
 - A device that sends over HTTPS holds no connection: it is Online for five
   minutes after it was last heard.
+- The status a device reports to `/api/v1/devices/status` is kept as
+  `reported_status` and no longer replaces the connection.
 - The Offline card counts every device that is not Online, including one that
   has never connected.
 - Just after an upgrade, a device that was already connected and sends nothing
