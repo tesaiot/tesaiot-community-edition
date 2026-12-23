@@ -496,3 +496,14 @@ def test_a_failed_look_up_stores_the_reading_and_the_batch_succeeds():
     assert statuses(results) == ['stored', 'stored']
     assert len(db.telemetry.documents) == len(series.rows) == 3   # stored as before: the check is only a saving
     assert len(added) == 2
+
+
+@pytest.mark.parametrize('order', (('inactive', 'active'), ('active', 'inactive')))
+def test_of_two_records_with_one_secure_element_the_one_in_service_counts(order):
+    db, series = Database(), Series()
+    db.devices.documents += [{'device_id': f'board-{status}', 'trustm_uid': 'ab12', 'status': status,
+                              'organization_id': 'o1'} for status in order]
+    results = relay.store(db, [message('k1', device='AB12')], validate, lambda device: device is not None,
+                          lambda r: (r['data'], r['metadata']), series, dropped.append, lambda added: None,
+                          out_of_service=lambda device: device['status'] != 'active')
+    assert statuses(results) == ['stored']

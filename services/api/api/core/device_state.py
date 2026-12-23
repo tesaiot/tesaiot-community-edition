@@ -19,8 +19,12 @@ NOT_ACTIVE = {'error': 'Device is not active', 'code': 'DEVICE_INACTIVE'}
 def record_named(db, name):
     """The record of a device by its id, or by the id of its secure element
     (which the device may use in its MQTT topic in place of its own)."""
-    return db.devices.find_one({'device_id': name}) or db.devices.find_one(
-        {'trustm_uid': {'$in': [name, name.lower(), name.upper()]}})
+    found = db.devices.find_one({'device_id': name})
+    if found:
+        return found
+    # a replaced board may have left its old record behind: the one in service counts
+    rows = list(db.devices.find({'trustm_uid': {'$in': [name, name.lower(), name.upper()]}}))
+    return next((row for row in rows if not device_out_of_service(row)), rows[0] if rows else None)
 
 
 def device_out_of_service(device):

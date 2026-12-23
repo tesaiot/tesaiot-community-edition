@@ -184,8 +184,12 @@ def store(db, messages, validate, may_send, series_form, write_series,
     others = [name for name in names if name not in devices]
     if others:
         spellings = sorted({form for name in others for form in (name, name.lower(), name.upper())})
-        chips = {str(device['trustm_uid']).lower(): device
-                 for device in db.devices.find({'trustm_uid': {'$in': spellings}})}
+        chips = {}
+        for device in db.devices.find({'trustm_uid': {'$in': spellings}}):
+            chip = str(device['trustm_uid']).lower()
+            # a replaced board may have left its old record behind: the one in service counts
+            if chip not in chips or (out_of_service and out_of_service(chips[chip])):
+                chips[chip] = device
         devices.update({name: chips[name.lower()] for name in others if name.lower() in chips})
 
     allowed = []
