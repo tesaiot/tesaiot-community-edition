@@ -30,6 +30,7 @@ import os
 import logging
 from functools import wraps
 from flask import Blueprint, request, jsonify, g
+from ..core.device_state import NOT_ACTIVE
 
 logger = logging.getLogger(__name__)
 
@@ -212,6 +213,9 @@ def internal_sign_csr():
             requesting_service=g.internal_service['name'],
             correlation_id=correlation_id
         )
+
+        if result and result.get('code') == NOT_ACTIVE['code']:
+            return jsonify(NOT_ACTIVE), 403
 
         if not result or 'error' in result:
             error_msg = result.get('error', 'Unknown error') if result else 'CSR signing failed'

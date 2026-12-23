@@ -31,6 +31,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa, ec
 from cryptography.hazmat.backends import default_backend
 
 from ..core.database import get_db, get_vault
+from ..core.device_state import NOT_ACTIVE, device_out_of_service
 from ..core.rbac import RBAC
 from .audit_service import audit_log, audit_security_violation, AuditAction
 from .notification_service import (
@@ -4437,6 +4438,9 @@ def sign_device_csr_internal(device_id, csr_content, validity_days, requesting_s
         if not device:
             logger.warning(f"Internal CSR signing: Device {device_id} not found (service: {requesting_service})")
             return {'error': 'Device not found'}
+
+        if device_out_of_service(device):
+            return dict(NOT_ACTIVE)
 
         # Step 5: Log the internal service request
         logger.info(

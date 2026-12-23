@@ -21,7 +21,7 @@ from flask import Blueprint, request, jsonify, g
 from bson import ObjectId
 
 from ..core import access_guard
-from ..core.device_state import NOT_ACTIVE
+from ..core.device_state import NOT_ACTIVE, device_out_of_service
 from ..core.record_scope import reaches_device
 from ..core.auth import require_auth, require_role, require_auth_or_api_key
 from ..core.database import get_db, get_redis
@@ -527,6 +527,12 @@ def update_device_info(device_id):
             }), 400
         
         device_id = sanitize_string(device_id, 64)
+        
+        # the MQTT bridge writes here what a device says about itself
+        if g.current_user.get('role') == 'service':
+            held = get_db().devices.find_one({'device_id': device_id})
+            if held and device_out_of_service(held):
+                return jsonify(NOT_ACTIVE), 403
         
         data = request.get_json()
         

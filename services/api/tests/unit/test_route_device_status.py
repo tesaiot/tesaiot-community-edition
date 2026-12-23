@@ -45,6 +45,8 @@ POST /api/v1/device/configuration
 POST /api/v1/device/command/response
 POST /api/v1/device-management/telemetry/ingest/{device_id}
 POST /api/v1/device-management/telemetry/batch/ingest
+PUT /api/v1/devices/<device_id>
+POST /internal/v1/certificates/sign
 """.strip().splitlines()
 
 # These take nothing a device sends: accounts, sessions, managing devices and
@@ -133,7 +135,6 @@ POST /api/v1/webhook/emqx/events
 PUT /api/v1/auth/profile
 PUT /api/v1/certificates/keys/rotation-policy
 PUT /api/v1/certificates/policies/certificates
-PUT /api/v1/devices/<device_id>
 PUT /api/v1/devices/<device_id>/csr-workflow/step
 PUT /api/v1/devices/<device_id>/status
 PUT /api/v1/devices/auto-registration/settings
@@ -148,8 +149,9 @@ NO_ROW = frozenset((
     '/api/v1/gateways/<gateway_id>/devices', '/api/v1/device/heartbeat', '/api/v1/device/configuration',
     '/api/v1/device/command/response', '/api/v1/devices/status', FASTAPI + '/telemetry/ingest/{device_id}',
     FASTAPI + '/telemetry/batch/ingest'))
-# past the sign-in, refused only because the stand-in holds no such command
-REACHED = {'/api/v1/device/command/response': 'COMMAND_NOT_FOUND'}
+# past the sign-in, refused only for what the stand-in does not hold or the body is not
+REACHED = {'/api/v1/device/command/response': 'COMMAND_NOT_FOUND',
+           '/internal/v1/certificates/sign': 'CSR_SIGNING_FAILED'}
 
 
 @pytest.fixture(scope='module')
@@ -168,8 +170,13 @@ def test_every_route_that_writes_is_listed(probe):
     assert set(SENDS).isdisjoint(NOT_SENDING)
 
 
+def test_the_application_looked_at_is_the_whole_one(probe):
+    assert probe['blueprints']['expected'] > 20
+    assert probe['blueprints']['missing'] == []
+
+
 def test_every_listed_sending_route_is_sent_to(probe):
-    assert sorted({f"POST {call['rule']}" for call in probe['calls']}) == sorted(SENDS)
+    assert sorted({f"{call['method']} {call['rule']}" for call in probe['calls']}) == sorted(SENDS)
 
 
 def test_a_device_switched_off_is_refused_and_nothing_is_stored(probe):
@@ -185,3 +192,19 @@ def test_the_same_calls_are_accepted_when_it_is_on(probe):
               and (c['on']['status'] >= 300 or NOT_ACTIVE in c['on']['body']
                    or (c['rule'] not in NO_ROW and not c['on']['stored']))]
     assert failed == []
+
+
+def test_a_link_to_a_key_is_refused_once_its_device_is_switched_off(probe):
+    off, on = probe['key_link']['off'], probe['key_link']['on']
+    assert on['status'] == 200, on
+    assert off['status'] == 403 and NOT_ACTIVE in off['body'], off
+
+
+def test_no_address_reads_for_a_device_switched_off(probe):
+    """Nothing to list here: what answers its credential must also answer somebody with none."""
+    reads = probe['reads']
+    assert reads['count'] > 50
+    assert reads['on'] == [200, 200]
+    public = set(reads['answered'].pop('nobody'))
+    assert {who: sorted(set(rules) - public) for who, rules in reads['answered'].items()} == \
+        {who: [] for who in reads['answered']}

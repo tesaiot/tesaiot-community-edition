@@ -18,10 +18,15 @@ from datetime import datetime, timedelta
 
 MARKER = 'probe-gateway-marker-' + 'm' * 32
 os.environ['MTLS_GATEWAY_SECRET'] = MARKER
+# without it the platform's own services' routes are left out of the application
+os.environ['INTERNAL_SERVICE_SECRET'] = 'probe-internal-' + 'i' * 32
 
 import route_probe as probe  # noqa: E402  (builds the application)
 
 from api.services.api_key_security_service import APIKeySecurityService  # noqa: E402
+from cryptography import x509  # noqa: E402
+from cryptography.hazmat.primitives import hashes, serialization  # noqa: E402
+from cryptography.hazmat.primitives.asymmetric import ec  # noqa: E402
 
 DEVICE, GATEWAY, CHILD, ORG = probe.DEVICE, probe.GATEWAY, probe.CHILD, probe.VICTIM
 DAK = 'tesa_dak_victim_' + 'c' * 32        # the key the console hands out
@@ -30,6 +35,13 @@ NEWER = 'tesaiot_dev_' + 'd' * 48          # the other kind of device key
 STANDARD = 'victim-standard-key-' + 'e' * 32  # a key of the organization that names no device
 RELAY = {'_id': probe.oid(50), 'email': 'bridge@victim.test', 'role': 'service', 'organization_id': ORG}
 FASTAPI = '/api/v1/device-management'
+
+
+def signing_request(name):
+    builder = x509.CertificateSigningRequestBuilder().subject_name(
+        x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, name)]))
+    signed_request = builder.sign(ec.generate_private_key(ec.SECP256R1()), hashes.SHA256())
+    return signed_request.public_bytes(serialization.Encoding.PEM).decode()
 
 
 def later():
@@ -127,40 +139,112 @@ SENDS = [
      {'account': account}, DEVICE),
     (FASTAPI + '/telemetry/batch/ingest', f'{FASTAPI}/telemetry/batch/ingest', [dict(POINTS, device_id=DEVICE)],
      {'account': account}, DEVICE),
+    # the bridge writes what a device says about itself on its status topic
+    ('/api/v1/devices/<device_id>', f'/api/v1/devices/{DEVICE}', {'status': 'online', 'metadata': {'firmware': '2'}},
+     {'relay': ON_BEHALF['relay']}, DEVICE),
+    # a certificate for a device, asked for by one of the platform's own services
+    ('/internal/v1/certificates/sign', None, {'device_id': DEVICE, 'csr': signing_request(DEVICE)},
+     {'internal service': lambda: {'X-Internal-Service': 'mqtt-bridge',
+                                   'X-Service-Secret': os.environ['INTERNAL_SERVICE_SECRET']}}, DEVICE),
 ]
+# every other address above takes a POST
+METHODS = {'/api/v1/devices/<device_id>': 'PUT'}
 
 
-def stored():
-    """Did the call add a reading anywhere?"""
+def stored(method):
+    """Did the call add a reading anywhere, or (for a PUT) change the device?"""
     return sorted({f'{kind}:{detail}' for kind, detail in probe.EVENTS
-                   if (kind == 'write' and 'telemetry' in detail) or
+                   if (kind == 'write' and ('telemetry' in detail or (method == 'PUT' and detail.startswith('devices.')))) or
                    (kind == 'timeseries' and detail.lower().startswith('insert'))
                    or (kind == 'redis' and 'telemetry' in detail)})
 
 
-def send(client, address, body, headers, off):
+def send(client, method, address, body, headers, off):
     arrange(off)
     probe.EVENTS.clear()
     probe.CALLER['org'] = ORG
     text = json.dumps(body)
     headers = signed(DEVICE, text) if headers == 'sign' else headers()
-    response = client.post(address, data=text, content_type='application/json', headers=headers)
+    response = client.open(address, method=method, data=text, content_type='application/json', headers=headers)
     answer = response.get_data(as_text=True)
     response.close()
-    return {'status': response.status_code, 'stored': stored(), 'body': answer[:400]}
+    return {'status': response.status_code, 'stored': stored(method), 'body': answer[:400]}
+
+
+def key_link(client, off):
+    """A link made earlier to fetch the device's key: what it answers when used."""
+    arrange(off)
+    db = probe.DB
+    db['device_keys'].docs.append({'key_id': 'k-1', 'device_id': DEVICE, 'algorithm': 'ECC', 'generated_at': datetime.now(),
+                                   'expires_at': later(), 'public_key_pem': 'public', 'key_fingerprint': 'f'})
+    db['key_download_tokens'].docs.append({'token': 't-1', 'device_id': DEVICE, 'key_id': 'k-1', 'download_count': 0,
+                                           'max_downloads': 3, 'expires_at': datetime.now() + timedelta(days=1)})
+    response = client.get('/api/v1/certificates/keys/download/t-1')
+    answer = response.get_data(as_text=True)
+    response.close()
+    return {'status': response.status_code, 'body': answer[:400]}
+
+
+def reads(client):
+    """Every address that can be read: which of them answer a device's own credential, switched off?"""
+    credentials = {'nobody': dict, 'console key': BY_DEVICE['console key'], 'certificate': certificate,
+                   'newer key': lambda: {'X-API-KEY': NEWER}}
+    answered = {who: [] for who in credentials}
+    # the control: the same credentials do read something while the device is on
+    on = []
+    for who in ('console key', 'certificate'):
+        arrange(())
+        probe.CALLER['org'] = ORG
+        response = client.get('/api/v1/device/configuration', headers=credentials[who]())
+        on.append(response.status_code)
+        response.close()
+    rules = sorted(rule for method, rule, _endpoint, _arguments in probe.routes() if method == 'GET')
+    for rule in rules:
+        for who, headers in credentials.items():
+            arrange((DEVICE,))
+            probe.CALLER['org'] = ORG
+            response = client.get(probe.fill(rule), headers=headers(), buffered=False)
+            if response.status_code < 300:
+                answered[who].append(rule)
+            response.close()
+    return {'count': len(rules), 'answered': answered, 'on': on}
+
+
+def left_out():
+    """Blueprints the application is written to have that this run does not."""
+    import importlib
+    import re
+
+    import api
+
+    with open(api.__file__, encoding='utf-8') as source:
+        expected = re.findall(r'from \.(controllers\.\w+) import (\w+_bp)\b', source.read())
+    missing = []
+    for module, name in expected:
+        try:
+            blueprint = getattr(importlib.import_module('api.' + module), name)
+        except Exception as error:
+            missing.append(f'{name}: {type(error).__name__}')
+            continue
+        if blueprint.name not in probe.app.blueprints:
+            missing.append(name)
+    return {'expected': len(expected), 'missing': missing}
 
 
 def main():
     client = probe.app.test_client()
     calls = []
     for rule, address, body, senders, whose in SENDS:
+        method = METHODS.get(rule, 'POST')
         for who, headers in senders.items():
-            calls.append({'rule': rule, 'who': who,
-                          'off': send(client, address or rule, body, headers, (whose,)),
-                          'on': send(client, address or rule, body, headers, ())})
+            calls.append({'rule': rule, 'method': method, 'who': who,
+                          'off': send(client, method, address or rule, body, headers, (whose,)),
+                          'on': send(client, method, address or rule, body, headers, ())})
     writes = sorted({f'{method} {rule}' for method, rule, _endpoint, _arguments in probe.routes()
                      if method in ('POST', 'PUT', 'PATCH')})
-    sys.__stdout__.write('\nPROBE-RESULT ' + json.dumps({'calls': calls, 'writes': writes}, default=str) + '\n')
+    sys.__stdout__.write('\nPROBE-RESULT ' + json.dumps({'calls': calls, 'writes': writes, 'reads': reads(client), 'blueprints': left_out(),
+                                                   'key_link': {'off': key_link(client, (DEVICE,)), 'on': key_link(client, ())}},
+                                                  default=str) + '\n')
     sys.__stdout__.flush()
     probe.LOGS.cleanup()
 

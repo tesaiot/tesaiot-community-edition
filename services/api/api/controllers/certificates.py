@@ -22,6 +22,7 @@ from bson import ObjectId
 from cryptography.hazmat.primitives import hashes
 
 from ..core import access_guard
+from ..core.device_state import NOT_ACTIVE, device_out_of_service
 from ..core.record_scope import reaches_device
 from ..core.auth import require_auth, require_role
 from ..core.database import get_db, get_vault
@@ -1396,6 +1397,10 @@ def download_key_with_token(token):
         
         if not key_record:
             return jsonify({'error': 'Key not found'}), 404
+        
+        # the link was made earlier: the device's status is the one of now
+        if device_out_of_service(db.devices.find_one({'device_id': key_record['device_id']})):
+            return jsonify(NOT_ACTIVE), 403
         
         # Get key from Vault if available
         key_data = None
