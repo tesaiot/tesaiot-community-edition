@@ -386,6 +386,35 @@ def extract_api_key_from_request():
     return api_key
 
 
+# A device in one of these is out of service: its own credential is not accepted over HTTPS.
+_OUT_OF_SERVICE = frozenset((
+    'revoked', 'blocked', 'suspended', 'disabled', 'inactive', 'maintenance', 'decommissioned', 'deleted'))
+_IN_SERVICE = frozenset(('active', 'online', 'offline'))
+
+
+def device_out_of_service(device):
+    """Is there no device, or one that was taken out of service?
+
+    Only a status known to mean that refuses; any other is accepted and logged.
+    """
+    if not device:
+        return True
+    status = str(device.get('status') or '').strip().lower()
+    if status in _OUT_OF_SERVICE:
+        logger.warning("Device %s refused: status %s", device.get('device_id'), status)
+        return True
+    if status not in _IN_SERVICE:
+        logger.warning("Device %s accepted with an unrecognised status %r", device.get('device_id'), status)
+    return False
+
+
+def _device_not_active():
+    return jsonify({
+        'error': 'Device is not active',
+        'code': 'DEVICE_INACTIVE'
+    }), 403
+
+
 def validate_device_api_key(db, api_key):
     """Validate a tesa_dak_* device API key against hashed storage.
 
@@ -574,6 +603,10 @@ def _validate_api_key_request(api_key, db, allow_org_key=False):
             'expires_at': {'$gt': datetime.utcnow()}
         })
         if api_key_record:
+            device = db.devices.find_one({'device_id': api_key_record.get('device_id')})
+            if device and device_out_of_service(device):
+                return None, _device_not_active()
+        if api_key_record and device:
             g.device_id = api_key_record.get('device_id')
             g.organization_id = api_key_record.get('organization_id')
             g.api_key_permissions = api_key_record.get('permissions') or []
@@ -927,6 +960,9 @@ def authenticate_mtls_request():
             }), 403)
 
         resolved_device_id = device.get('device_id')
+
+        if device_out_of_service(device):
+            return True, None, _device_not_active()
 
         # 4) Enforce revocation: a device whose certificate has been
         #    revoked (Vault PKI revoke / admin revoke) must NOT authenticate,
