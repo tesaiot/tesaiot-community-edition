@@ -19,10 +19,12 @@ No third-party packages required (stdlib only).
 """
 import json
 import os
+import socket
 import ssl
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 import urllib.error
 
@@ -270,18 +272,70 @@ def c_device_delete():
     return code in (200, 204), f"DELETE /devices/{did} (cleanup) -> {code}"
 
 
+def mqtt_publish(host, port, client_id, username, password, topic, payload):
+    """One MQTT 3.1.1 message over TLS, QoS 1; raises unless the broker accepts it."""
+    def field(value):
+        data = value.encode()
+        return len(data).to_bytes(2, "big") + data
+
+    def packet(kind, body):
+        size, length = len(body), b""
+        while True:
+            size, digit = divmod(size, 128)
+            length += bytes([digit | (128 if size else 0)])
+            if not size:
+                return bytes([kind]) + length + body
+
+    def answer(stream, kind):
+        data = b""
+        while len(data) < 4:
+            part = stream.recv(4 - len(data))
+            if not part:
+                raise RuntimeError("the broker closed the connection")
+            data += part
+        if data[0] != kind:
+            raise RuntimeError(f"unexpected answer 0x{data[0]:02x} from the broker")
+        return data
+
+    with socket.create_connection((host, port), timeout=15) as raw, \
+            _SSL.wrap_socket(raw, server_hostname=host) as stream:
+        # user name, password, clean session; 30 s keep-alive
+        stream.sendall(packet(0x10, field("MQTT") + b"\x04\xc2\x00\x1e"
+                              + field(client_id) + field(username) + field(password)))
+        refused = answer(stream, 0x20)[3]
+        if refused:
+            raise RuntimeError(f"the broker refused the sign-in (code {refused})")
+        stream.sendall(packet(0x32, field(topic) + b"\x00\x01" + payload))
+        answer(stream, 0x40)
+        stream.sendall(b"\xe0\x00")
+
+
 def c_mqtt_bridge():
-    rc, out = dexec("tesa-mqtt-bridge", "sh", "-c",
-                    "cat /proc/1/comm 2>/dev/null; echo")
-    # The bridge logs its successful MQTT connection once, when it starts. On a stack that
-    # has been running a while the busy bridge has logged far more than 200 lines since, so
-    # a fixed tail made this check fail on any healthy long-running install. Read the whole
-    # log: Docker rotates it (the compose logging anchor caps its size), so it stays bounded.
-    p = subprocess.run(["docker", "logs", "tesa-mqtt-bridge"],
-                       capture_output=True, text=True)
-    log = p.stdout + p.stderr
-    connected = "Connected to MQTT broker" in log and "Successfully authenticated" in log
-    return connected, "bridge authenticated + connected to EMQX over TLS" if connected else "no successful connect in logs"
+    """A reading published over MQTT must come back from the API: only the bridge takes it there."""
+    did = "smoketest-mqtt-" + str(int(time.time()))
+    code, text = http("POST", BASE + "/api/v1/devices/", token=_state["token"],
+                      body={"device_id": did, "name": "Smoke Test MQTT Device",
+                            "type": "sensor", "auth_mode": "server_tls"})
+    if code not in (200, 201):
+        return False, f"could not create a test device -> {code}"
+    try:
+        password = json.loads(text).get("mqtt_password")
+        if not password:
+            return False, "the new device came without an MQTT password"
+        marker = int(time.time() * 1000)
+        mqtt_publish(urllib.parse.urlsplit(BASE).hostname,
+                     int(ENV.get("TESA_PUBLIC_MQTT_TLS_PORT") or 8884), did, did, password,
+                     f"device/{did}/telemetry",
+                     json.dumps({"temperature": 25.5, "smoke_marker": marker}).encode())
+        for _attempt in range(30):
+            code, text = http("GET", f"{BASE}/api/v1/devices/{did}/telemetry/last?limit=5",
+                              token=_state["token"])
+            if code == 200 and str(marker) in text:
+                return True, "a reading published over MQTT reached the API"
+            time.sleep(1)
+        return False, "published over MQTT, but the reading did not reach the API (see: docker logs tesa-mqtt-bridge)"
+    finally:
+        http("DELETE", f"{BASE}/api/v1/devices/{did}", token=_state["token"])
 
 
 # ----------------------------------------------------------------------------- run
@@ -320,7 +374,7 @@ def main():
         print(f"  {DIM}(skipping authenticated checks - login failed){RESET}")
 
     print(f"\n{YELLOW}Messaging{RESET}")
-    check("msg", "MQTT bridge connected to EMQX (TLS)", c_mqtt_bridge)
+    check("msg", "MQTT bridge forwards a reading (TLS)", c_mqtt_bridge)
 
     # summary
     total = len(results)
