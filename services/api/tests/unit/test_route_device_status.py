@@ -200,6 +200,13 @@ def test_a_link_to_a_key_is_refused_once_its_device_is_switched_off(probe):
     assert off['status'] == 403 and NOT_ACTIVE in off['body'], off
 
 
+def test_keys_made_before_registration_can_be_fetched_and_a_deleted_devices_link_is_gone(probe):
+    early, deleted = probe['key_link']['before registration'], probe['key_link']['deleted']
+    assert early['status'] == 200, early
+    assert deleted['deleted'] == 200, deleted
+    assert deleted['removed'], deleted  # the stand-in only records a delete
+
+
 def test_no_address_reads_for_a_device_switched_off(probe):
     """Nothing to list here: what answers its credential must also answer somebody with none."""
     reads = probe['reads']

@@ -531,6 +531,8 @@ def update_device_info(device_id):
         # the MQTT bridge writes here what a device says about itself
         if g.current_user.get('role') == 'service':
             held = get_db().devices.find_one({'device_id': device_id})
+            if not held and ObjectId.is_valid(device_id):  # the update takes this too
+                held = get_db().devices.find_one({'_id': ObjectId(device_id)})
             if held and device_out_of_service(held):
                 return jsonify(NOT_ACTIVE), 403
         

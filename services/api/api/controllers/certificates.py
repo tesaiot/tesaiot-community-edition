@@ -1398,8 +1398,10 @@ def download_key_with_token(token):
         if not key_record:
             return jsonify({'error': 'Key not found'}), 404
         
-        # the link was made earlier: the device's status is the one of now
-        if device_out_of_service(db.devices.find_one({'device_id': key_record['device_id']})):
+        # the link was made earlier: the device's status is the one of now. A key
+        # may be made before its device is registered; deleting a device removes its links.
+        held = db.devices.find_one({'device_id': key_record['device_id']})
+        if held and device_out_of_service(held):
             return jsonify(NOT_ACTIVE), 403
         
         # Get key from Vault if available

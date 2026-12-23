@@ -48,6 +48,14 @@ def later():
     return datetime.utcnow() + timedelta(days=1)
 
 
+CHILD_MAC = 'AA:BB:CC:00:00:01'
+
+
+def record_id(name):
+    probe.seed()
+    return str(next(d['_id'] for d in probe.DB['devices'].docs if d['device_id'] == name))
+
+
 def arrange(off):
     """Fresh data; the devices named in ``off`` are switched off."""
     probe.seed()
@@ -59,6 +67,8 @@ def arrange(off):
         name = device['device_id']
         device['status'] = 'inactive' if name in off else 'active'
         device['auth_type'] = 'server_tls'
+        if name == CHILD:
+            device['ble_mac'] = CHILD_MAC
         key = GATEWAY_KEY if name == GATEWAY else DAK if name == DEVICE else None
         if key:
             hashed = APIKeySecurityService.hash_api_key(key)
@@ -126,6 +136,10 @@ SENDS = [
     ('/api/v1/gateways/<gateway_id>/devices', f'/api/v1/gateways/{GATEWAY}/devices',
      {'ble_mac': 'AA:BB:CC:00:00:09', 'device_name': 'child nine'},
      {'gateway key, registering': lambda: {'X-Gateway-API-Key': GATEWAY_KEY}}, GATEWAY),
+    # a switched-off child registered again, its address written another way
+    ('/api/v1/gateways/<gateway_id>/devices', f'/api/v1/gateways/{GATEWAY}/devices',
+     {'ble_mac': CHILD_MAC.lower().replace(':', '-'), 'device_name': 'child again'},
+     {'gateway key, the same child again': lambda: {'X-Gateway-API-Key': GATEWAY_KEY}}, CHILD),
     ('/api/v1/proxy/ble/telemetry', None, {'device_data': {'device_id': DEVICE, 'telemetry': READING}},
      {'account and organization key': lambda: {**account(), 'X-Organization-API-Key': probe.KEYS['own-key'][1]}},
      DEVICE),
@@ -142,6 +156,8 @@ SENDS = [
     # the bridge writes what a device says about itself on its status topic
     ('/api/v1/devices/<device_id>', f'/api/v1/devices/{DEVICE}', {'status': 'online', 'metadata': {'firmware': '2'}},
      {'relay': ON_BEHALF['relay']}, DEVICE),
+    ('/api/v1/devices/<device_id>', f'/api/v1/devices/{record_id(DEVICE)}', {'metadata': {'firmware': '3'}},
+     {'relay, by the record id': ON_BEHALF['relay']}, DEVICE),
     # a certificate for a device, asked for by one of the platform's own services
     ('/internal/v1/certificates/sign', None, {'device_id': DEVICE, 'csr': signing_request(DEVICE)},
      {'internal service': lambda: {'X-Internal-Service': 'mqtt-bridge',
@@ -171,18 +187,27 @@ def send(client, method, address, body, headers, off):
     return {'status': response.status_code, 'stored': stored(method), 'body': answer[:400]}
 
 
-def key_link(client, off):
-    """A link made earlier to fetch the device's key: what it answers when used."""
+def key_link(client, off=(), name=DEVICE, delete=False):
+    """A link made earlier to fetch a device's key: what it answers when used."""
     arrange(off)
     db = probe.DB
-    db['device_keys'].docs.append({'key_id': 'k-1', 'device_id': DEVICE, 'algorithm': 'ECC', 'generated_at': datetime.now(),
+    for table in ('device_keys', 'key_download_tokens'):
+        db[table].docs.clear()
+    db['device_keys'].docs.append({'key_id': 'k-1', 'device_id': name, 'algorithm': 'ECC', 'generated_at': datetime.now(),
                                    'expires_at': later(), 'public_key_pem': 'public', 'key_fingerprint': 'f'})
-    db['key_download_tokens'].docs.append({'token': 't-1', 'device_id': DEVICE, 'key_id': 'k-1', 'download_count': 0,
+    db['key_download_tokens'].docs.append({'token': 't-1', 'device_id': name, 'key_id': 'k-1', 'download_count': 0,
                                            'max_downloads': 3, 'expires_at': datetime.now() + timedelta(days=1)})
+    deleted = removed = None
+    if delete:
+        probe.CALLER['org'] = ORG
+        response = client.delete(f'/api/v1/devices/{name}', headers=account())
+        deleted = response.status_code
+        removed = ("write", "key_download_tokens.delete") in probe.EVENTS
+        response.close()
     response = client.get('/api/v1/certificates/keys/download/t-1')
     answer = response.get_data(as_text=True)
     response.close()
-    return {'status': response.status_code, 'body': answer[:400]}
+    return {'status': response.status_code, 'body': answer[:400], 'deleted': deleted, 'removed': removed}
 
 
 def reads(client):
@@ -243,7 +268,9 @@ def main():
     writes = sorted({f'{method} {rule}' for method, rule, _endpoint, _arguments in probe.routes()
                      if method in ('POST', 'PUT', 'PATCH')})
     sys.__stdout__.write('\nPROBE-RESULT ' + json.dumps({'calls': calls, 'writes': writes, 'reads': reads(client), 'blueprints': left_out(),
-                                                   'key_link': {'off': key_link(client, (DEVICE,)), 'on': key_link(client, ())}},
+                                                   'key_link': {'off': key_link(client, (DEVICE,)), 'on': key_link(client),
+                                                                'before registration': key_link(client, name='not-yet-registered'),
+                                                                'deleted': key_link(client, delete=True)}},
                                                   default=str) + '\n')
     sys.__stdout__.flush()
     probe.LOGS.cleanup()

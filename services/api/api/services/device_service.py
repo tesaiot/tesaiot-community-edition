@@ -1437,6 +1437,7 @@ def delete_device(device_id, user):
             actual_device_id = device.get('device_id')
             if actual_device_id:
                 db.telemetry.delete_many({'device_id': actual_device_id})
+                db.key_download_tokens.delete_many({'device_id': actual_device_id})
             
             # GDPR audit log for device deletion
             audit_log(

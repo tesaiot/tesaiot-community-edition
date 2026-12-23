@@ -10,6 +10,7 @@ Device Authentication Service
 Handles device-level authentication patterns integrated with APISIX
 """
 
+import re
 import secrets
 import hmac
 import hashlib
@@ -21,13 +22,18 @@ from .telemetry_cache_service import invalidate_telemetry_cache_on_ingest
 import requests
 
 from ..core.database import get_db, get_redis
-from ..core.device_state import device_out_of_service
+from ..core.device_state import NOT_ACTIVE, device_out_of_service
 from .api_key_security_service import APIKeySecurityService
 from ..utils.device_name import (
     gateway_child_limit, validate_ble_mac, validate_device_name, validate_device_type,
 )
 
 logger = logging.getLogger(__name__)
+
+def _radio(ble_mac) -> str:
+    """A BLE address without its spelling: case and separators."""
+    return re.sub('[^0-9a-f]', '', str(ble_mac or '').lower())
+
 
 class DeviceAuthService:
     """Service for device authentication patterns"""
@@ -391,6 +397,15 @@ class DeviceAuthService:
             except ValueError as invalid:
                 return {"success": False, "error": str(invalid), "status": 400}
 
+            gateway = self.db.devices.find_one({"device_id": gateway_id}) or {}
+            # a child that is switched off is switched on from the console, not by
+            # registering it again, at this or another gateway of the organization.
+            radio = _radio(ble_mac)
+            for held in self.db.devices.find({"organization_id": gateway.get("organization_id"),
+                                              "ble_mac": {"$exists": True}}):
+                if _radio(held.get("ble_mac")) == radio and device_out_of_service(held):
+                    return {"success": False, **NOT_ACTIVE, "status": 403}
+
             # child limit per gateway
             limit = gateway_child_limit()
             if self.db.devices.count_documents({"parent_gateway_id": gateway_id}) >= limit:
@@ -418,7 +433,6 @@ class DeviceAuthService:
             }
             
             # the child belongs where its gateway does
-            gateway = self.db.devices.find_one({"device_id": gateway_id}) or {}
             for key in ("organization_id", "organization"):
                 if gateway.get(key):
                     device[key] = gateway[key]

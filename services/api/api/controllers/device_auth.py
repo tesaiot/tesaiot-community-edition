@@ -183,8 +183,9 @@ def register_gateway_device(gateway_id):
             }), 201
         else:
             body = {'error': result.get('error', 'Registration failed')}
-            if 'limit' in result:
-                body['limit'] = result['limit']
+            for extra in ('limit', 'code'):
+                if extra in result:
+                    body[extra] = result[extra]
             return jsonify(body), result.get('status', 400)
 
     except Exception as e:
