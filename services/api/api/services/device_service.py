@@ -45,6 +45,7 @@ from api.tolerance_methods.validation import (
     validate_device_id, sanitize_string, ValidationError
 )
 from ..utils.reserved_names import RESERVED_DEVICE_ID_PREFIXES, is_platform_service_name
+from .device_presence import shown_status
 
 logger = logging.getLogger(__name__)
 
@@ -209,6 +210,7 @@ def get_devices_for_user(user):
             'certificate_status': device.get('certificate_status', 'none'),
             'certificate_algorithm': device.get('certificate_algorithm', device.get('metadata', {}).get('certificate_algorithm', '')),
             'last_seen': device.get('last_seen'),  # Return None if not set
+            'connection_status': shown_status(device),
             'created_at': device.get('created_at', ''),
             'created_by': device.get('created_by', device.get('owner_email', '')),
             'firmware_version': device.get('firmware_version', ''),

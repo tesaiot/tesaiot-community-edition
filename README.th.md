@@ -37,6 +37,10 @@ IoT ที่ปลอดภัยขึ้นมาใช้งานได้�
 
 ![ส่งคำสั่ง](docs/images/screenshots/screen-command.png)
 
+### สถานะ Online และ Offline
+
+อุปกรณ์แสดง Online ขณะต่ออยู่กับ broker ส่วนอุปกรณ์แบบ HTTPS แสดง Online เมื่อส่งข้อมูลมาภายใน 5 นาที ถ้าอุปกรณ์หลุดตอนที่ API ปิดอยู่ สถานะจะแก้เมื่ออุปกรณ์ต่อใหม่ หากต้องการให้แก้ทันทีที่ API เริ่มทำงาน ให้สร้าง API key บทบาท **Viewer** ในแดชบอร์ด EMQX (System → API Keys) ใส่ `EMQX_API_KEY` และ `EMQX_API_SECRET` ใน `.env` แล้วรัน `docker compose up -d api`
+
 ### ต่อ TESAIoT Dev Kit
 
 ต้องใช้เฟิร์มแวร์ MicroPython ของ Dev Kit **2.8.9 ขึ้นไป** ([หน้าดาวน์โหลด](https://github.com/tesaiot/tesaiot-pse84-devkit-sdk/releases))

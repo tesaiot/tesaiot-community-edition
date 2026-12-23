@@ -17,7 +17,7 @@ interface DeviceStatsCardsProps {
 
 export function DeviceStatsCards({ devices }: DeviceStatsCardsProps) {
   const onlineCount = devices.filter(d => connectivity(d) === 'online').length;
-  const offlineCount = devices.filter(d => connectivity(d) === 'offline').length;
+  const offlineCount = devices.length - onlineCount;
   const errorCount = devices.filter(d => connectivity(d) === 'error').length;
   const onlinePercentage = devices.length > 0 ? Math.round((onlineCount / devices.length) * 100) : 0;
 

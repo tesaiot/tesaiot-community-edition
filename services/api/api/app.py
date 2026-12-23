@@ -20,12 +20,16 @@ import logging
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from api import create_app, API_VERSION, BUILD_DATE  # noqa: E402
+from api.services.device_presence import start_listener  # noqa: E402
 
 ENV = os.getenv('FLASK_ENV', 'production')
 PORT = int(os.getenv('API_PORT', '5566'))
 HOST = os.getenv('API_HOST', '0.0.0.0')
 
 app = create_app(ENV)
+# Device sessions as the broker reports them; started here so tests and scripts that
+# build an app of their own open no broker connection.
+start_listener()
 
 
 @app.route('/')

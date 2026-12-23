@@ -1,16 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { countOnline } from './connectivity';
+import { connectivity, countOnline } from './connectivity';
 
-const now = Date.parse('2026-12-20T00:30:00Z');
+describe('connectivity', () => {
+  it('follows the link, not the time a device was last seen', () => {
+    const justSeen = new Date().toISOString();
+    expect(connectivity({ status: 'active', connection_status: 'disconnected', last_seen: justSeen } as any)).toBe('offline');
+    expect(connectivity({ status: 'active', connectionStatus: 'connected', lastSeen: null } as any)).toBe('online');
+    expect(connectivity({ status: 'active' } as any)).toBe('offline');
+  });
 
-describe('countOnline', () => {
-  it('counts an active device seen lately, and not one long silent or never seen', () => {
+  it('keeps a lifecycle state that matters', () => {
+    expect(connectivity({ status: 'suspended', connectionStatus: 'connected' })).toBe('suspended');
+  });
+
+  it('counts the rows of an API list that are online', () => {
     const rows = [
-      { status: 'active', last_seen: '2026-12-20T00:29:00+00:00' },
-      { status: 'active', last_seen: '2026-12-19T23:00:00+00:00' },
-      { status: 'active' },
-      { status: 'suspended', last_seen: '2026-12-20T00:29:00+00:00' },
+      { status: 'active', connection_status: 'connected' },
+      { status: 'active', connection_status: 'online' },
+      { status: 'active', connection_status: 'disconnected' },
+      { status: 'suspended', connection_status: 'connected' },
     ];
-    expect(countOnline(rows, now)).toBe(1);
+    expect(countOnline(rows)).toBe(2);
   });
 });

@@ -34,6 +34,7 @@ import { toast } from 'sonner';
 import { CSRWorkflowWidget } from '../CSRWorkflowWidget';
 import { RealtimeDebugConsole } from '../RealtimeDebugConsole';
 import { DeviceCommandPanel, useCanSendCommands } from '../DeviceCommandPanel';
+import { connectivity } from '../../types/connectivity';
 
 interface DeviceDetailsDialogProps {
   device: Device | null;
@@ -1170,12 +1171,12 @@ export function DeviceDetailsDialog({
                       <div className="flex items-center gap-2">
                         <div className={cn(
                           "h-2 w-2 rounded-full",
-                          deviceToUse.status === 'online' ? 'bg-green-600' :
-                          deviceToUse.status === 'offline' ? 'bg-gray-400' :
+                          connectivity(deviceToUse) === 'online' ? 'bg-green-600' :
+                          connectivity(deviceToUse) === 'offline' ? 'bg-gray-400' :
                           'bg-red-600'
                         )} />
-                        <span className={cn("text-sm font-medium", getStatusColor(deviceToUse.status))}>
-                          {deviceToUse.status}
+                        <span className={cn("text-sm font-medium", getStatusColor(connectivity(deviceToUse)))}>
+                          {connectivity(deviceToUse)}
                         </span>
                       </div>
                     </div>

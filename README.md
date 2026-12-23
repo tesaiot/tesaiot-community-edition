@@ -44,6 +44,8 @@ Open a device to see its latest values and charts, fed over MQTT or HTTPS. Guide
 
 ![Live telemetry](docs/images/screenshots/screen-telemetry.png)
 
+**Online and Offline.** A device is Online while it holds a connection to the broker; an HTTPS device is Online while it has sent data in the last five minutes. If a device leaves while the API is stopped, its status is corrected when it next connects. To have it corrected as soon as the API starts, create an API key with the role **Viewer** in the EMQX dashboard (System → API Keys), set `EMQX_API_KEY` and `EMQX_API_SECRET` in `.env`, and run `docker compose up -d api`.
+
 ### Send commands, and see who sent them
 
 The device must subscribe to `device/<id>/commands/config`. The sample code on the Credentials tab in v1.4.0 names a different topic, so use this one. Send a small JSON command from the **Command** tab. The last five are listed with the time and the sender, and every command is kept in the audit log. Guide: [sending a command](docs/en/device-management.md#7-sending-a-command-to-a-device).

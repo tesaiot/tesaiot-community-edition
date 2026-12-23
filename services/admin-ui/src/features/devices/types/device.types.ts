@@ -19,6 +19,7 @@ export interface Device {
   serialNumber: string;
   firmwareVersion: string;
   lastSeen: Date | null;
+  connectionStatus?: string;
   registeredAt: Date;
   location?: {
     name: string;

@@ -84,6 +84,7 @@ export function useDeviceData() {
           name: device.name || '', // Don't fallback to device_id
           type: device.type || 'sensor',
           status: device.status || 'offline',
+          connectionStatus: device.connection_status,
           organizationId: device.organization_id || 'org-001',
           organizationName: organizationMap.get(device.organization_id) || device.organization || device.organizationName || 'Unknown Organization',
           serialNumber: device.device_id || device.serialNumber,

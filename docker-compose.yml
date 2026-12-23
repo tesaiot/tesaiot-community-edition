@@ -345,6 +345,10 @@ services:
       MQTT_USERNAME: ${MQTT_USERNAME:-mqtt_user}
       MQTT_PASSWORD: ${MQTT_PASSWORD}
       MQTT_BRIDGE_PASSWORD: ${MQTT_BRIDGE_PASSWORD}
+      # Optional: a broker API key (role Viewer) lets the API correct the status
+      # of a device that left while the API was not listening.
+      EMQX_API_KEY: ${EMQX_API_KEY:-}
+      EMQX_API_SECRET: ${EMQX_API_SECRET:-}
 
       # --- Telemetry-bridge service account (least privilege) ---
       # The API bootstraps this account with telemetry-only permissions so the

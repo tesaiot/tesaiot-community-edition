@@ -46,6 +46,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Device } from '../../types/device.types';
+import { connectivity } from '../../types/connectivity';
 
 interface DeviceTableRowProps {
   device: Device;
@@ -83,6 +84,8 @@ export function DeviceTableRow({
       default: return <Server className="h-4 w-4" />;
     }
   };
+
+  const shown = connectivity(device);
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -172,13 +175,13 @@ export function DeviceTableRow({
         <div className="flex items-center gap-2">
           <div className={cn(
             "h-2 w-2 rounded-full",
-            device.status === 'online' ? 'bg-green-600 animate-pulse' :
-            device.status === 'offline' ? 'bg-gray-400' :
-            device.status === 'error' ? 'bg-red-600' :
+            shown === 'online' ? 'bg-green-600 animate-pulse' :
+            shown === 'offline' ? 'bg-gray-400' :
+            shown === 'error' ? 'bg-red-600' :
             'bg-yellow-600'
           )} />
-          <span className={cn("text-sm font-medium", getStatusColor(device.status))}>
-            {device.status}
+          <span className={cn("text-sm font-medium", getStatusColor(shown))}>
+            {shown}
           </span>
         </div>
       </TableCell>

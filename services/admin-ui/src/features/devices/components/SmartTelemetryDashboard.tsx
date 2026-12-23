@@ -52,6 +52,7 @@ import { RefreshRateSettings } from '@/components/RefreshRateSettings';
 import { PerformanceMonitor } from '@/components/PerformanceMonitor';
 import { useToast } from '@/hooks/use-toast';
 import { RawDataPanel } from '@/features/telemetry/RawDataPanel';
+import { connectivity } from '@/features/devices/types/connectivity';
 
 interface TelemetryData {
   timestamp: string;
@@ -233,7 +234,7 @@ export function SmartTelemetryDashboard({ devices, className, isTabActive = true
       // If no device is selected, select the first online device or first available
       if (!selectedDevice) {
         // Prioritize online devices
-        const onlineDevice = devices.find(d => d.status === 'online' || d.status === 'active');
+        const onlineDevice = devices.find(d => connectivity(d) === 'online');
         const deviceToSelect = onlineDevice || devices[0];
         setSelectedDevice(deviceToSelect);
         console.log('[SmartTelemetry] Auto-selected device:', deviceToSelect.name, 'Status:', deviceToSelect.status);
@@ -246,7 +247,7 @@ export function SmartTelemetryDashboard({ devices, className, isTabActive = true
         
         // If the selected device no longer exists, select the first available device
         if (!deviceStillExists) {
-          const onlineDevice = devices.find(d => d.status === 'online' || d.status === 'active');
+          const onlineDevice = devices.find(d => connectivity(d) === 'online');
           const deviceToSelect = onlineDevice || devices[0];
           setSelectedDevice(deviceToSelect);
           console.log('[SmartTelemetry] Selected device no longer available, switched to:', deviceToSelect.name);
@@ -642,9 +643,9 @@ export function SmartTelemetryDashboard({ devices, className, isTabActive = true
                     {selectedDevice ? (
                       <span className="flex items-center gap-2">
                         <span className={`w-2 h-2 rounded-full ${
-                          selectedDevice.status === 'online' ? 'bg-green-500' : 
-                          selectedDevice.status === 'offline' ? 'bg-gray-400' : 
-                          selectedDevice.status === 'error' ? 'bg-red-500' : 'bg-yellow-500'
+                          connectivity(selectedDevice) === 'online' ? 'bg-green-500' : 
+                          connectivity(selectedDevice) === 'offline' ? 'bg-gray-400' : 
+                          connectivity(selectedDevice) === 'error' ? 'bg-red-500' : 'bg-yellow-500'
                         }`} />
                         {selectedDevice.name || selectedDevice.device_id}
                       </span>
@@ -664,14 +665,14 @@ export function SmartTelemetryDashboard({ devices, className, isTabActive = true
                       >
                         <div className="flex items-center gap-2 w-full">
                           <span className={`w-2 h-2 rounded-full flex-shrink-0 ${
-                            device.status === 'online' ? 'bg-green-500' : 
-                            device.status === 'offline' ? 'bg-gray-400' : 
-                            device.status === 'error' ? 'bg-red-500' : 'bg-yellow-500'
+                            connectivity(device) === 'online' ? 'bg-green-500' : 
+                            connectivity(device) === 'offline' ? 'bg-gray-400' : 
+                            connectivity(device) === 'error' ? 'bg-red-500' : 'bg-yellow-500'
                           }`} />
                           <div className="flex flex-col">
                             <span className="font-medium">{device.name || device.device_id}</span>
                             <span className="text-xs text-muted-foreground">
-                              {device.type} • {device.status}
+                              {device.type} • {connectivity(device)}
                             </span>
                           </div>
                         </div>

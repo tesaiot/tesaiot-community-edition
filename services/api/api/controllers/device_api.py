@@ -98,7 +98,7 @@ def verify_device_auth():
             db = get_db()
             db.devices.update_one(
                 {'_id': device['_id']},
-                {'$set': {'last_seen': datetime.utcnow()}}
+                {'$set': {'last_seen': datetime.utcnow(), 'https_last_seen': datetime.utcnow()}}
             )
             return device, None
 
@@ -190,7 +190,7 @@ def verify_device_auth():
         # Update last seen
         db.devices.update_one(
             {'_id': device['_id']},
-            {'$set': {'last_seen': datetime.utcnow()}}
+            {'$set': {'last_seen': datetime.utcnow(), 'https_last_seen': datetime.utcnow()}}
         )
 
         return device, None
