@@ -185,6 +185,14 @@ def test_a_device_switched_off_is_refused_and_nothing_is_stored(probe):
     assert accepted == []
 
 
+def test_nothing_is_stored_for_a_device_with_no_record(probe):
+    """Deleted, or never registered. A child registered again after it was deleted is a new registration."""
+    taken = [f"{c['rule']} ({c['who']}): {c['gone']['status']} {c['gone']['stored']}" for c in probe['calls']
+             if c['who'] != 'gateway key, the same child again' and (c['gone']['stored'] or not (
+                 c['gone']['status'] >= 400 or 'not found' in c['gone']['body'] or 'not attached' in c['gone']['body']))]
+    assert taken == []
+
+
 def test_the_same_calls_are_accepted_when_it_is_on(probe):
     """Or the test above would pass for a call that never worked."""
     failed = [f"{c['rule']} ({c['who']}): {c['on']['status']} {c['on']['body'][:120]}" for c in probe['calls']

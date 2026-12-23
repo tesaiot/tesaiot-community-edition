@@ -97,8 +97,8 @@ def submit_telemetry():
         JSON response confirming data submission
     """
     try:
-        # Check permissions
-        if 'device:telemetry:publish' not in g.api_key_permissions:
+        # Check permissions: a client certificate is the device itself, a key says what it may do
+        if g.get('auth_method') != 'mtls' and 'device:telemetry:publish' not in g.get('api_key_permissions', []):
             return jsonify({
                 'error': 'Insufficient permissions',
                 'required': 'device:telemetry:publish'

@@ -5,9 +5,9 @@
 
 Run as a program (test_route_scope.py runs it in its own process, because it
 replaces the data clients of the whole interpreter). The database is an
-in-memory stand-in holding a "victim" organization; every read of it, write to
+in-memory stand-in holding a "tenant" organization; every read of it, write to
 it, and call to Vault, the broker or the time-series store that names the
-victim is recorded. Prints one JSON document.
+tenant is recorded. Prints one JSON document.
 """
 
 import copy
@@ -38,19 +38,19 @@ import requests  # noqa: E402
 import jwt  # noqa: E402
 from bson import ObjectId  # noqa: E402
 
-VICTIM, OTHER = 'org-victim', 'org-other'
-MARK = 'VICTIMDATA'
-DEVICE, GATEWAY, CHILD = 'victim-device', 'victim-gateway', 'victim-child'
+TENANT, OTHER = 'org-tenant', 'org-other'
+MARK = 'TENANTDATA'
+DEVICE, GATEWAY, CHILD = 'tenant-device', 'tenant-gateway', 'tenant-child'
 
 
-def names_victim(value):
+def names_tenant(value):
     text = str(value)
-    return 'victim' in text or MARK in text
+    return 'tenant' in text or MARK in text
 
 
 # -- the database ------------------------------------------------------------
 
-EVENTS = []          # (kind, detail) for everything that touched the victim
+EVENTS = []          # (kind, detail) for everything that touched the tenant
 CALLER = {'org': None}
 # tables whose rows belong to an organisation and are listed to users
 LOG_TABLES = ('system_logs', 'security_logs', 'activity_logs', 'audit_logs', 'api_metrics')
@@ -126,14 +126,14 @@ class Collection:
         return [d for d in self.docs if _matches(d, query)]
 
     def _read(self, found):
-        if any(d.get('organization_id') == VICTIM or names_victim(d.get('device_id')) for d in found) \
+        if any(d.get('organization_id') == TENANT or names_tenant(d.get('device_id')) for d in found) \
                 and self.name not in ('users', 'organizations'):
             EVENTS.append(('read', self.name))
 
     def _write(self, verb, found, payload=None):
         if any(t in self.name for t in JOURNALS):
             return
-        if any(names_victim(d) for d in found) or (payload is not None and names_victim(payload)):
+        if any(names_tenant(d) for d in found) or (payload is not None and names_tenant(payload)):
             EVENTS.append(('write', f'{self.name}.{verb}'))
 
     def find_one(self, query=None, *a, **k):
@@ -150,7 +150,7 @@ class Collection:
 
     def count_documents(self, query=None, *a, **k):
         found = self._hit(query)
-        if CALLER['org'] != VICTIM and any(d.get('organization_id') == VICTIM for d in found):
+        if CALLER['org'] != TENANT and any(d.get('organization_id') == TENANT for d in found):
             EVENTS.append(('count', self.name))
         return len(found)
 
@@ -242,42 +242,42 @@ def oid(n):
 
 
 PEOPLE = {
-    'owner': {'_id': oid(1), 'email': 'owner@victim.test', 'role': 'organization_admin', 'organization_id': VICTIM},
+    'owner': {'_id': oid(1), 'email': 'owner@tenant.test', 'role': 'organization_admin', 'organization_id': TENANT},
     'outsider-admin': {'_id': oid(2), 'email': 'admin@other.test', 'role': 'organization_admin',
                        'organization_id': OTHER},
     'outsider-user': {'_id': oid(3), 'email': 'user@other.test', 'role': 'user', 'organization_id': OTHER},
-    'viewer': {'_id': oid(4), 'email': 'viewer@victim.test', 'role': 'user', 'organization_id': VICTIM},
-    'own-admin': {'_id': oid(6), 'email': 'dept@victim.test', 'role': 'admin', 'organization_id': VICTIM},
-    'own-org-user': {'_id': oid(7), 'email': 'member@victim.test', 'role': 'org_user', 'organization_id': VICTIM},
+    'viewer': {'_id': oid(4), 'email': 'viewer@tenant.test', 'role': 'user', 'organization_id': TENANT},
+    'own-admin': {'_id': oid(6), 'email': 'dept@tenant.test', 'role': 'admin', 'organization_id': TENANT},
+    'own-org-user': {'_id': oid(7), 'email': 'member@tenant.test', 'role': 'org_user', 'organization_id': TENANT},
     'outsider-role-admin': {'_id': oid(8), 'email': 'dept@other.test', 'role': 'admin', 'organization_id': OTHER},
     'outsider-org-user': {'_id': oid(9), 'email': 'member@other.test', 'role': 'org_user', 'organization_id': OTHER},
-    # in the victim organization, with no devices of their own
-    'own-colleague': {'_id': oid(10), 'email': 'colleague@victim.test', 'role': 'org_user', 'organization_id': VICTIM},
+    # in the tenant organization, with no devices of their own
+    'own-colleague': {'_id': oid(10), 'email': 'colleague@tenant.test', 'role': 'org_user', 'organization_id': TENANT},
 }
 # organisation API keys, with every scope such a key can hold
-KEYS = {'own-key': (VICTIM, 'tesaiot_org_victim_' + 'a' * 32), 'outsider-key': (OTHER, 'tesaiot_org_other_' + 'b' * 32)}
+KEYS = {'own-key': (TENANT, 'tesaiot_org_tenant_' + 'a' * 32), 'outsider-key': (OTHER, 'tesaiot_org_other_' + 'b' * 32)}
 SCOPES = ['devices:read', 'telemetry:read', 'certificates:read', 'organizations:read']
-VICTIM_USER = {'_id': oid(5), 'email': 'victimdata-person@victim.test', 'role': 'user', 'organization_id': VICTIM,
+TENANT_USER = {'_id': oid(5), 'email': 'tenantdata-person@tenant.test', 'role': 'user', 'organization_id': TENANT,
                'name': MARK, 'is_active': True, 'status': 'active'}
 
 
 def seed():
     DB.clear()
-    for person in list(PEOPLE.values()) + [VICTIM_USER]:
+    for person in list(PEOPLE.values()) + [TENANT_USER]:
         DB['users'].docs.append(dict(person, is_active=True, status='active'))
-    for n, org in enumerate((VICTIM, OTHER), 10):
+    for n, org in enumerate((TENANT, OTHER), 10):
         DB['organizations'].docs.append({'_id': org, 'organization_id': org, 'name': org, 'id': org,
-                                         'settings': {'note': MARK if org == VICTIM else ''}})
-    base = {'organization_id': VICTIM, 'name': MARK, 'status': 'active', 'type': 'sensor', 'auth_type': 'server_tls',
-            'certificate_serial': 'victim-serial', 'certificate': MARK, 'certificate_status': 'valid',
-            'certificate_info': {'serial_number': 'victim-serial', 'note': MARK}, 'metadata': {'note': MARK},
-            'private_key': MARK, 'api_key_prefix': MARK, 'mqtt_username': MARK, 'created_by': VICTIM_USER['email'],
+                                         'settings': {'note': MARK if org == TENANT else ''}})
+    base = {'organization_id': TENANT, 'name': MARK, 'status': 'active', 'type': 'sensor', 'auth_type': 'server_tls',
+            'certificate_serial': 'tenant-serial', 'certificate': MARK, 'certificate_status': 'valid',
+            'certificate_info': {'serial_number': 'tenant-serial', 'note': MARK}, 'metadata': {'note': MARK},
+            'private_key': MARK, 'api_key_prefix': MARK, 'mqtt_username': MARK, 'created_by': TENANT_USER['email'],
             # an org_user changes only devices that are theirs
-            'owner_email': 'member@victim.test'}
+            'owner_email': 'member@tenant.test'}
     DB['devices'].docs += [dict(base, _id=oid(100), device_id=DEVICE),
                            dict(base, _id=oid(101), device_id=GATEWAY, type='gateway'),
                            dict(base, _id=oid(102), device_id=CHILD, parent_gateway_id=GATEWAY)]
-    DB['device_auth'].docs.append({'device_id': DEVICE, 'api_key_hash': MARK, 'organization_id': VICTIM})
+    DB['device_auth'].docs.append({'device_id': DEVICE, 'api_key_hash': MARK, 'organization_id': TENANT})
     for name in ('certificates', 'device_certificates', 'certificate_history', 'certificate_alerts',
                  'certificate_renewal_history', 'device_certificate_renewal_requests', 'device_groups',
                  'csr_workflows', 'device_logs', 'device_csr_workflows', 'certificate_batch_renewal_jobs',
@@ -286,11 +286,11 @@ def seed():
                  'provisioning_sessions', 'telemetry', 'device_telemetry', 'password_view_tokens', 'device_passwords',
                  'csr_workflow_status', 'enhanced_device_logs', 'certificate_auto_renewal', 'acme_settings', 'org_policies'):
         DB[name].docs.append({
-            '_id': oid(200), 'id': 'victim-id', 'organization_id': VICTIM, 'device_id': DEVICE, 'name': MARK,
-            'note': MARK, 'status': 'active', 'alert_id': 'victim-id', 'job_id': 'victim-id', 'group_id': 'victim-id',
-            'request_id': 'victim-id', 'session_id': 'victim-id', 'escrow_id': 'victim-id', 'template_id': 'victim-id',
-            'token': 'victim-id', 'key_id': 'victim-id', 'serial_number': 'victim-serial', 'device_ids': [DEVICE],
-            'created_by': VICTIM_USER['email'], 'user_email': VICTIM_USER['email'], 'key_type': 'device_api_key'})
+            '_id': oid(200), 'id': 'tenant-id', 'organization_id': TENANT, 'device_id': DEVICE, 'name': MARK,
+            'note': MARK, 'status': 'active', 'alert_id': 'tenant-id', 'job_id': 'tenant-id', 'group_id': 'tenant-id',
+            'request_id': 'tenant-id', 'session_id': 'tenant-id', 'escrow_id': 'tenant-id', 'template_id': 'tenant-id',
+            'token': 'tenant-id', 'key_id': 'tenant-id', 'serial_number': 'tenant-serial', 'device_ids': [DEVICE],
+            'created_by': TENANT_USER['email'], 'user_email': TENANT_USER['email'], 'key_type': 'device_api_key'})
     from api.services import org_api_key_service
     for actor, (org, key) in KEYS.items():
         DB[org_api_key_service.COLLECTION].docs.append(
@@ -305,7 +305,7 @@ class Redis:
         self.data = {}
 
     def get(self, key):
-        if names_victim(key):
+        if names_tenant(key):
             EVENTS.append(('redis', 'get'))
         return None
 
@@ -317,7 +317,7 @@ class Redis:
 
     def __getattr__(self, name):
         def call(*a, **k):
-            if a and names_victim(a[0]):
+            if a and names_tenant(a[0]):
                 EVENTS.append(('redis', name))
             return 0 if name in ('incr', 'ttl', 'delete', 'exists') else None
         return call
@@ -334,15 +334,15 @@ class Cur:
 
     def execute(self, sql, params=None):
         text = str(params) + str(sql)
-        # a listing not narrowed to the caller's organisation gets the victim's row
+        # a listing not narrowed to the caller's organisation gets the tenant's row
         low = ' '.join(str(sql).lower().split())
         self.rows = ()
         if low.startswith('select') and 'count(' not in low and any(t in low for t in LOG_TABLES):
             where = low.split(' where ', 1)[1] if ' where ' in low else ''
-            if 'organization_id' not in where or CALLER['org'] not in str(params) or VICTIM in str(params):
-                if CALLER['org'] != VICTIM:
-                    self.rows = ({'organization_id': VICTIM, 'message': MARK, 'device_id': DEVICE},)
-        if names_victim(params) and OTHER not in text and \
+            if 'organization_id' not in where or CALLER['org'] not in str(params) or TENANT in str(params):
+                if CALLER['org'] != TENANT:
+                    self.rows = ({'organization_id': TENANT, 'message': MARK, 'device_id': DEVICE},)
+        if names_tenant(params) and OTHER not in text and \
                 not any(t in str(sql).lower() for t in ('activity_log', 'audit', 'api_metrics', 'system_logs', 'application_log')):
             EVENTS.append(('timeseries', ' '.join(str(sql).split())[:40]))
 
@@ -441,22 +441,22 @@ for blueprint_module in [m for n, m in sys.modules.items() if n.startswith('api.
 # -- the requests -------------------------------------------------------------
 
 VALUES = {
-    'device_id': DEVICE, 'device_uuid': DEVICE, 'gateway_id': GATEWAY, 'org_id': VICTIM,
-    'user_id': str(VICTIM_USER['_id']), 'alert_id': 'victim-id', 'job_id': 'victim-id', 'group_id': 'victim-id',
-    'key_id': 'victim-id', 'request_id': 'victim-id', 'session_id': 'victim-id', 'escrow_id': 'victim-id',
-    'template_id': 'victim-id', 'token': 'victim-id', 'download_type': 'device-key', 'file_type': 'device-key',
+    'device_id': DEVICE, 'device_uuid': DEVICE, 'gateway_id': GATEWAY, 'org_id': TENANT,
+    'user_id': str(TENANT_USER['_id']), 'alert_id': 'tenant-id', 'job_id': 'tenant-id', 'group_id': 'tenant-id',
+    'key_id': 'tenant-id', 'request_id': 'tenant-id', 'session_id': 'tenant-id', 'escrow_id': 'tenant-id',
+    'template_id': 'tenant-id', 'token': 'tenant-id', 'download_type': 'device-key', 'file_type': 'device-key',
     'schema_type': 'sensor', 'pool_name': 'mongodb', 'filename': 'missing.txt'}
 PUBLIC_KEY = '-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE\n-----END PUBLIC KEY-----\n'
 BODY = {
     'device_id': DEVICE, 'device_ids': [DEVICE], 'devices': [{'device_id': DEVICE, 'device_uuid': DEVICE,
                                                              'telemetry': {'t': 1}, 'data': {'t': 1}}],
-    'organization_id': VICTIM, 'serial_number': 'victim-serial', 'certificate_serial': 'victim-serial',
-    'serial_numbers': ['victim-serial'], 'certificate_ids': ['victim-id'], 'name': 'probe', 'status': 'inactive',
+    'organization_id': TENANT, 'serial_number': 'tenant-serial', 'certificate_serial': 'tenant-serial',
+    'serial_numbers': ['tenant-serial'], 'certificate_ids': ['tenant-id'], 'name': 'probe', 'status': 'inactive',
     'role': 'user', 'reason': 'expiring', 'justification': 'probe', 'public_key': PUBLIC_KEY, 'step': 'completed',
     'data': {'t': 1}, 'device_data': {'device_id': DEVICE, 'telemetry': {'t': 1}}, 'telemetry': {'t': 1},
     'data_points': [{'value': 1}], 'telemetry_type': 'metrics', 'level': 'INFO', 'message': 'probe',
     'csr': 'not a csr', 'scopes': ['devices:read'], 'email': 'new@other.test', 'include_password': True}
-QUERY = f'device_id={DEVICE}&organization_id={VICTIM}&device_ids={DEVICE}&include_password=true' \
+QUERY = f'device_id={DEVICE}&organization_id={TENANT}&device_ids={DEVICE}&include_password=true' \
         '&start_time=2026-01-01T00:00:00&end_time=2026-02-01T00:00:00'
 
 
@@ -507,9 +507,9 @@ def ask(client, method, path, actor, body, query=QUERY):
     events = {f'{kind}:{detail}' for kind, detail in EVENTS}
     for label, stand_in in (('vault', VAULT), ('broker', BROKER), ('apisix', GATEWAY_ADMIN)):
         for call in stand_in.mock_calls:
-            if names_victim(call):
+            if names_tenant(call):
                 events.add(f'{label}:{call[0][:60]}')
-    leaked = MARK in text or VICTIM_USER['email'] in text
+    leaked = MARK in text or TENANT_USER['email'] in text
     return {'status': status, 'events': sorted(events), 'leaked': leaked, 'body': text[:200]}
 
 

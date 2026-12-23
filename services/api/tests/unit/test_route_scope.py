@@ -186,7 +186,7 @@ def calls(route, actors):
 
 
 def effects(answer):
-    """Everything a call did to the victim's data, or to the services around it."""
+    """Everything a call did to the tenant's data, or to the services around it."""
     return [e for e in answer['events'] if not e.startswith(('read:', 'count:')) and e != 'redis:get']
 
 

@@ -16,6 +16,13 @@ _IN_SERVICE = frozenset(('active', 'online', 'offline', 'registered'))
 NOT_ACTIVE = {'error': 'Device is not active', 'code': 'DEVICE_INACTIVE'}
 
 
+def record_named(db, name):
+    """The record of a device by its id, or by the id of its secure element
+    (which the device may use in its MQTT topic in place of its own)."""
+    return db.devices.find_one({'device_id': name}) or db.devices.find_one(
+        {'trustm_uid': {'$in': [name, name.lower(), name.upper()]}})
+
+
 def device_out_of_service(device):
     """Is there no device, or one that was taken out of service?
 

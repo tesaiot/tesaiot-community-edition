@@ -180,6 +180,13 @@ def store(db, messages, validate, may_send, series_form, write_series,
     devices = {}
     for device in db.devices.find({'device_id': {'$in': names}}):
         devices.setdefault(device['device_id'], device)
+    # a device may name itself by the id of its secure element
+    others = [name for name in names if name not in devices]
+    if others:
+        spellings = sorted({form for name in others for form in (name, name.lower(), name.upper())})
+        chips = {str(device['trustm_uid']).lower(): device
+                 for device in db.devices.find({'trustm_uid': {'$in': spellings}})}
+        devices.update({name: chips[name.lower()] for name in others if name.lower() in chips})
 
     allowed = []
     for reading in readings:

@@ -238,12 +238,12 @@ def test_a_far_future_expiry_does_not_stop_the_bridge(make):
 
 
 def test_the_temporary_file_is_not_a_name_somebody_can_plant(make):
-    victim = make.state / 'victim'
-    victim.write_text('keep me')
+    tenant = make.state / 'tenant'
+    tenant.write_text('keep me')
     for name in (f'api-token.{os.getpid()}.tmp', f'api-token.{os.getpid() + 1}.tmp'):
-        os.symlink(victim, make.state / name)
+        os.symlink(tenant, make.state / name)
     make.start().ensure_authenticated()
-    assert victim.read_text() == 'keep me'
+    assert tenant.read_text() == 'keep me'
     assert make.file.exists()
     assert sorted(path.name for path in make.state.iterdir() if path.name.startswith('.api-token-')) == []
 

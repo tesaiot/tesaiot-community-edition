@@ -28,12 +28,12 @@ from cryptography import x509  # noqa: E402
 from cryptography.hazmat.primitives import hashes, serialization  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric import ec  # noqa: E402
 
-DEVICE, GATEWAY, CHILD, ORG = probe.DEVICE, probe.GATEWAY, probe.CHILD, probe.VICTIM
-DAK = 'tesa_dak_victim_' + 'c' * 32        # the key the console hands out
-GATEWAY_KEY = 'tesa_dak_victim_' + 'g' * 32
+DEVICE, GATEWAY, CHILD, ORG = probe.DEVICE, probe.GATEWAY, probe.CHILD, probe.TENANT
+DAK = 'tesa_dak_tenant_' + 'c' * 32        # the key the console hands out
+GATEWAY_KEY = 'tesa_dak_tenant_' + 'g' * 32
 NEWER = 'tesaiot_dev_' + 'd' * 48          # the other kind of device key
-STANDARD = 'victim-standard-key-' + 'e' * 32  # a key of the organization that names no device
-RELAY = {'_id': probe.oid(50), 'email': 'bridge@victim.test', 'role': 'service', 'organization_id': ORG}
+STANDARD = 'tenant-standard-key-' + 'e' * 32  # a key of the organization that names no device
+RELAY = {'_id': probe.oid(50), 'email': 'bridge@tenant.test', 'role': 'service', 'organization_id': ORG}
 FASTAPI = '/api/v1/device-management'
 
 
@@ -49,6 +49,9 @@ def later():
 
 
 CHILD_MAC = 'AA:BB:CC:00:00:01'
+# the id of the device's secure element, which it may use in its MQTT topic in place of its own
+CHIP = 'tenant-chip-abc'
+BY_CHIP = {'device_id': CHIP.replace('abc', 'ABC'), 'data': {'temperature': 20}}
 
 
 def record_id(name):
@@ -56,7 +59,7 @@ def record_id(name):
     return str(next(d['_id'] for d in probe.DB['devices'].docs if d['device_id'] == name))
 
 
-def arrange(off):
+def arrange(off, gone=()):
     """Fresh data; the devices named in ``off`` are switched off."""
     probe.seed()
     db = probe.DB
@@ -67,6 +70,9 @@ def arrange(off):
         name = device['device_id']
         device['status'] = 'inactive' if name in off else 'active'
         device['auth_type'] = 'server_tls'
+        device['certificate_serial'] = f'{name}-serial'  # no two certificates share one
+        if name == DEVICE:
+            device['trustm_uid'] = CHIP
         if name == CHILD:
             device['ble_mac'] = CHILD_MAC
         key = GATEWAY_KEY if name == GATEWAY else DAK if name == DEVICE else None
@@ -83,11 +89,13 @@ def arrange(off):
     db['api_keys'].docs.append({
         '_id': probe.oid(61), 'key_hash': hashlib.sha256(STANDARD.encode()).hexdigest(), 'status': 'active',
         'organization_id': ORG, 'expires_at': later(), 'permissions': []})
+    # deleting a device removes its record; keys made for it may be left behind
+    db['devices'].docs[:] = [d for d in db['devices'].docs if d['device_id'] not in gone]
 
 
 def certificate():
     return {'X-MTLS-Gateway': MARKER, 'X-Client-Verify': 'SUCCESS', 'X-Client-S-DN': f'CN={DEVICE}',
-            'X-Client-Serial': 'victim-serial', 'X-Device-ID': DEVICE}
+            'X-Client-Serial': f'{DEVICE}-serial', 'X-Device-ID': DEVICE}
 
 
 def account(person=None):
@@ -115,12 +123,15 @@ SENDS = [
     ('/api/v1/telemetry/batch', None, {'telemetry': [ONE]},
      {'console key': BY_DEVICE['console key'], 'newer key': lambda: {'X-API-KEY': NEWER},
       'organization standard key': lambda: {'X-API-KEY': STANDARD}}, DEVICE),
-    # the web server does not pass a client certificate on to this address
     ('/api/v1/devices/telemetry', None, {'data': READING},
-     {'console key': BY_DEVICE['console key'], 'newer key': lambda: {'X-API-KEY': NEWER}}, DEVICE),
+     {**BY_DEVICE, 'newer key': lambda: {'X-API-KEY': NEWER}}, DEVICE),
     ('/api/v1/telemetry/bridge', None, ONE, ON_BEHALF, DEVICE),
     ('/api/v1/telemetry/bridge/batch', None,
      {'messages': [{'key': 'k-1', 'redelivery': False, 'body': ONE}]}, {'relay': ON_BEHALF['relay']}, DEVICE),
+    ('/api/v1/telemetry', None, BY_CHIP, {'relay, by the chip id': ON_BEHALF['relay']}, DEVICE),
+    ('/api/v1/telemetry/bridge', None, BY_CHIP, {'relay, by the chip id': ON_BEHALF['relay']}, DEVICE),
+    ('/api/v1/telemetry/bridge/batch', None,
+     {'messages': [{'key': 'k-2', 'redelivery': False, 'body': BY_CHIP}]}, {'relay, by the chip id': ON_BEHALF['relay']}, DEVICE),
     ('/api/v1/devices/<device_id>/telemetry/ingest', f'/api/v1/devices/{DEVICE}/telemetry/ingest', {'data': READING},
      {'account': account}, DEVICE),
     ('/api/v1/devices/<device_id>/telemetry/authenticated', f'/api/v1/devices/{DEVICE}/telemetry/authenticated',
@@ -175,8 +186,8 @@ def stored(method):
                    or (kind == 'redis' and 'telemetry' in detail)})
 
 
-def send(client, method, address, body, headers, off):
-    arrange(off)
+def send(client, method, address, body, headers, off, gone=()):
+    arrange(off, gone)
     probe.EVENTS.clear()
     probe.CALLER['org'] = ORG
     text = json.dumps(body)
@@ -264,7 +275,8 @@ def main():
         for who, headers in senders.items():
             calls.append({'rule': rule, 'method': method, 'who': who,
                           'off': send(client, method, address or rule, body, headers, (whose,)),
-                          'on': send(client, method, address or rule, body, headers, ())})
+                          'on': send(client, method, address or rule, body, headers, ()),
+                          'gone': send(client, method, address or rule, body, headers, (), (whose,))})
     writes = sorted({f'{method} {rule}' for method, rule, _endpoint, _arguments in probe.routes()
                      if method in ('POST', 'PUT', 'PATCH')})
     sys.__stdout__.write('\nPROBE-RESULT ' + json.dumps({'calls': calls, 'writes': writes, 'reads': reads(client), 'blueprints': left_out(),

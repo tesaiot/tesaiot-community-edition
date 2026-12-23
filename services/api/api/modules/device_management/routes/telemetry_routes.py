@@ -31,6 +31,10 @@ def out_of_service(device_id) -> bool:
     return bool(device) and device_out_of_service(device)
 
 
+def registered(device_id) -> bool:
+    return db_manager.mongo_db.devices.find_one({'device_id': device_id}) is not None
+
+
 def get_sender(current_user: User = Depends(get_current_user)) -> User:
     """A logged-in account that may send readings."""
     if not RBAC.has_permission(current_user.role, Permission.TELEMETRY_INGEST):
@@ -127,6 +131,8 @@ async def batch_ingest_telemetry(
                 if "data_points" not in telemetry_data:
                     raise ValueError("data_points is required")
                 
+                if not await run_in_threadpool(registered, telemetry_data["device_id"]):
+                    raise ValueError('Device not found')
                 if await run_in_threadpool(out_of_service, telemetry_data["device_id"]):
                     raise ValueError(NOT_ACTIVE['error'])
 

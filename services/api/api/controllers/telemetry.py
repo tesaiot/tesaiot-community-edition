@@ -21,7 +21,7 @@ from ..core.rbac import Permission
 from ..core.rbac import RBAC
 from ..core.database import get_db, get_postgres, get_redis
 from ..core import access_guard
-from ..core.device_state import NOT_ACTIVE, device_out_of_service
+from ..core.device_state import NOT_ACTIVE, device_out_of_service, record_named
 from ..core.auth import require_api_key, require_api_key_or_mtls, require_auth, require_telemetry_ingest
 from ..utils.validation import (
     validate_device_id, sanitize_string, validate_request_size
@@ -457,6 +457,10 @@ def submit_telemetry():
         # Get device info for organization context
         db = get_db()
         device = db.devices.find_one({'device_id': device_id})
+        if not device and g.get('auth_method') == 'service_relay':
+            device = record_named(db, device_id)
+            if not device:  # the bridge sends nothing for a device with no record
+                return jsonify({'error': 'Device not found', 'code': 'DEVICE_NOT_FOUND'}), 404
         if not access_guard.key_may_send_for(g.get('api_key'), g.get('device_id'), device):
             status, answer = access_guard.NOT_FOUND
             return jsonify(answer), status
@@ -962,8 +966,10 @@ def submit_telemetry_bridge():
         
         # Get device info for organization context
         db = get_db()
-        device = db.devices.find_one({'device_id': device_id})
+        device = record_named(db, device_id)
         organization_id = device.get('organization_id') if device else None
+        if device is None:
+            return jsonify({'error': 'Device not found', 'code': 'DEVICE_NOT_FOUND'}), 404
         if not access_guard.crosses_organizations(g.current_user) and (not organization_id or organization_id != g.current_user.get('organization_id')):
             return jsonify({'error': 'Device not found', 'code': 'DEVICE_NOT_FOUND'}), 404
         if device and device_out_of_service(device):
@@ -1186,7 +1192,8 @@ def submit_bridge_batch():
         results = relay_ingest.store(
             db, messages,
             validate=validate_telemetry_data,
-            may_send=lambda device: access_guard.key_may_send_for(g.get('api_key'), g.get('device_id'), device),
+            may_send=lambda device: device is not None and access_guard.key_may_send_for(
+                g.get('api_key'), g.get('device_id'), device),
             out_of_service=device_out_of_service,
             series_form=lambda reading: (flatten_telemetry_data(reading['data']),
                                          _server_transport(reading['metadata'])),
