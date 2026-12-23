@@ -7,16 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-- Online and Offline follow the device's connection to the broker. A device that
-  disconnected was still recorded as connected, and the Online and Offline cards
-  were counted from the time a device was last seen. The device list now answers
-  with `connection_status`, and the cards, the table label and the status filter
-  use it. See "Online and Offline" in the README for the optional broker key.
+Online and Offline now follow each device's connection. Upgrade with
+`make upgrade` ([docs/en/upgrade.md](docs/en/upgrade.md)).
 
 ### Security
-- Hardening of the web listener on port 443. Run `docker compose restart nginx`
-  after an upgrade if the container was not recreated.
+
+- Hardening of the web listener on port 443.
+
+### Changed
+
+- The device list answers with `connection_status`: `connected` or
+  `disconnected`.
+- A device that sends over HTTPS holds no connection: it is Online for five
+  minutes after it was last heard.
+- The Offline card counts every device that is not Online, including one that
+  has never connected.
+- `make upgrade` restarts the web listener. If you update the files another
+  way, run `docker compose restart nginx`.
+
+### Fixed
+
+- A device that disconnected was still recorded as connected.
+- The Online and Offline cards, the status in the device table and details, and
+  the status filter were worked out from the time a device was last seen. They
+  now follow its connection. See "Online and Offline" in the README for an
+  optional broker key that also corrects the status of devices that left while
+  the API was stopped.
 
 ## [1.5.4] - 2026-12-23
 
