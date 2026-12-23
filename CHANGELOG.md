@@ -5,6 +5,23 @@ All notable changes to TESAIoT Community Edition are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.7] - 2026-12-23
+
+A hardening release. Upgrade with `make upgrade` ([docs/en/upgrade.md](docs/en/upgrade.md)).
+
+### Security
+
+- Hardening of device data uploads.
+
+### Changed
+
+- Readings sent for an id that is not a registered device are not stored.
+
+### Fixed
+
+- `/api/v1/devices/telemetry` no longer answers 500 to a request with a client
+  certificate.
+
 ## [1.5.6] - 2026-12-23
 
 A hardening release. Upgrade with `make upgrade` ([docs/en/upgrade.md](docs/en/upgrade.md)).
