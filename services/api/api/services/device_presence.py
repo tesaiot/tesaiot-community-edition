@@ -130,13 +130,20 @@ def shown_status(device, now=None):
 
     https_last_seen is written only by the device HTTPS routes. A device whose
     record says api_key has no other way in, so anything it was heard by counts.
+    A 'connected' the broker never confirmed (by an event or by its client list),
+    such as one recorded before this listener existed, counts only while the device
+    is heard.
     """
     now = now or datetime.now(timezone.utc)
     only_https = str(device.get('auth_mode') or '').lower() == 'api_key'
     fields = ('https_last_seen', 'last_seen') if only_https else ('https_last_seen',)
     if any(_within(device.get(name), HTTPS_ONLINE, now) for name in fields):
         return 'connected'
-    return 'disconnected' if only_https else device.get('connection_status') or 'disconnected'
+    status = 'disconnected' if only_https else device.get('connection_status') or 'disconnected'
+    confirmed = device.get('broker_session_ms') or device.get('connection_confirmed')
+    if status == 'connected' and not confirmed and not _within(device.get('last_seen'), HTTPS_ONLINE, now):
+        return 'disconnected'
+    return status
 
 
 def reconcile():
@@ -177,7 +184,10 @@ def reconcile():
                 return changed
             if held:
                 break
-        if not held:
+        if held:
+            db.devices.update_one({'_id': device['_id'], 'connection_status': 'connected'},
+                                  {'$set': {'connection_confirmed': True}})
+        else:
             # a session that began while we asked wins
             not_newer = {'$or': [{'broker_session_ms': {'$exists': False}},
                                  {'broker_session_ms': {'$lt': started_ms}}]}

@@ -132,7 +132,11 @@ def test_what_the_device_list_shows():
     now = datetime.now(timezone.utc)
     recent, old, ahead = now - timedelta(minutes=1), now - timedelta(minutes=30), now + timedelta(minutes=30)
     shown = presence.shown_status
-    assert shown({'auth_mode': 'mtls', 'connection_status': 'connected', 'last_seen': old}, now) == 'connected'
+    confirmed = {'auth_mode': 'mtls', 'connection_status': 'connected', 'broker_session_ms': 1}
+    assert shown({**confirmed, 'last_seen': old}, now) == 'connected'
+    # recorded by an earlier release, never confirmed by the broker: only while heard
+    assert shown({'auth_mode': 'mtls', 'connection_status': 'connected', 'last_seen': old}, now) == 'disconnected'
+    assert shown({'auth_mode': 'mtls', 'connection_status': 'connected', 'last_seen': recent}, now) == 'connected'
     assert shown({'auth_mode': 'mtls', 'last_seen': recent}, now) == 'disconnected'
     assert shown({'auth_mode': 'api_key', 'last_seen': recent}, now) == 'connected'
     assert shown({'auth_mode': 'api_key', 'last_seen': recent.replace(tzinfo=None)}, now) == 'connected'
@@ -168,6 +172,7 @@ def test_reconcile_settles_sessions_the_broker_no_longer_holds(monkeypatch):
     monkeypatch.setattr(presence.requests, 'get', get)
     assert presence.reconcile() == 1
     assert [row['connection_status'] for row in rows] == ['disconnected', 'connected', 'connected']
+    assert presence.shown_status(rows[1]) == 'connected'  # the broker holds it, though it is quiet
 
 
 def test_reconcile_stops_when_the_broker_refuses(monkeypatch):

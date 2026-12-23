@@ -22,6 +22,8 @@ Online and Offline now follow each device's connection. Upgrade with
   minutes after it was last heard.
 - The Offline card counts every device that is not Online, including one that
   has never connected.
+- Just after an upgrade, a device that was already connected and sends nothing
+  shows Offline until it next connects.
 - `make upgrade` restarts the web listener. If you update the files another
   way, run `docker compose restart nginx`.
 
