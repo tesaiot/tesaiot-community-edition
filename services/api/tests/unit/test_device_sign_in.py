@@ -4,7 +4,6 @@
 """A device signs in over HTTPS with its own credential only while it is in service."""
 
 import hashlib
-from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest

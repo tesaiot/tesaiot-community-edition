@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 pytest.importorskip('paho.mqtt.client')
-pytest.importorskip('requests')
+requests = pytest.importorskip('requests')
 
 from loading import Api  # noqa: E402
 
@@ -170,7 +170,7 @@ def test_reconcile_settles_sessions_the_broker_no_longer_holds(monkeypatch):
         here = url.endswith('/clients/here')
         return SimpleNamespace(status_code=200 if here else 404, json=lambda: {'connected': True})
 
-    monkeypatch.setattr(presence.requests, 'get', get)
+    monkeypatch.setattr(requests, 'get', get)
     assert presence.reconcile() == 1
     assert [row['connection_status'] for row in rows] == ['disconnected', 'connected', 'connected']
     assert presence.shown_status(rows[1]) == 'connected'  # the broker holds it, though it is quiet
@@ -180,7 +180,7 @@ def test_reconcile_stops_when_the_broker_refuses(monkeypatch):
     rows = use(monkeypatch, {'_id': 1, 'device_id': 'gone', 'connection_status': 'connected'})
     monkeypatch.setenv('EMQX_API_KEY', 'example')
     monkeypatch.setenv('EMQX_API_SECRET', 'example-only')
-    monkeypatch.setattr(presence.requests, 'get', lambda url, **kwargs: SimpleNamespace(status_code=401))
+    monkeypatch.setattr(requests, 'get', lambda url, **kwargs: SimpleNamespace(status_code=401))
     assert presence.reconcile() == 0
     assert rows[0]['connection_status'] == 'connected'
 

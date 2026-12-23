@@ -27,9 +27,6 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
-import paho.mqtt.client as mqtt
-import requests
-
 from ..core.database import get_db
 
 logger = logging.getLogger(__name__)
@@ -154,6 +151,7 @@ def reconcile():
         logger.info('Device presence: EMQX_API_KEY is not set; a device that left while the API was not '
                     'listening is corrected when it next connects')
         return 0
+    import requests  # here, not at the top: this module is also loaded where it is not installed
     url = (os.getenv('EMQX_API_URL') or 'http://tesa-emqx:18083/api/v5').rstrip('/')
     started = datetime.now(timezone.utc)
     started_ms = int(started.timestamp() * 1000)
@@ -244,6 +242,7 @@ def start_listener():
         logger.warning('Device presence: MQTT_PASSWORD is not set; device status will not update')
         return None
     try:
+        import paho.mqtt.client as mqtt  # here for the same reason as requests in reconcile()
         client = mqtt.Client(client_id=CLIENT_ID_PREFIX + uuid.uuid4().hex[:8])
         client.username_pw_set(os.getenv('BRIDGE_MQTT_USERNAME', 'bridge-user'), password)
         client.on_connect = _on_connect
