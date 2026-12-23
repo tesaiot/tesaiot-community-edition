@@ -5,7 +5,7 @@ All notable changes to TESAIoT Community Edition are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.5.5] - 2026-12-23
 
 Online and Offline now follow each device's connection. Upgrade with
 `make upgrade` ([docs/en/upgrade.md](docs/en/upgrade.md)).
@@ -13,9 +13,12 @@ Online and Offline now follow each device's connection. Upgrade with
 ### Security
 
 - Hardening of the web listener on port 443.
+- Hardening of device sign-in over HTTPS.
 
 ### Changed
 
+- A device that sends over HTTPS should be Active: one set to Inactive,
+  Maintenance or Decommissioned now gets `403 DEVICE_INACTIVE`.
 - The device list answers with `connection_status`: `connected` or
   `disconnected`.
 - A device that sends over HTTPS holds no connection: it is Online for five
