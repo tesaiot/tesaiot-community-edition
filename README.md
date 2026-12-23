@@ -120,7 +120,7 @@ $ make backup
 
 A hardening release. To upgrade, run `make upgrade` ([upgrade guide](docs/en/upgrade.md)).
 
-- Readings sent on a device's behalf follow the status of that device.
+- Readings and other requests made on a device's behalf follow the status of that device.
 
 Full details are in [`CHANGELOG.md`](CHANGELOG.md#156---2026-12-23).
 

@@ -15,7 +15,7 @@ A hardening release. Upgrade with `make upgrade` ([docs/en/upgrade.md](docs/en/u
 
 ### Changed
 
-- Readings sent on a device's behalf follow the status of that device.
+- Readings and other requests made on a device's behalf follow the status of that device.
 
 ## [1.5.5] - 2026-12-23
 
