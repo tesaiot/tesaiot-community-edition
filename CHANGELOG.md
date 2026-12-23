@@ -17,8 +17,9 @@ Online and Offline now follow each device's connection. Upgrade with
 
 ### Changed
 
-- A device that sends over HTTPS should be Active: one set to Inactive,
-  Maintenance or Decommissioned now gets `403 DEVICE_INACTIVE`.
+- A device that sends over HTTPS should be Active. One set to Inactive,
+  Maintenance or Decommissioned is refused: `403 DEVICE_INACTIVE` with a client
+  certificate, `401` or `403` with an API key.
 - The device list answers with `connection_status`: `connected` or
   `disconnected`.
 - A device that sends over HTTPS holds no connection: it is Online for five
