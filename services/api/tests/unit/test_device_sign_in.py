@@ -21,7 +21,7 @@ KEY = 'tesaiot_dev_' + 'a' * 40
 
 OUT_OF_SERVICE = ('revoked', 'blocked', 'suspended', 'disabled', 'inactive',
                   'maintenance', 'decommissioned', 'deleted', 'Inactive ')
-IN_SERVICE = ('active', 'online', 'offline', 'a-status-nobody-knows', None)
+IN_SERVICE = ('active', 'online', 'offline', 'registered', 'a-status-nobody-knows', None)
 
 api = Api('ce_api_sign_in')
 api.stand_in('core.database')

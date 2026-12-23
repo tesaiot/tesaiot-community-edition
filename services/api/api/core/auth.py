@@ -389,7 +389,7 @@ def extract_api_key_from_request():
 # A device in one of these is out of service: its own credential is not accepted over HTTPS.
 _OUT_OF_SERVICE = frozenset((
     'revoked', 'blocked', 'suspended', 'disabled', 'inactive', 'maintenance', 'decommissioned', 'deleted'))
-_IN_SERVICE = frozenset(('active', 'online', 'offline'))
+_IN_SERVICE = frozenset(('active', 'online', 'offline', 'registered'))
 
 
 def device_out_of_service(device):
