@@ -20,8 +20,8 @@ import logging
 from .telemetry_cache_service import invalidate_telemetry_cache_on_ingest
 import requests
 
-from ..core.auth import device_out_of_service
 from ..core.database import get_db, get_redis
+from ..core.device_state import device_out_of_service
 from .api_key_security_service import APIKeySecurityService
 from ..utils.device_name import (
     gateway_child_limit, validate_ble_mac, validate_device_name, validate_device_type,

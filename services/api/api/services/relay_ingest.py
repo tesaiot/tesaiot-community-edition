@@ -135,12 +135,13 @@ def _earlier(db, readings):
 
 
 def store(db, messages, validate, may_send, series_form, write_series,
-          drop_telemetry_read_cache, on_new):
+          drop_telemetry_read_cache, on_new, out_of_service=None):
     """Store a batch.
 
     ``messages``: [{"key", "delivery", "redelivery", "dup", "body"}]
     ``validate(body)``: (ok, error, reading), as validate_telemetry_data
     ``may_send(device)``: whether the sender may write for this device
+    ``out_of_service(device)``: whether a registered device takes no readings now
     ``series_form(reading)``: (data, metadata) as the time-series store takes them
     ``write_series(rows)``: "written", "present" or "failed" for each row
     ``drop_telemetry_read_cache(device_id)``: forget what the read routes cached
@@ -185,6 +186,9 @@ def store(db, messages, validate, may_send, series_form, write_series,
         device = devices.get(reading['device_id'])
         if not may_send(device):
             reject(reading['index'], 'Device not found')
+            continue
+        if out_of_service and device and out_of_service(device):
+            reject(reading['index'], 'Device is not active')
             continue
         reading['device'] = device
         reading['organization_id'] = device.get('organization_id') if device else None

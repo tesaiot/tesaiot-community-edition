@@ -31,6 +31,7 @@ from datetime import datetime, timedelta
 from flask import request, jsonify, current_app, g
 from .database import get_db, get_redis
 from . import access_guard
+from .device_state import NOT_ACTIVE, device_out_of_service
 from .rbac import RBAC
 # from ..services.enhanced_certificate_validation import validate_device_certificate_enhanced, validate_with_circuit_breaker
 
@@ -386,33 +387,8 @@ def extract_api_key_from_request():
     return api_key
 
 
-# A device in one of these is out of service: its own credential is not accepted over HTTPS.
-_OUT_OF_SERVICE = frozenset((
-    'revoked', 'blocked', 'suspended', 'disabled', 'inactive', 'maintenance', 'decommissioned', 'deleted'))
-_IN_SERVICE = frozenset(('active', 'online', 'offline', 'registered'))
-
-
-def device_out_of_service(device):
-    """Is there no device, or one that was taken out of service?
-
-    Only a status known to mean that refuses; any other is accepted and logged.
-    """
-    if not device:
-        return True
-    status = str(device.get('status') or '').strip().lower()
-    if status in _OUT_OF_SERVICE:
-        logger.warning("Device %s refused: status %s", device.get('device_id'), status)
-        return True
-    if status not in _IN_SERVICE:
-        logger.warning("Device %s accepted with an unrecognised status %r", device.get('device_id'), status)
-    return False
-
-
 def _device_not_active():
-    return jsonify({
-        'error': 'Device is not active',
-        'code': 'DEVICE_INACTIVE'
-    }), 403
+    return jsonify(NOT_ACTIVE), 403
 
 
 def validate_device_api_key(db, api_key):

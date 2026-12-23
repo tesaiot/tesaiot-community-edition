@@ -21,6 +21,7 @@ from flask import Blueprint, request, jsonify, g
 from bson import ObjectId
 
 from ..core import access_guard
+from ..core.device_state import NOT_ACTIVE
 from ..core.record_scope import reaches_device
 from ..core.auth import require_auth, require_role, require_auth_or_api_key
 from ..core.database import get_db, get_redis
@@ -875,6 +876,8 @@ def ingest_telemetry(device_id):
         
         result = ingest_device_telemetry(device_id, data, g.current_user)
 
+        if getattr(result, 'out_of_service', False):
+            return jsonify(NOT_ACTIVE), 403
         if not result:
             return jsonify({'error': 'Device not found or access denied'}), 404
 

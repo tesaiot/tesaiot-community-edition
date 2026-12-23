@@ -7,19 +7,12 @@ import asyncio
 
 import pytest
 
-pytest.importorskip('flask')
-pytest.importorskip('jwt')
 pytest.importorskip('requests')
 
 from loading import Api  # noqa: E402
 
-rules = Api('ce_api_gateway_rules')
-rules.stand_in('core.database')
-auth = rules.load('core.auth')
-
 api = Api('ce_api_gateway_batch')
 api.stand_in('core.database')
-api.stand_in('core.auth', device_out_of_service=auth.device_out_of_service)
 api.stand_in('services.telemetry_cache_service')
 api.stand_in('services.api_key_security_service')
 api.stand_in('utils.device_name')

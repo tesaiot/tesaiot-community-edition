@@ -17,6 +17,8 @@ from datetime import datetime
 from flask import Blueprint, request, jsonify, g
 from bson import ObjectId
 
+from ..core.device_state import NOT_ACTIVE, device_out_of_service
+
 from ..core.auth import require_auth
 from ..services.device_auth_service import device_auth_service
 from ..core.database import get_db
@@ -362,9 +364,12 @@ def mobile_proxy_telemetry():
         from ..core.database import get_db
         db = get_db()
         device_id = device_data.get('device_id')
-        if not isinstance(device_id, str) or not db.devices.find_one(
-                {'device_id': device_id, 'organization_id': user_org}):
+        device = isinstance(device_id, str) and db.devices.find_one(
+            {'device_id': device_id, 'organization_id': user_org})
+        if not device:
             return jsonify({'error': 'Device not found'}), 404
+        if device_out_of_service(device):
+            return jsonify(NOT_ACTIVE), 403
 
         telemetry_record = {
             'device_id': device_id,

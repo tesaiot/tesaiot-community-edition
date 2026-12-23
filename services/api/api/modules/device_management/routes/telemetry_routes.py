@@ -6,6 +6,7 @@
 # distribution root for details.
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Body, BackgroundTasks
+from fastapi.concurrency import run_in_threadpool
 from typing import Dict, List, Optional, Any
 from datetime import datetime
 import logging
@@ -16,11 +17,18 @@ from ....auth.dependencies import get_current_user
 from ....auth.models import User
 from ....core import access_guard
 from ....core.database import db_manager
+from ....core.device_state import NOT_ACTIVE, device_out_of_service
 from ....core.rbac import RBAC, Permission
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/telemetry", tags=["telemetry"])
+
+
+def out_of_service(device_id) -> bool:
+    """A registered device that takes no readings now."""
+    device = db_manager.mongo_db.devices.find_one({'device_id': device_id})
+    return bool(device) and device_out_of_service(device)
 
 
 def get_sender(current_user: User = Depends(get_current_user)) -> User:
@@ -60,6 +68,9 @@ async def ingest_telemetry(
         except ValueError:
             raise HTTPException(status_code=400, detail=f"Invalid priority: {priority}")
         
+        if await run_in_threadpool(out_of_service, device_id):
+            raise HTTPException(status_code=403, detail=NOT_ACTIVE['error'])
+
         # Ingest telemetry
         result = await telemetry_service.ingest_telemetry(
             device_id=device_id,
@@ -116,6 +127,9 @@ async def batch_ingest_telemetry(
                 if "data_points" not in telemetry_data:
                     raise ValueError("data_points is required")
                 
+                if await run_in_threadpool(out_of_service, telemetry_data["device_id"]):
+                    raise ValueError(NOT_ACTIVE['error'])
+
                 # Ingest telemetry
                 await telemetry_service.ingest_telemetry(
                     device_id=telemetry_data["device_id"],

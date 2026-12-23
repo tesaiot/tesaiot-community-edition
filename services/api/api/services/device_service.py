@@ -27,6 +27,7 @@ from pymongo.errors import (
 
 from .public_key import parse_public_key
 from ..core.database import get_db, get_redis
+from ..core.device_state import device_out_of_service
 from ..core.rbac import RBAC
 from .audit_service import audit_log, audit_data_access, AuditAction
 from ..utils.data_fixes import fix_telemetry_data
@@ -1613,11 +1614,12 @@ class TelemetryIngestResult:
     reached (e.g. the primary write failed first).
     """
 
-    __slots__ = ('ingested', 'timeseries_stored')
+    __slots__ = ('ingested', 'timeseries_stored', 'out_of_service')
 
-    def __init__(self, ingested: bool, timeseries_stored=None):
+    def __init__(self, ingested: bool, timeseries_stored=None, out_of_service=False):
         self.ingested = bool(ingested)
         self.timeseries_stored = timeseries_stored
+        self.out_of_service = out_of_service
 
     def __bool__(self):
         return self.ingested
@@ -1657,6 +1659,8 @@ def ingest_device_telemetry(device_id, data, user):
             device = db.devices.find_one(query)
             if not device:
                 return TelemetryIngestResult(False)
+            if device_out_of_service(device):
+                return TelemetryIngestResult(False, out_of_service=True)
             
             # Validate telemetry data if schema exists
             telemetry_data = data.get('data', {})

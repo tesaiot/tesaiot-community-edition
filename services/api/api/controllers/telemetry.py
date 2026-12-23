@@ -21,6 +21,7 @@ from ..core.rbac import Permission
 from ..core.rbac import RBAC
 from ..core.database import get_db, get_postgres, get_redis
 from ..core import access_guard
+from ..core.device_state import NOT_ACTIVE, device_out_of_service
 from ..core.auth import require_api_key, require_api_key_or_mtls, require_auth, require_telemetry_ingest
 from ..utils.validation import (
     validate_device_id, sanitize_string, validate_request_size
@@ -459,6 +460,8 @@ def submit_telemetry():
         if not access_guard.key_may_send_for(g.get('api_key'), g.get('device_id'), device):
             status, answer = access_guard.NOT_FOUND
             return jsonify(answer), status
+        if device and device_out_of_service(device):
+            return jsonify(NOT_ACTIVE), 403
         organization_id = device.get('organization_id') if device else None
 
         # Store in MongoDB (primary storage)
@@ -653,6 +656,10 @@ def submit_telemetry_batch():
                     results['failed'] += 1
                     results['errors'].append({'index': idx, 'error': 'Device not found'})
                     continue
+                if device and device_out_of_service(device):
+                    results['failed'] += 1
+                    results['errors'].append({'index': idx, 'error': NOT_ACTIVE['error']})
+                    continue
                 organization_id = device.get('organization_id') if device else None
                 
                 # Store data
@@ -812,6 +819,8 @@ def submit_device_telemetry():
         if not access_guard.key_may_send_for(g.get('api_key'), g.get('device_id'), device):
             status, answer = access_guard.NOT_FOUND
             return jsonify(answer), status
+        if device and device_out_of_service(device):
+            return jsonify(NOT_ACTIVE), 403
         organization_id = device.get('organization_id') if device else None
 
         # Store in MongoDB (primary storage)
@@ -957,6 +966,8 @@ def submit_telemetry_bridge():
         organization_id = device.get('organization_id') if device else None
         if not access_guard.crosses_organizations(g.current_user) and (not organization_id or organization_id != g.current_user.get('organization_id')):
             return jsonify({'error': 'Device not found', 'code': 'DEVICE_NOT_FOUND'}), 404
+        if device and device_out_of_service(device):
+            return jsonify(NOT_ACTIVE), 403
         
         # Store in MongoDB (primary storage)
         telemetry_id = store_mongodb_telemetry(
@@ -1176,6 +1187,7 @@ def submit_bridge_batch():
             db, messages,
             validate=validate_telemetry_data,
             may_send=lambda device: access_guard.key_may_send_for(g.get('api_key'), g.get('device_id'), device),
+            out_of_service=device_out_of_service,
             series_form=lambda reading: (flatten_telemetry_data(reading['data']),
                                          _server_transport(reading['metadata'])),
             write_series=_relay_series,

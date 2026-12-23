@@ -126,7 +126,6 @@ def test_a_signed_request_follows_the_same_rule(monkeypatch, status, accepted):
     pytest.importorskip('requests')
     signatures = Api('ce_api_sign_in_signed')
     signatures.stand_in('core.database')
-    signatures.stand_in('core.auth', device_out_of_service=auth.device_out_of_service)
     signatures.stand_in('services.telemetry_cache_service')
     signatures.stand_in('services.api_key_security_service', APIKeySecurityService=SimpleNamespace(
         verify_api_key=lambda key, stored: key == stored))

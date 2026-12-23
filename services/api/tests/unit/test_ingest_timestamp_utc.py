@@ -79,6 +79,7 @@ def _load_ingest(monkeypatch, db, timeseries):
         'timezone': timezone,
         'timedelta': timedelta,
         'get_db': lambda: db,
+        'device_out_of_service': lambda device: False,
         'TelemetryIngestResult': _Result,
         'ConnectionFailure': ConnectionError,
         'ServerSelectionTimeoutError': TimeoutError,
