@@ -181,7 +181,7 @@ def test_a_device_switched_off_is_refused_and_nothing_is_stored(probe):
 def test_the_same_calls_are_accepted_when_it_is_on(probe):
     """Or the test above would pass for a call that never worked."""
     failed = [f"{c['rule']} ({c['who']}): {c['on']['status']} {c['on']['body'][:120]}" for c in probe['calls']
-              if REACHED.get(c['rule'], ' ') not in c['on']['body']
+              if not (c['rule'] in REACHED and REACHED[c['rule']] in c['on']['body'])
               and (c['on']['status'] >= 300 or NOT_ACTIVE in c['on']['body']
                    or (c['rule'] not in NO_ROW and not c['on']['stored']))]
     assert failed == []
