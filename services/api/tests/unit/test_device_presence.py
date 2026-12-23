@@ -114,6 +114,13 @@ def test_a_secure_element_id_names_its_device(monkeypatch):
     assert rows[0]['connection_status'] == 'connected'
 
 
+def test_a_secure_element_id_on_two_records_names_neither(monkeypatch):
+    rows = use(monkeypatch, {'_id': 1, 'device_id': 'kit-1', 'trustm_uid': 'cd1633'},
+               {'_id': 2, 'device_id': 'kit-2', 'trustm_uid': 'cd1633'})
+    assert not say('cd1633', 'connected', connected_at=1)
+    assert not any('connection_status' in row for row in rows)
+
+
 def test_an_event_that_cannot_be_read_says_nothing():
     topic = '$SYS/brokers/n/clients/kit-1/connected'
     for payload in (b'', b'not json', b'[1]', b'{}', b'x' * 5000, b'{"connected_at": "1"}'):
@@ -128,7 +135,9 @@ def test_what_the_device_list_shows():
     assert shown({'auth_mode': 'mtls', 'connection_status': 'connected', 'last_seen': old}, now) == 'connected'
     assert shown({'auth_mode': 'mtls', 'last_seen': recent}, now) == 'disconnected'
     assert shown({'auth_mode': 'api_key', 'last_seen': recent}, now) == 'connected'
-    assert shown({'auth_mode': 'api_key', 'last_activity': recent.replace(tzinfo=None)}, now) == 'connected'
+    assert shown({'auth_mode': 'api_key', 'last_seen': recent.replace(tzinfo=None)}, now) == 'connected'
+    # making a key writes last_activity; the device has not been heard
+    assert shown({'auth_mode': 'api_key', 'last_activity': recent}, now) == 'disconnected'
     assert shown({'auth_mode': 'api_key', 'last_seen': old, 'connection_status': 'connected'}, now) == 'disconnected'
     assert shown({'auth_mode': 'api_key', 'last_seen': ahead}, now) == 'disconnected'
     # a password device that sends over HTTPS holds no session, and is still there

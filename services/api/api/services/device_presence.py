@@ -89,7 +89,8 @@ def _find_device(db, client_id):
     if device:
         return device
     spellings = list({client_id, client_id.lower(), client_id.upper()})
-    return db.devices.find_one({'trustm_uid': {'$in': spellings}}, {'_id': 1})
+    named = list(db.devices.find({'trustm_uid': {'$in': spellings}}, {'_id': 1}))
+    return named[0] if len(named) == 1 else None  # two records with one UID: neither
 
 
 def record_session(client_id, event):
@@ -132,7 +133,7 @@ def shown_status(device, now=None):
     """
     now = now or datetime.now(timezone.utc)
     only_https = str(device.get('auth_mode') or '').lower() == 'api_key'
-    fields = ('https_last_seen', 'last_seen', 'last_activity') if only_https else ('https_last_seen',)
+    fields = ('https_last_seen', 'last_seen') if only_https else ('https_last_seen',)
     if any(_within(device.get(name), HTTPS_ONLINE, now) for name in fields):
         return 'connected'
     return 'disconnected' if only_https else device.get('connection_status') or 'disconnected'

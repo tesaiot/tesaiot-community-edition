@@ -1171,12 +1171,12 @@ export function DeviceDetailsDialog({
                       <div className="flex items-center gap-2">
                         <div className={cn(
                           "h-2 w-2 rounded-full",
-                          connectivity(deviceToUse) === 'online' ? 'bg-green-600' :
-                          connectivity(deviceToUse) === 'offline' ? 'bg-gray-400' :
+                          connectivity(device || deviceToUse) === 'online' ? 'bg-green-600' :
+                          connectivity(device || deviceToUse) === 'offline' ? 'bg-gray-400' :
                           'bg-red-600'
                         )} />
-                        <span className={cn("text-sm font-medium", getStatusColor(connectivity(deviceToUse)))}>
-                          {connectivity(deviceToUse)}
+                        <span className={cn("text-sm font-medium", getStatusColor(connectivity(device || deviceToUse)))}>
+                          {connectivity(device || deviceToUse)}
                         </span>
                       </div>
                     </div>

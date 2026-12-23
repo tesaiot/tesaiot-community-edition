@@ -65,7 +65,6 @@ auto_device_registration_service = None  # Placeholder
 from ..utils.bulk_create import create_each
 from ..utils.data_fixes import fix_device_data
 from ..utils.device_view import public_device_view
-from ..services.device_presence import shown_status
 from ..utils.timefmt import iso_from_utc_naive
 
 logger = logging.getLogger(__name__)
@@ -481,7 +480,6 @@ def get_device_details(device_id):
         device['api_key_prefix'] = device.get('api_key_prefix')
         device['api_key_regenerated_at'] = device.get('api_key_regenerated_at')
         device['consumer_name'] = device.get('consumer_name')
-        device['connection_status'] = shown_status(device)  # as the list answers
 
         return jsonify(public_device_view(fix_device_data(device))), 200
         
