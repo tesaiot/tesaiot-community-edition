@@ -5,7 +5,9 @@ All notable changes to TESAIoT Community Edition are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.5.6] - 2026-12-23
+
+A hardening release. Upgrade with `make upgrade` ([docs/en/upgrade.md](docs/en/upgrade.md)).
 
 ### Security
 
@@ -13,8 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- A gateway's batch leaves out a child device that is not in service and names
-  it in `errors`; the other devices in the batch are stored.
+- Readings a gateway sends follow the status of each device.
 
 ## [1.5.5] - 2026-12-23
 

@@ -116,6 +116,14 @@ $ make backup
 
 ---
 
+## What's new in v1.5.6
+
+A hardening release. To upgrade, run `make upgrade` ([upgrade guide](docs/en/upgrade.md)).
+
+- Readings a gateway sends follow the status of each device.
+
+Full details are in [`CHANGELOG.md`](CHANGELOG.md#156---2026-12-23).
+
 ## What's new in v1.5.5
 
 Online and Offline now follow each device's connection, and device sign-in is hardened. To upgrade, run `make upgrade` ([upgrade guide](docs/en/upgrade.md)).
@@ -315,6 +323,7 @@ Only what was actually run is marked as tested. Tested here means run against v1
 | v1.5.1 | 22 Dec 2026 | EMQX 5.10.6, Redis 7.4.12, MongoDB 8.0.40; fixed EMQX node name; retained messages on disc |
 | v1.5.2 | 22 Dec 2026 | The MQTT bridge keeps its sign-in between restarts |
 | v1.5.3 | 23 Dec 2026 | Security fix and hardening; read the upgrade guide first |
+| v1.5.6 | 23 Dec 2026 | Hardening of gateway uploads |
 | v1.5.5 | 23 Dec 2026 | Online and Offline follow each device's connection; hardening of device sign-in |
 | v1.5.4 | 23 Dec 2026 | Hardening: device bundles follow the certificate policy |
 
