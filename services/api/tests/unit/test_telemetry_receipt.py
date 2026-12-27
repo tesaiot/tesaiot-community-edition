@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
+# ruff: noqa: F811 (a pytest fixture imported from the neighbouring test is meant)
 """The contract of a reading a device keeps until it is told it is stored."""
 import json
-import sys
 import types
 from datetime import datetime, timedelta, timezone
 
