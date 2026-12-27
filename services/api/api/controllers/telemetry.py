@@ -26,11 +26,12 @@ from ..core.auth import require_api_key, require_api_key_or_mtls, require_auth, 
 from ..utils.validation import (
     validate_device_id, sanitize_string, validate_request_size
 )
-from ..utils.device_time import resolve_time, unreadable
+from ..utils.device_time import refusal, resolve_time, unreadable
 from ..utils.timefmt import iso_from_utc_naive
 from ..services.telemetry_cache_service import invalidate_telemetry_cache_on_ingest
 from ..services.telemetry_transport import transport_of
 from ..services import relay_ingest
+from ..services.telemetry_receipts import take_receipt
 
 # Protected Update (OTA) is out of scope for the Community Edition.
 logger = logging.getLogger(__name__)
@@ -356,7 +357,7 @@ def store_telemetry_timeseries(device_id, timestamp, data, metadata, organizatio
         return False
 
 
-def store_timescaledb_metrics(device_id, timestamp, data, metadata, organization_id=None):
+def store_timescaledb_metrics(device_id, timestamp, data, metadata, organization_id=None, receipt=None):
     """Legacy direct writer to the device_telemetry table.
 
     Returns True only if the metrics were committed, False otherwise. Errors are
@@ -371,6 +372,9 @@ def store_timescaledb_metrics(device_id, timestamp, data, metadata, organization
             return False
 
         with postgres_conn.cursor() as cursor:
+                if receipt and not take_receipt(cursor, receipt, timestamp):
+                    postgres_conn.commit()
+                    return True  # these rows are already there
                 if not organization_id:
                     organization_id = metadata.get('organization_id', 'default') if isinstance(metadata, dict) else 'default'
 
@@ -393,6 +397,11 @@ def store_timescaledb_metrics(device_id, timestamp, data, metadata, organization
 
     except Exception as e:
         logger.error(f"Error storing metrics in TimescaleDB: {e}", exc_info=True)
+        if receipt:
+            try:
+                postgres_conn.rollback()  # the receipt must not stay without its rows
+            except Exception:
+                pass
         return False
 
 def cache_latest_telemetry(device_id, timestamp, data):
@@ -1122,10 +1131,12 @@ def _relay_series(rows):
     integration = get_telemetry_timescale_integration()
     if integration and integration.enabled:
         if not integration.should_store_in_timescale(rows[0]['device_id'])[0]:
-            return ['failed'] * len(rows)  # switched off, as for a single reading
+            # switched off, as for a single reading; a receipt is then complete without it
+            return ['off' if row.get('receipt') else 'failed' for row in rows]
         return integration.store_batch(rows)
     return ['written' if store_timescaledb_metrics(row['device_id'], row['timestamp'], row['data'],
-                                                   row['metadata'], row['organization_id']) else 'failed'
+                                                   row['metadata'], row['organization_id'],
+                                                   row.get('receipt')) else 'failed'
             for row in rows]
 
 
@@ -1199,7 +1210,8 @@ def submit_bridge_batch():
                                          _server_transport(reading['metadata'])),
             write_series=_relay_series,
             drop_telemetry_read_cache=_drop_read_cache,
-            on_new=lambda readings: _after_relay(db, readings))
+            on_new=lambda readings: _after_relay(db, readings),
+            judge_time=lambda body: refusal(body.get('device_timestamp'), datetime.now(timezone.utc)))
     except Exception as e:
         logger.error(f"Batch of {len(messages)} readings not stored: {e}", exc_info=True)
         if _unavailable(e):

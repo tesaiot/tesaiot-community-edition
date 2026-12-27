@@ -937,6 +937,7 @@ class MQTTTelemetryBridge:
                 results = self.one_by_one(pending)
             if results is not None:
                 left = []
+                self.answer(pending, results)  # before the broker is acknowledged
                 for (session, msg, item), result in zip(pending, results):
                     if result.get('status') == 'retry':
                         left.append((session, msg, item))
@@ -964,8 +965,37 @@ class MQTTTelemetryBridge:
                     # let newer readings in: they show whether the API or the reading is at fault
                     pending = pending + self.collect(self.take([], MAX_BATCH - len(pending)))
 
+    def answer(self, pending, results):
+        """Tell each device which of its receipts are stored, and which never will be.
+
+        QoS 1, not retained. A reading with no answer is sent again by its device."""
+        answers = {}
+        for (_, msg, _), result in zip(pending, results):
+            ack = result.get('ack')
+            if not ack:
+                continue
+            topic = '/'.join(msg.topic.split('/')[:2]) + '/commands/telemetry_ack'
+            why = ack.get('why')
+            seqs = answers.setdefault((topic, ack.get('log'), why), [])
+            if 'seq' in ack and ack['seq'] not in seqs:
+                seqs.append(ack['seq'])
+        for (topic, log, why), seqs in answers.items():
+            body = {'log': log, 'refused' if why else 'stored': seqs}
+            if why:
+                body['why'] = why
+            self.client.publish(topic, json.dumps(body, separators=(',', ':')), qos=1, retain=False)
+
     def telemetry_body(self, device_id, payload):
         """The reading as POST /api/v1/telemetry takes it."""
+        # "receipt" is not a sensor value: it goes beside the data, for the API to check
+        has_receipt = 'receipt' in payload
+        if has_receipt:
+            receipt = payload['receipt']
+            payload = {key: value for key, value in payload.items() if key != 'receipt'}
+            try:
+                json.dumps(receipt, allow_nan=False)
+            except (ValueError, TypeError, RecursionError):
+                receipt = None  # still there, still wrong
         # Fix the payload format for PSoC devices
         fixed_payload = fix_telemetry_payload(payload)
 
@@ -1003,6 +1033,8 @@ class MQTTTelemetryBridge:
         reported = payload.get('timestamp') if isinstance(payload, dict) else None
         if reported is not None:
             api_payload['device_timestamp'] = reported
+        if has_receipt:
+            api_payload['receipt'] = receipt
         return api_payload
     
     def forward_status_to_api(self, device_id, payload, retained=False):

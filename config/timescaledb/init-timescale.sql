@@ -57,6 +57,17 @@ SELECT add_continuous_aggregate_policy('device_metrics_1min',
     end_offset => INTERVAL '10 minutes',
     schedule_interval => INTERVAL '1 minute');
 
+-- Receipts of readings a device keeps until they are stored: (device, log, seq)
+-- once each. Not a hypertable: its key must not include the time.
+CREATE TABLE IF NOT EXISTS telemetry_seq (
+    device_id TEXT NOT NULL,
+    log TEXT NOT NULL,
+    seq BIGINT NOT NULL,
+    time TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (device_id, log, seq)
+);
+CREATE INDEX IF NOT EXISTS idx_telemetry_seq_time ON telemetry_seq (time);
+
 -- ============================================================================
 -- DEVICE EVENTS
 -- ============================================================================

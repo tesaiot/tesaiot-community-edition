@@ -21,11 +21,20 @@ not when the last row of that device and topic holds the same values and the
 reading is not newer. One that differs is stored (the device sent it while the
 bridge was down); a message that is not retained is never compared.
 
+A reading may carry a receipt, {"log": "a3f9c1", "seq": 1042}: the device kept it
+and sends it until told it is stored. (registry device id, log, seq) names it for
+good, whatever the MQTT message was. "ack" in a result is what to tell the device;
+a result without it means "say nothing", and the device sends the reading again.
+MongoDB is written first, then the time series with its own record of receipts in
+one transaction, so a stop in between is completed by the next sending.
+
 Flask-free: the route passes in what it needs.
 """
 from datetime import datetime, timedelta, timezone
 
 import logging
+import re
+import time
 
 import bson
 from pymongo.errors import BulkWriteError, OperationFailure
@@ -34,6 +43,34 @@ logger = logging.getLogger(__name__)
 SESSION = timedelta(hours=2)
 _DUPLICATE_KEY = 11000
 _index_ready = False
+_LOG_NAME = re.compile(r'[A-Za-z0-9_-]{1,64}')
+MAX_SEQ = 2 ** 53
+# How long the time series keeps its record of a receipt; the graph rows are kept as long.
+RECEIPT_KEPT = timedelta(days=90)
+_bad_receipt_logged = {}
+
+
+def parse_receipt(value):
+    """(log, seq), or None when the receipt is not in the agreed form."""
+    if not isinstance(value, dict):
+        return None
+    log, seq = value.get('log'), value.get('seq')
+    if not isinstance(log, str) or not _LOG_NAME.fullmatch(log):
+        return None
+    if type(seq) is not int or not 0 <= seq <= MAX_SEQ:
+        return None
+    return log, seq
+
+
+def _log_bad_receipt(device_id):
+    """Once a minute for each device: a faulty device must not fill the log."""
+    now = time.monotonic()
+    if now - _bad_receipt_logged.get(device_id, -60) < 60:
+        return
+    if len(_bad_receipt_logged) >= 1000:
+        _bad_receipt_logged.clear()
+    _bad_receipt_logged[device_id] = now
+    logger.warning(f"Reading of {str(device_id)[:64]} not stored: its receipt is not in the agreed form")
 
 
 def ensure_indexes(db):
@@ -42,6 +79,8 @@ def ensure_indexes(db):
         db.telemetry.create_index('relay_key', unique=True,
                                   partialFilterExpression={'relay_key': {'$exists': True}})
         db.telemetry.create_index('relay_delivery', sparse=True)
+        db.telemetry.create_index('receipt_key', unique=True,
+                                  partialFilterExpression={'receipt_key': {'$exists': True}})
     except OperationFailure as error:  # readings are still stored without them
         logger.warning(f"Telemetry indexes not made: {error}")
 
@@ -61,6 +100,11 @@ def _milliseconds(moment):
     return moment.replace(microsecond=moment.microsecond // 1000 * 1000)
 
 
+def _receipt_key(receipt):
+    """One string for (device, log, seq); log and seq cannot hold the separator."""
+    return '|'.join(str(part) for part in receipt)
+
+
 def _document(reading):
     document = {
         'device_id': reading['device_id'],
@@ -76,6 +120,8 @@ def _document(reading):
         document['relay_delivery'] = reading['delivery']
     if reading.get('topic'):
         document['relay_topic'] = reading['topic']
+    if reading.get('receipt'):
+        document['receipt_key'] = _receipt_key(reading['receipt'])
     return document
 
 
@@ -114,9 +160,14 @@ def _repeat_of_retained(db, reading):
 
 def _earlier(db, readings):
     """The stored row of each reading that is a repeat, by its index."""
-    keys = [r['key'] for r in readings if r['redelivery']]
-    deliveries = [r['delivery'] for r in readings if r['dup'] and r['delivery']]
-    by_key, by_delivery = {}, {}
+    plain = [r for r in readings if not r['receipt']]
+    keys = [r['key'] for r in plain if r['redelivery']]
+    deliveries = [r['delivery'] for r in plain if r['dup'] and r['delivery']]
+    receipts = [_receipt_key(r['receipt']) for r in readings if r['receipt']]
+    by_key, by_delivery, by_receipt = {}, {}, {}
+    if receipts:
+        for row in db.telemetry.find({'receipt_key': {'$in': receipts}}):
+            by_receipt[row['receipt_key']] = row
     if keys:
         for row in db.telemetry.find({'relay_key': {'$in': keys}}):
             by_key[row['relay_key']] = row
@@ -126,16 +177,23 @@ def _earlier(db, readings):
             by_delivery[row['relay_delivery']] = row
     found = {}
     for reading in readings:
-        row = by_key.get(reading['key']) if reading['redelivery'] else None
-        if row is None and reading['dup']:
-            row = by_delivery.get(reading['delivery'])
+        if reading['receipt']:  # the receipt alone says whether it is a repeat
+            row = by_receipt.get(_receipt_key(reading['receipt']))
+        else:
+            row = by_key.get(reading['key']) if reading['redelivery'] else None
+            if row is None and reading['dup']:
+                row = by_delivery.get(reading['delivery'])
         if row is not None:
             found[reading['index']] = row
     return found
 
 
+def _ack(reading):
+    return {'log': reading['receipt'][1], 'seq': reading['receipt'][2]}
+
+
 def store(db, messages, validate, may_send, series_form, write_series,
-          drop_telemetry_read_cache, on_new, out_of_service=None):
+          drop_telemetry_read_cache, on_new, out_of_service=None, judge_time=None):
     """Store a batch.
 
     ``messages``: [{"key", "delivery", "redelivery", "dup", "body"}]
@@ -146,6 +204,7 @@ def store(db, messages, validate, may_send, series_form, write_series,
     ``write_series(rows)``: "written", "present" or "failed" for each row
     ``drop_telemetry_read_cache(device_id)``: forget what the read routes cached
     ``on_new(readings)``: the readings this call added, once they are stored
+    ``judge_time(body)``: None, "too_old" or "bad_time", for a reading with a receipt
 
     Returns one {"status": "stored" | "rejected"} for each message, in order.
     """
@@ -153,8 +212,17 @@ def store(db, messages, validate, may_send, series_form, write_series,
     results = [None] * len(messages)
     readings = []
 
-    def reject(index, error):
+    def reject(index, error, ack=None):
         results[index] = {'status': 'rejected', 'error': error}
+        if ack:
+            results[index]['ack'] = ack
+
+    def refuse(index, receipt, why):
+        """Tell the device this reading will not be taken."""
+        if receipt:
+            reject(index, why, {'log': receipt[-2], 'seq': receipt[-1], 'why': why})
+        else:
+            reject(index, 'bad_receipt', {'why': 'bad_receipt'})
 
     for index, message in enumerate(messages):
         try:
@@ -163,9 +231,19 @@ def store(db, messages, validate, may_send, series_form, write_series,
         except (KeyError, TypeError):
             reject(index, 'Invalid message')
             continue
+        receipt = None  # none sent; False: sent but not in the agreed form
+        if isinstance(body, dict) and 'receipt' in body:
+            receipt = parse_receipt(body['receipt']) or False
+            if not receipt:
+                _log_bad_receipt(body.get('device_id'))
         if not ok:
-            reject(index, error)
+            if receipt is None:
+                reject(index, error)
+            else:
+                refuse(index, receipt, 'bad_data')
+                results[index]['error'] = error
             continue
+        reading['receipt'] = receipt
         delivery = message.get('delivery')
         topic = message.get('topic')
         reading.update(index=index, key=key, delivery=str(delivery) if delivery else None,
@@ -201,6 +279,11 @@ def store(db, messages, validate, may_send, series_form, write_series,
         if out_of_service and device and out_of_service(device):
             reject(reading['index'], 'Device is not active')
             continue
+        if reading['receipt'] is False:
+            refuse(reading['index'], False, 'bad_receipt')
+            continue
+        if reading['receipt']:  # the registry's id, whatever name the device used
+            reading['receipt'] = (device['device_id'],) + reading['receipt']
         reading['device'] = device
         reading['organization_id'] = device.get('organization_id') if device else None
         # one reading the database cannot hold must not stop the others
@@ -208,7 +291,10 @@ def store(db, messages, validate, may_send, series_form, write_series,
             reading['series'] = series_form(reading)
             bson.encode(_document(reading))
         except Exception:
-            reject(reading['index'], 'The reading holds a value that cannot be stored')
+            if reading['receipt']:
+                refuse(reading['index'], reading['receipt'], 'bad_data')
+            else:
+                reject(reading['index'], 'The reading holds a value that cannot be stored')
             continue
         allowed.append(reading)
 
@@ -217,11 +303,30 @@ def store(db, messages, validate, may_send, series_form, write_series,
         _index_ready = True
 
     earlier = _earlier(db, allowed)
-    new, skipped = [], []
+    new, skipped, taking, refused = [], [], {}, set()
     for reading in allowed:
         row = earlier.get(reading['index'])
+        receipt_key = _receipt_key(reading['receipt']) if reading['receipt'] else None
+        if row is None and receipt_key:
+            first = taking.get(receipt_key)  # the same reading twice in this batch
+            if first:
+                row = _document(first)
+            else:
+                why = judge_time(messages[reading['index']]['body']) if judge_time else None
+                if why:  # asked only now: a reading already stored stays stored
+                    refused.add(reading['index'])
+                    refuse(reading['index'], reading['receipt'], why)
+                    continue
         reading['kept'] = row is not None
-        if row is None and reading['retained'] and _repeat_of_retained(db, reading):
+        if receipt_key:
+            if row is None:
+                taking[receipt_key] = reading
+                new.append(reading)
+            else:  # both stores get what was stored first
+                reading['timestamp'] = _milliseconds(row['timestamp'])
+                reading['data'], reading['metadata'] = row['data'], row['metadata']
+                reading['series'] = series_form(reading)
+        elif row is None and reading['retained'] and _repeat_of_retained(db, reading):
             skipped.append(reading)  # answered as stored: the broker must not send it again
         elif row is None:
             new.append(reading)
@@ -240,8 +345,17 @@ def store(db, messages, validate, may_send, series_form, write_series,
             taken = [reading for reading in new if reading['kept']]
             first = {row['relay_key']: row for row in db.telemetry.find(
                 {'relay_key': {'$in': [reading['key'] for reading in taken]}})}
+            receipts = [_receipt_key(reading['receipt']) for reading in taken if reading['receipt']]
+            same = {row['receipt_key']: row for row in db.telemetry.find(
+                {'receipt_key': {'$in': receipts}})} if receipts else {}
             for reading in taken:  # the time it was first stored with, so it is found again
-                if reading['key'] in first:
+                if reading['receipt']:
+                    row = same.get(_receipt_key(reading['receipt']))
+                    if row is not None:
+                        reading['timestamp'] = _milliseconds(row['timestamp'])
+                        reading['data'], reading['metadata'] = row['data'], row['metadata']
+                        reading['series'] = series_form(reading)
+                elif reading['key'] in first:
                     reading['timestamp'] = _milliseconds(first[reading['key']]['timestamp'])
             new = [reading for reading in new if not reading['kept']]
     if new:
@@ -250,7 +364,15 @@ def store(db, messages, validate, may_send, series_form, write_series,
             drop_telemetry_read_cache(name)
         on_new(new)
 
-    left_out = {reading['index'] for reading in skipped}
+    left_out = {reading['index'] for reading in skipped} | refused
+    # older than the record of receipts is kept: its graph rows are gone as well
+    oldest = datetime.now(timezone.utc) - RECEIPT_KEPT
+    expired = {reading['index'] for reading in allowed
+               if reading['receipt'] and reading['index'] not in left_out and reading['timestamp'] < oldest}
+    for reading in allowed:
+        if reading['index'] in expired:
+            results[reading['index']] = {'status': 'stored', 'ack': _ack(reading)}
+    left_out |= expired
     allowed = [reading for reading in allowed if reading['index'] not in left_out]
     rows = []
     for reading in allowed:
@@ -264,6 +386,7 @@ def store(db, messages, validate, may_send, series_form, write_series,
             'metadata': metadata,
             'organization_id': reading['organization_id'],
             'check': reading['kept'],
+            'receipt': reading['receipt'],
         })
     outcomes = write_series(rows) if rows else []
 
@@ -273,4 +396,6 @@ def store(db, messages, validate, may_send, series_form, write_series,
         results[reading['index']] = {'status': 'stored'}
         if outcome == 'failed':
             results[reading['index']]['warning'] = 'timeseries_write_failed'
+        elif reading['receipt']:  # stored everywhere it is kept
+            results[reading['index']]['ack'] = _ack(reading)
     return results

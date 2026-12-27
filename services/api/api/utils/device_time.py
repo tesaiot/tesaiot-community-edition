@@ -36,3 +36,15 @@ def resolve_time(reported, received_at):
                 and -MAX_AHEAD <= received_at - moment <= MAX_AGE):
             return moment.astimezone(timezone.utc), 'device'
     return received_at, 'server'
+
+
+def refusal(reported, received_at):
+    """For a reading the device keeps until it is stored, whose time must not be replaced:
+    None when resolve_time takes it as it is, else "too_old" or "bad_time"."""
+    if resolve_time(reported, received_at)[1] == 'device':
+        return None
+    try:
+        moment = datetime.fromisoformat(reported.replace('Z', '+00:00'))
+        return 'too_old' if received_at - moment > MAX_AGE else 'bad_time'
+    except (AttributeError, TypeError, ValueError):  # no time, unreadable, or without a zone
+        return 'bad_time'

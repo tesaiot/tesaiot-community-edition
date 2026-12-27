@@ -15,6 +15,8 @@ import json
 from datetime import datetime
 from typing import Optional, Dict, Any
 
+from .telemetry_receipts import take_receipt
+
 logger = logging.getLogger(__name__)
 
 class TelemetryTimescaleIntegration:
@@ -256,7 +258,8 @@ class TelemetryTimescaleIntegration:
                 pass  # no connection to roll back
             return False
     
-    def _write_generic(self, cursor, device_id, device_type, timestamp, data, metadata, organization_id=None):
+    def _write_generic(self, cursor, device_id, device_type, timestamp, data, metadata, organization_id=None,
+                       strict=False):
         """One reading into telemetry_generic and device_telemetry. The caller commits."""
         if not self._schema_ready:
             # Every API worker prepares the tables with its first sample. At the
@@ -313,6 +316,8 @@ class TelemetryTimescaleIntegration:
             self._store_metrics_format(cursor, device_id, timestamp, data, metadata, organization_id)
             cursor.execute("RELEASE SAVEPOINT metrics")
         except Exception as e:
+            if strict:  # the device is told "stored" only when every table has it
+                raise
             logger.warning(f"Failed to store metrics format: {e}")
             cursor.execute("ROLLBACK TO SAVEPOINT metrics")
 
@@ -362,7 +367,13 @@ class TelemetryTimescaleIntegration:
                         device_type = known.get('device_type', 'sensor')
                     cursor.execute("SAVEPOINT reading")
                     try:
-                        if row['check']:
+                        if row.get('receipt'):
+                            # the receipt and the rows are committed together, or neither is
+                            if not take_receipt(cursor, row['receipt'], row['timestamp']):
+                                outcomes.append('present')
+                                cursor.execute("RELEASE SAVEPOINT reading")
+                                continue
+                        elif row['check']:
                             cursor.execute(
                                 "SELECT 1 FROM telemetry_generic WHERE device_id = %s AND time = %s "
                                 "AND data = %s::jsonb LIMIT 1",
@@ -372,7 +383,8 @@ class TelemetryTimescaleIntegration:
                                 cursor.execute("RELEASE SAVEPOINT reading")
                                 continue
                         self._write_generic(cursor, row['device_id'], device_type, row['timestamp'],
-                                            row['data'], row['metadata'], row['organization_id'])
+                                            row['data'], row['metadata'], row['organization_id'],
+                                            strict=bool(row.get('receipt')))
                         cursor.execute("RELEASE SAVEPOINT reading")
                         outcomes.append('written')
                     except (psycopg2.OperationalError, psycopg2.InterfaceError):

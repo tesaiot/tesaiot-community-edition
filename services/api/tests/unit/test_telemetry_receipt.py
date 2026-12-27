@@ -1,0 +1,164 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The contract of a reading a device keeps until it is told it is stored."""
+import json
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from test_relay_batch import Database, Msg, SERVICES, Series, bridge, load, relay  # noqa: F401
+
+times = load('device_time_under_test', SERVICES / 'api' / 'api' / 'utils' / 'device_time.py')
+
+
+def now(**ago):
+    return datetime.now(timezone.utc) - timedelta(**ago)
+
+
+class Receipts(Series):
+    """As the time series does it: a receipt is taken once, with its rows."""
+    def __init__(self):
+        super().__init__()
+        self.taken, self.fails = set(), False
+
+    def __call__(self, rows):
+        if self.down:
+            raise RuntimeError('not available')
+        outcomes = []
+        for row in rows:
+            if self.fails:
+                outcomes.append('failed')
+            elif row['receipt'] and row['receipt'] in self.taken:
+                outcomes.append('present')
+            else:
+                self.taken.add(row['receipt'])
+                self.rows.append((row['device_id'], row['timestamp'], row['data']))
+                outcomes.append('written')
+        return outcomes
+
+
+def message(seq, key=None, value=1, moment=None, device='a', receipt=None):
+    body = {'device_id': device, 'data': {'v': value},
+            'device_timestamp': (moment or now(minutes=1)).isoformat(),
+            'receipt': receipt if receipt is not None else {'log': 'a3f9c1', 'seq': seq}}
+    return {'key': key or f'k{seq}-{value}', 'body': body}
+
+
+def validate(body):
+    if not body.get('data'):
+        return False, 'data field is required', None
+    received = datetime.now(timezone.utc)
+    return True, None, {'device_id': body['device_id'], 'data': body['data'], 'metadata': {},
+                        'timestamp': times.resolve_time(body.get('device_timestamp'), received)[0],
+                        'received_at': received}
+
+
+def send(db, series, messages):
+    added = []
+    results = relay.store(
+        db, messages, validate, lambda device: device is not None,
+        lambda r: (r['data'], r['metadata']), series, lambda name: None, added.extend,
+        judge_time=lambda body: times.refusal(body.get('device_timestamp'), datetime.now(timezone.utc)))
+    return results, added
+
+
+def acks(results):
+    return [result.get('ack') for result in results]
+
+
+def test_a_stored_reading_is_answered_and_sending_it_again_adds_nothing():
+    db, series = Database(), Receipts()
+    first, _ = send(db, series, [message(1)])
+    # sent again as a new MQTT message: another key, no dup flag
+    again, added = send(db, series, [message(1, key='other')])
+    assert acks(first) == acks(again) == [{'log': 'a3f9c1', 'seq': 1}]
+    assert len(db.telemetry.documents) == len(series.rows) == 1 and added == []
+
+
+def test_the_same_reading_twice_in_one_batch_is_stored_once():
+    db, series = Database(), Receipts()
+    results, _ = send(db, series, [message(1), message(1, key='other')])
+    assert acks(results) == [{'log': 'a3f9c1', 'seq': 1}] * 2
+    assert len(db.telemetry.documents) == len(series.rows) == 1
+
+
+def test_stopped_between_the_two_stores_the_next_sending_completes_both_once():
+    db, series = Database(), Receipts()
+    series.down = True
+    with pytest.raises(RuntimeError):
+        send(db, series, [message(1)])
+    assert len(db.telemetry.documents) == 1 and series.rows == []
+    series.down = False
+    results, _ = send(db, series, [message(1, key='other', value=2)])
+    assert acks(results) == [{'log': 'a3f9c1', 'seq': 1}]
+    assert len(db.telemetry.documents) == len(series.rows) == 1
+    assert series.rows[0][2] == {'v': 1}  # both hold what was stored first
+
+
+def test_nothing_is_answered_while_the_graph_rows_cannot_be_written():
+    db, series = Database(), Receipts()
+    series.fails = True
+    results, _ = send(db, series, [message(1)])
+    assert acks(results) == [None]
+
+
+@pytest.mark.parametrize('moment, why', [
+    (lambda: now(days=8).isoformat(), 'too_old'),
+    (lambda: now(hours=-1).isoformat(), 'bad_time'),
+    (lambda: now(minutes=1).replace(tzinfo=None).isoformat(), 'bad_time'),
+    (lambda: 'yesterday', 'bad_time'),
+    (lambda: None, 'bad_time'),
+])
+def test_a_time_that_would_be_replaced_is_refused_instead(moment, why):
+    db, series = Database(), Receipts()
+    entry = message(5)
+    entry['body']['device_timestamp'] = moment()
+    results, _ = send(db, series, [entry])
+    assert acks(results) == [{'log': 'a3f9c1', 'seq': 5, 'why': why}]
+    assert db.telemetry.documents == [] and series.rows == []
+
+
+def test_a_reading_stored_long_ago_is_still_answered_as_stored():
+    db, series = Database(), Receipts()
+    send(db, series, [message(1, moment=now(days=6))])
+    results, _ = send(db, series, [message(1, key='other', moment=now(days=8))])
+    assert acks(results) == [{'log': 'a3f9c1', 'seq': 1}]
+
+
+@pytest.mark.parametrize('receipt', [
+    'x', 7, [], {}, {'log': 'a'}, {'seq': 1}, {'log': '', 'seq': 1}, {'log': 'a b', 'seq': 1},
+    {'log': 'a' * 65, 'seq': 1}, {'log': 'a', 'seq': -1}, {'log': 'a', 'seq': 2 ** 53 + 1},
+    {'log': 'a', 'seq': 1.0}, {'log': 'a', 'seq': True}, {'log': 'a', 'seq': '1'}])
+def test_a_receipt_not_in_the_agreed_form_is_not_stored(receipt):
+    db, series = Database(), Receipts()
+    results, _ = send(db, series, [message(1, receipt=receipt)])
+    assert acks(results) == [{'why': 'bad_receipt'}]
+    assert db.telemetry.documents == [] and series.rows == []
+
+
+def test_an_unknown_device_is_told_nothing():
+    results, _ = send(Database(), Receipts(), [message(1, device='nobody')])
+    assert acks(results) == [None] and results[0]['status'] == 'rejected'
+
+
+def test_the_bridge_keeps_the_receipt_out_of_the_values(bridge):
+    instance = bridge
+    body = instance.telemetry_body('a', {'v': 1, 'receipt': {'log': 'x', 'seq': 2}})
+    assert body['data'] == {'v': 1} and body['receipt'] == {'log': 'x', 'seq': 2}
+    # without a receipt, "seq" and "log" are values like any other
+    body = instance.telemetry_body('a', {'seq': 7, 'log': 'z'})
+    assert body['data'] == {'seq': 7, 'log': 'z'} and 'receipt' not in body
+
+
+def test_the_bridge_answers_each_device_after_the_api_stored(bridge):
+    instance = bridge
+    published = []
+    instance.client.publish = lambda topic, payload, qos, retain: published.append(
+        (topic, json.loads(payload), qos, retain))
+    pending = [(0, Msg(mid, topic=f'device/{name}/telemetry'), {}) for mid, name in enumerate('aaaba')]
+    instance.answer(pending, [{'ack': {'log': 'x', 'seq': 1}}, {'ack': {'log': 'x', 'seq': 2}},
+                              {'ack': {'log': 'x', 'seq': 3, 'why': 'too_old'}},
+                              {'ack': {'why': 'bad_receipt'}}, {'status': 'stored'}])
+    assert published == [
+        ('device/a/commands/telemetry_ack', {'log': 'x', 'stored': [1, 2]}, 1, False),
+        ('device/a/commands/telemetry_ack', {'log': 'x', 'refused': [3], 'why': 'too_old'}, 1, False),
+        ('device/b/commands/telemetry_ack', {'log': None, 'refused': [], 'why': 'bad_receipt'}, 1, False)]
