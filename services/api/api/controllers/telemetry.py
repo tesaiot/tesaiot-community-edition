@@ -407,7 +407,7 @@ def store_timescaledb_metrics(device_id, timestamp, data, metadata, organization
             except Exception:
                 pass
             import psycopg2
-            if isinstance(e, psycopg2.DataError):
+            if isinstance(e, (psycopg2.DataError, OverflowError)):  # a number no column holds
                 return 'unstorable'
         return False
 

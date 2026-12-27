@@ -425,12 +425,13 @@ def store(db, messages, validate, may_send, series_form, write_series,
     unstorable = [reading for reading, outcome in zip(allowed, outcomes) if outcome == 'unstorable']
     if unstorable:  # refused means kept nowhere
         gone = {_receipt_key(r['receipt']) for r in unstorable}
+        kept = [reading for reading in held if _receipt_key(reading['receipt']) not in gone]
+        if kept:  # before the removal: if that fails, these are not new the next time
+            on_new(kept)
+        held = []
         db.telemetry.delete_many({'receipt_key': {'$in': list(gone)}})
         for name in sorted({r['device_id'] for r in unstorable}):
             drop_telemetry_read_cache(name)
-    else:
-        gone = set()
-    held = [reading for reading in held if _receipt_key(reading['receipt']) not in gone]
     if held:
         on_new(held)
     for reading, outcome in zip(allowed, outcomes):

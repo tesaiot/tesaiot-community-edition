@@ -197,6 +197,28 @@ In an HTTPS body, `timestamp` sits next to `data`, not inside it.
 
 ---
 
+### Readings a device keeps while offline (MQTT)
+
+A device that stores readings until the platform has them adds a receipt:
+
+```json
+{"temp": 41.2, "timestamp": "2026-12-27T09:15:00Z", "receipt": {"log": "a3f9c1", "seq": 1042}}
+```
+
+`log` is 1-64 characters of `A-Z a-z 0-9 _ -`, chosen by the device for one stored series; `seq` is a whole
+number from 0 to 2^53 that grows by one. `timestamp` must carry a time zone, be no more than 5 minutes ahead,
+and no more than 7 days old. Subscribe to `device/<id>/commands/telemetry_ack` (QoS 1):
+
+| Answer | Meaning |
+|---|---|
+| `{"log":"a3f9c1","stored":[1042]}` | Stored. Remove it from the device. |
+| `{"log":"a3f9c1","refused":[1042],"why":"too_old"}` | Never taken: also `bad_time`, `bad_data`. |
+| `{"log":null,"refused":[],"why":"bad_receipt"}` | The receipt is not in the form above; nothing was stored. |
+
+No answer means send it again. (device, log, seq) is stored once however often it is sent. An answer the
+broker always refuses can delay other devices' answers by about three minutes before it is dropped.
+A reading without `receipt` is handled as before.
+
 ## 6. Monitoring devices
 
 - **Device Details** in the Admin UI shows status, identity, certificate health,

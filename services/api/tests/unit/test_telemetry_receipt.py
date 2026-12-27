@@ -229,3 +229,23 @@ def test_a_refused_publish_waits_longer_each_time_and_is_then_sent(bridge, monke
     bridge.answer_loop()
     waits = [b - a for a, b in zip(tries, tries[1:])]
     assert waits == [1, 2, 4, 8, 16, 30, 30] and not bridge.ack_queue
+
+
+def test_a_number_no_database_can_hold_is_refused_before_the_writers():
+    db, series = Database(), Receipts()
+    results, _ = send(db, series, [message(1, value=10 ** 400)])
+    assert acks(results) == [{'log': 'a3f9c1', 'seq': 1, 'why': 'bad_data'}]
+    assert db.telemetry.documents == [] and series.rows == []
+
+
+def test_records_follow_the_stored_readings_even_if_removing_a_refused_one_fails():
+    db, added = Database(), []
+
+    def fail(query):
+        raise RuntimeError('down')
+
+    db.telemetry.delete_many = fail
+    with pytest.raises(RuntimeError):
+        relay.store(db, [message(1), message(2)], validate, lambda d: d is not None, lambda r: (r['data'], {}),
+                    lambda rows: ['written', 'unstorable'], lambda name: None, added.extend)
+    assert [reading['receipt'][2] for reading in added] == [1]

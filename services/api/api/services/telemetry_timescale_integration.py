@@ -398,7 +398,7 @@ class TelemetryTimescaleIntegration:
                         logger.error(f"TimescaleDB refused a reading of {row['device_id']}: {e}")
                         cursor.execute("ROLLBACK TO SAVEPOINT reading")
                         # DataError: these values will never go in, however often they are sent
-                        outcomes.append('unstorable' if row.get('receipt') and isinstance(e, psycopg2.DataError)
+                        outcomes.append('unstorable' if row.get('receipt') and isinstance(e, (psycopg2.DataError, OverflowError))
                                         else 'failed')
             conn.commit()
         except Exception:
