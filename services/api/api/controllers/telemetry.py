@@ -31,7 +31,7 @@ from ..utils.timefmt import iso_from_utc_naive
 from ..services.telemetry_cache_service import invalidate_telemetry_cache_on_ingest
 from ..services.telemetry_transport import transport_of
 from ..services import relay_ingest
-from ..services.telemetry_receipts import take_receipt
+from ..services.telemetry_receipts import receipt_recorded, take_receipt
 
 # Protected Update (OTA) is out of scope for the Community Edition.
 logger = logging.getLogger(__name__)
@@ -1211,7 +1211,8 @@ def submit_bridge_batch():
             write_series=_relay_series,
             drop_telemetry_read_cache=_drop_read_cache,
             on_new=lambda readings: _after_relay(db, readings),
-            judge_time=lambda body: refusal(body.get('device_timestamp'), datetime.now(timezone.utc)))
+            judge_time=lambda body: refusal(body.get('device_timestamp'), datetime.now(timezone.utc)),
+            receipt_recorded=receipt_recorded)
     except Exception as e:
         logger.error(f"Batch of {len(messages)} readings not stored: {e}", exc_info=True)
         if _unavailable(e):

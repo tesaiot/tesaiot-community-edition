@@ -193,7 +193,8 @@ def _ack(reading):
 
 
 def store(db, messages, validate, may_send, series_form, write_series,
-          drop_telemetry_read_cache, on_new, out_of_service=None, judge_time=None):
+          drop_telemetry_read_cache, on_new, out_of_service=None, judge_time=None,
+          receipt_recorded=None):
     """Store a batch.
 
     ``messages``: [{"key", "delivery", "redelivery", "dup", "body"}]
@@ -205,6 +206,7 @@ def store(db, messages, validate, may_send, series_form, write_series,
     ``drop_telemetry_read_cache(device_id)``: forget what the read routes cached
     ``on_new(readings)``: the readings this call added, once they are stored
     ``judge_time(body)``: None, "too_old" or "bad_time", for a reading with a receipt
+    ``receipt_recorded((device, log, seq))``: whether the time series holds it already
 
     Returns one {"status": "stored" | "rejected"} for each message, in order.
     """
@@ -313,6 +315,11 @@ def store(db, messages, validate, may_send, series_form, write_series,
                 row = _document(first)
             else:
                 why = judge_time(messages[reading['index']]['body']) if judge_time else None
+                if why == 'too_old' and receipt_recorded and receipt_recorded(reading['receipt']):
+                    # MongoDB may have let its row go; the record of receipts says it was stored
+                    refused.add(reading['index'])
+                    results[reading['index']] = {'status': 'stored', 'ack': _ack(reading)}
+                    continue
                 if why:  # asked only now: a reading already stored stays stored
                     refused.add(reading['index'])
                     refuse(reading['index'], reading['receipt'], why)

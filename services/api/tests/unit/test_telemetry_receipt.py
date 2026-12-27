@@ -57,7 +57,8 @@ def send(db, series, messages):
     results = relay.store(
         db, messages, validate, lambda device: device is not None,
         lambda r: (r['data'], r['metadata']), series, lambda name: None, added.extend,
-        judge_time=lambda body: times.refusal(body.get('device_timestamp'), datetime.now(timezone.utc)))
+        judge_time=lambda body: times.refusal(body.get('device_timestamp'), datetime.now(timezone.utc)),
+        receipt_recorded=lambda receipt: receipt in series.taken)
     return results, added
 
 
@@ -115,6 +116,15 @@ def test_a_time_that_would_be_replaced_is_refused_instead(moment, why):
     results, _ = send(db, series, [entry])
     assert acks(results) == [{'log': 'a3f9c1', 'seq': 5, 'why': why}]
     assert db.telemetry.documents == [] and series.rows == []
+
+
+def test_a_repeat_whose_mongodb_row_has_expired_is_answered_as_stored():
+    db, series = Database(), Receipts()
+    send(db, series, [message(1, moment=now(days=6))])
+    db.telemetry.documents.clear()
+    results, added = send(db, series, [message(1, key='other', moment=now(days=31))])
+    assert acks(results) == [{'log': 'a3f9c1', 'seq': 1}]
+    assert db.telemetry.documents == [] and len(series.rows) == 1 and added == []
 
 
 def test_a_reading_stored_long_ago_is_still_answered_as_stored():

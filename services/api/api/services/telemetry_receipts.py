@@ -36,3 +36,24 @@ def take_receipt(cursor, receipt, timestamp):
         "INSERT INTO telemetry_seq (device_id, log, seq, time) VALUES (%s, %s, %s, %s) "
         "ON CONFLICT DO NOTHING RETURNING 1", (*receipt, timestamp))
     return cursor.fetchone() is not None
+
+
+def receipt_recorded(receipt):
+    """Whether the time series holds (device, log, seq). Raises when it cannot be asked."""
+    from ..core.database import get_postgres
+    conn = get_postgres()
+    if not conn:
+        raise RuntimeError('TimescaleDB not available')
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("SELECT to_regclass('telemetry_seq') IS NOT NULL")
+            found = cursor.fetchone()[0]
+            if found:
+                cursor.execute("SELECT 1 FROM telemetry_seq WHERE device_id = %s AND log = %s AND seq = %s",
+                               receipt)
+                found = cursor.fetchone() is not None
+        conn.commit()
+        return found
+    except Exception:
+        conn.rollback()
+        raise
