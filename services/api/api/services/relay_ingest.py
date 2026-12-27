@@ -383,7 +383,10 @@ def store(db, messages, validate, may_send, series_form, write_series,
         # after the rows are stored, as for a single reading
         for name in sorted({reading['device_id'] for reading in new}):
             drop_telemetry_read_cache(name)
-        on_new(new)
+        # a reading with a receipt may still turn out unstorable: its records wait for that
+        plain = [reading for reading in new if not reading['receipt']]
+        if plain:
+            on_new(plain)
 
     left_out = {reading['index'] for reading in skipped} | refused
     # older than the record of receipts is kept: its graph rows are gone as well
@@ -409,13 +412,27 @@ def store(db, messages, validate, may_send, series_form, write_series,
             'check': reading['kept'],
             'receipt': reading['receipt'],
         })
-    outcomes = write_series(rows) if rows else []
+    held = [reading for reading in new if reading['receipt']]
+    try:
+        outcomes = write_series(rows) if rows else []
+    except Exception:
+        if held:  # their rows are in MongoDB, and the next sending finds them there
+            on_new(held)
+        raise
 
     for reading in skipped:
         results[reading['index']] = {'status': 'stored', 'skipped': 'retained message already stored'}
     unstorable = [reading for reading, outcome in zip(allowed, outcomes) if outcome == 'unstorable']
     if unstorable:  # refused means kept nowhere
-        db.telemetry.delete_many({'receipt_key': {'$in': [_receipt_key(r['receipt']) for r in unstorable]}})
+        gone = {_receipt_key(r['receipt']) for r in unstorable}
+        db.telemetry.delete_many({'receipt_key': {'$in': list(gone)}})
+        for name in sorted({r['device_id'] for r in unstorable}):
+            drop_telemetry_read_cache(name)
+    else:
+        gone = set()
+    held = [reading for reading in held if _receipt_key(reading['receipt']) not in gone]
+    if held:
+        on_new(held)
     for reading, outcome in zip(allowed, outcomes):
         if outcome == 'unstorable':
             refuse(reading['index'], reading['receipt'], 'bad_data')

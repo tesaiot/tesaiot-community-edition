@@ -391,7 +391,9 @@ def store_timescaledb_metrics(device_id, timestamp, data, metadata, organization
                             (time, device_id, organization_id, metric_name, metric_value, unit, metadata)
                             VALUES (%s, %s, %s, %s, %s, %s, %s)
                             ON CONFLICT DO NOTHING;
-                        """, (timestamp, device_id, organization_id, metric_name, metric_value, unit, json.dumps(metadata)))
+                        """, (timestamp, device_id, organization_id, metric_name,
+                              # true/false must not refuse a reading its device will send for ever
+                              float(metric_value) if receipt else metric_value, unit, json.dumps(metadata)))
                 
                 postgres_conn.commit()
                 logger.info(f"Successfully stored telemetry in device_telemetry table for device {device_id} - {len([k for k,v in data.items() if isinstance(v, (int, float))])} metrics")
@@ -404,6 +406,9 @@ def store_timescaledb_metrics(device_id, timestamp, data, metadata, organization
                 postgres_conn.rollback()  # the receipt must not stay without its rows
             except Exception:
                 pass
+            import psycopg2
+            if isinstance(e, psycopg2.DataError):
+                return 'unstorable'
         return False
 
 def cache_latest_telemetry(device_id, timestamp, data):
@@ -1136,10 +1141,12 @@ def _relay_series(rows):
             # switched off, as for a single reading; a receipt is then complete without it
             return ['off' if row.get('receipt') else 'failed' for row in rows]
         return integration.store_batch(rows)
-    return ['written' if store_timescaledb_metrics(row['device_id'], row['timestamp'], row['data'],
-                                                   row['metadata'], row['organization_id'],
-                                                   row.get('receipt')) else 'failed'
-            for row in rows]
+    outcomes = []
+    for row in rows:
+        stored = store_timescaledb_metrics(row['device_id'], row['timestamp'], row['data'], row['metadata'],
+                                           row['organization_id'], row.get('receipt'))
+        outcomes.append('unstorable' if stored == 'unstorable' else 'written' if stored else 'failed')
+    return outcomes
 
 
 def _unavailable(error):

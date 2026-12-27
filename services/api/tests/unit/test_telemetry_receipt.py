@@ -149,7 +149,8 @@ def test_a_receipt_not_in_the_agreed_form_is_not_stored(receipt):
 
 def test_values_the_time_series_can_never_hold_are_refused_and_kept_nowhere():
     db = Database()
-    results, _ = send(db, lambda rows: ['unstorable'] * len(rows), [message(1)])
+    results, added = send(db, lambda rows: ['unstorable'] * len(rows), [message(1)])
+    assert added == []  # no record of the device follows a refused reading
     assert acks(results) == [{'log': 'a3f9c1', 'seq': 1, 'why': 'bad_data'}]
     assert db.telemetry.documents == []
 

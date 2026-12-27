@@ -362,6 +362,9 @@ class TelemetryTimescaleIntegration:
             if any(row.get('receipt') for row in rows):
                 prepare_receipts(conn)
             with conn.cursor() as cursor:
+                if not self._schema_ready and any(row.get('receipt') for row in rows):
+                    # the schema lock before any table, as a worker making the tables does
+                    cursor.execute("SELECT pg_advisory_xact_lock(hashtext('tesaiot.telemetry_schema'))")
                 for row in rows:
                     device_type = row['device_type']
                     if device_type is None:
