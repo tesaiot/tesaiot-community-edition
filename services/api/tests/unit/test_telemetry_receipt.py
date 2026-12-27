@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """The contract of a reading a device keeps until it is told it is stored."""
 import json
+import sys
+import types
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -189,14 +191,40 @@ def test_the_bridge_keeps_the_receipt_out_of_the_values(bridge):
 
 def test_the_bridge_answers_each_device_after_the_api_stored(bridge):
     instance = bridge
-    published = []
-    instance.client.publish = lambda topic, payload, qos, retain: published.append(
-        (topic, json.loads(payload), qos, retain))
     pending = [(0, Msg(mid, topic=f'device/{name}/telemetry'), {}) for mid, name in enumerate('aaaba')]
     instance.answer(pending, [{'ack': {'log': 'x', 'seq': 1}}, {'ack': {'log': 'x', 'seq': 2}},
                               {'ack': {'log': 'x', 'seq': 3, 'why': 'too_old'}},
                               {'ack': {'why': 'bad_receipt'}}, {'status': 'stored'}])
+    published = [(topic, json.loads(body)) for topic, body in instance.ack_queue]
     assert published == [
-        ('device/a/commands/telemetry_ack', {'log': 'x', 'stored': [1, 2]}, 1, False),
-        ('device/a/commands/telemetry_ack', {'log': 'x', 'refused': [3], 'why': 'too_old'}, 1, False),
-        ('device/b/commands/telemetry_ack', {'log': None, 'refused': [], 'why': 'bad_receipt'}, 1, False)]
+        ('device/a/commands/telemetry_ack', {'log': 'x', 'stored': [1, 2]}),
+        ('device/a/commands/telemetry_ack', {'log': 'x', 'refused': [3], 'why': 'too_old'}),
+        ('device/b/commands/telemetry_ack', {'log': None, 'refused': [], 'why': 'bad_receipt'})]
+
+
+def test_answers_beyond_the_limit_drop_the_oldest(bridge):
+    for seq in range(1100):
+        bridge.answer([(0, Msg(1), {})], [{'ack': {'log': 'x', 'seq': seq}}])
+    assert len(bridge.ack_queue) == 1000 and '"stored":[100]' in bridge.ack_queue[0][1]
+
+
+def test_a_refused_publish_waits_longer_each_time_and_is_then_sent(bridge, monkeypatch):
+    clock, waits, tries = [0.0], [], []
+    globals_ = type(bridge).answer_loop.__globals__
+    monkeypatch.setattr(globals_['time'], 'monotonic', lambda: clock[0])
+    monkeypatch.setattr(globals_['time'], 'sleep', lambda seconds: clock.__setitem__(0, clock[0] + 1))
+    monkeypatch.setitem(globals_, 'mqtt', types.SimpleNamespace(MQTT_ERR_SUCCESS=0))
+    bridge.answer_client = lambda: types.SimpleNamespace(loop=lambda seconds: 0)
+
+    def publish(client, topic, payload):
+        tries.append(clock[0])
+        if len(tries) < 8:
+            return False
+        bridge.running = False
+        return True
+
+    bridge.publish_answer = publish
+    bridge.ack_queue.append(('device/a/commands/telemetry_ack', '{}'))
+    bridge.answer_loop()
+    waits = [b - a for a, b in zip(tries, tries[1:])]
+    assert waits == [1, 2, 4, 8, 16, 30, 30] and not bridge.ack_queue

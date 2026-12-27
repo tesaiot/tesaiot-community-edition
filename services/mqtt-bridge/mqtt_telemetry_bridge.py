@@ -68,6 +68,10 @@ MAX_BATCH = 100
 MAX_BATCH_BYTES = 1024 * 1024
 # QoS 0 messages are not held back by the broker; no more than this wait in memory.
 MAX_WAITING = 10000
+# Answers to devices waiting to be published; beyond this the oldest are dropped.
+MAX_ANSWERS = 1000
+MAX_ANSWER_TRIES = 10
+ANSWER_TIMEOUT = 10
 # Longer than the API's own request timeout (120 s), so a request is never sent
 # again while the first one is still being served.
 BATCH_TIMEOUT = 130
@@ -241,6 +245,7 @@ class MQTTTelemetryBridge:
         self.dropped = 0  # QoS 0 messages there was no room for
         self.ready, self.awaiting = False, set()
         self.acked_deliveries = collections.deque(maxlen=100000)  # (when, delivery)
+        self.ack_queue = collections.deque()  # (topic, payload) still to publish
         
         # Setup signal handlers for certificate reload
         signal.signal(signal.SIGHUP, self.handle_cert_reload)
@@ -565,19 +570,16 @@ class MQTTTelemetryBridge:
             return response
         return response
 
-    def connect_mqtt(self):
-        """Connect to MQTT broker with TLS using Vault-issued certificates"""
-        # Use certificate CN as client ID, or fall back to a unique identifier
-        client_id = self.client_id()
-        self.client = mqtt.Client(client_id=client_id, clean_session=False, manual_ack=True)
-        
+    def secure(self, client):
+        """The bridge's user name, token and TLS settings on a client. False when TLS cannot be set."""
+
         # Set username and password if provided
         if self.mqtt_username and self.mqtt_password:
             logger.info(f"🔑 Using MQTT authentication with username: {self.mqtt_username}")
-            self.client.username_pw_set(self.mqtt_username, self.mqtt_token())
+            client.username_pw_set(self.mqtt_username, self.mqtt_token())
         else:
             logger.warning("⚠️  MQTT_PASSWORD not set - connection may fail if broker requires authentication")
-        
+
         # Configure TLS for secure connection
         if self.use_tls:
             logger.info("🔐 Configuring TLS...")
@@ -606,7 +608,7 @@ class MQTTTelemetryBridge:
                     # WARNING: no server certificate verification at all.
                     logger.warning("⚠️  MQTT_TLS_INSECURE=true - server certificate verification DISABLED. "
                                    "Do NOT use this outside isolated development environments.")
-                    self.client.tls_set(
+                    client.tls_set(
                         ca_certs=None,
                         certfile=self.cert_file if have_client_certs else None,
                         keyfile=self.key_file if have_client_certs else None,
@@ -614,10 +616,10 @@ class MQTTTelemetryBridge:
                         tls_version=ssl.PROTOCOL_TLS_CLIENT,
                         ciphers=None
                     )
-                    self.client.tls_insecure_set(True)
+                    client.tls_insecure_set(True)
                 elif os.path.exists(self.ca_file):
                     # Verify the broker certificate against the platform CA.
-                    self.client.tls_set(
+                    client.tls_set(
                         ca_certs=self.ca_file,
                         certfile=self.cert_file if have_client_certs else None,
                         keyfile=self.key_file if have_client_certs else None,
@@ -626,13 +628,13 @@ class MQTTTelemetryBridge:
                         ciphers=None
                     )
                     if verify_hostname:
-                        self.client.tls_insecure_set(False)
+                        client.tls_insecure_set(False)
                         logger.info("✅ TLS: CA chain + hostname verification enabled")
                     else:
                         # Chain is verified; hostname check skipped (SAN gap,
                         # see comment above). tls_insecure_set(True) with
                         # CERT_REQUIRED only disables the hostname match.
-                        self.client.tls_insecure_set(True)
+                        client.tls_insecure_set(True)
                         logger.warning("⚠️  TLS: CA chain verified, hostname verification SKIPPED "
                                        "(broker cert SANs default to localhost; add 'tesa-emqx' to "
                                        "EMQX_CERT_ALT_NAMES and set MQTT_TLS_VERIFY_HOSTNAME=true to enable)")
@@ -649,7 +651,7 @@ class MQTTTelemetryBridge:
                     logger.warning(f"⚠️  CA file {self.ca_file} not found - using system trust store "
                                    "with full verification. If the broker uses the internal Vault CA, "
                                    "set MQTT_CA_FILE to the CA bundle path.")
-                    self.client.tls_set(
+                    client.tls_set(
                         ca_certs=None,
                         certfile=None,
                         keyfile=None,
@@ -657,13 +659,20 @@ class MQTTTelemetryBridge:
                         tls_version=ssl.PROTOCOL_TLS_CLIENT,
                         ciphers=None
                     )
-                    self.client.tls_insecure_set(False)
-
-                logger.info("   - Client ID: fixed for this installation")
+                    client.tls_insecure_set(False)
 
             except Exception as e:
                 logger.error(f"❌ Failed to configure TLS: {e}")
                 return False
+        return True
+
+    def connect_mqtt(self):
+        """Connect to MQTT broker with TLS using Vault-issued certificates"""
+        # Use certificate CN as client ID, or fall back to a unique identifier
+        client_id = self.client_id()
+        self.client = mqtt.Client(client_id=client_id, clean_session=False, manual_ack=True)
+        if not self.secure(self.client):
+            return False
         
         def on_connect(client, userdata, flags, rc):
             if rc == 0:
@@ -988,7 +997,64 @@ class MQTTTelemetryBridge:
             body = {'log': log, 'refused' if why else 'stored': seqs}
             if why:
                 body['why'] = why
-            self.client.publish(topic, json.dumps(body, separators=(',', ':')), qos=1, retain=False)
+            if len(self.ack_queue) >= MAX_ANSWERS:
+                self.ack_queue.popleft()  # the device sends that reading again
+            self.ack_queue.append((topic, json.dumps(body, separators=(',', ':'))))
+
+    def answer_loop(self):
+        """Publish the answers on a connection of their own.
+
+        The broker asks the API whether a publish is allowed, and drops the client
+        when the API cannot say. That must not be the connection readings come in
+        on. After a drop the next try waits, twice as long each time."""
+        client, delay, wait_until, failures = None, 0, 0, 0
+        while self.running:
+            if not self.ack_queue or time.monotonic() < wait_until:
+                if client is not None and client.loop(0.2) != mqtt.MQTT_ERR_SUCCESS:
+                    client = None  # the broker closed an idle connection
+                elif client is None:
+                    time.sleep(0.2)
+                continue
+            item = self.ack_queue[0]
+            try:
+                client = client or self.answer_client()
+                sent = self.publish_answer(client, *item)
+            except Exception as e:
+                logger.warning(f"Answer not sent: {e}")
+                sent = False
+            if sent:
+                delay = failures = 0
+            else:
+                client = None  # with it goes what it held: nothing is sent again behind our back
+                delay = min(max(1, delay * 2), 30)
+                wait_until = time.monotonic() + delay
+                failures += 1
+                logger.info(f"Answers wait {delay} s; {len(self.ack_queue)} held")
+                if failures < MAX_ANSWER_TRIES:
+                    continue
+                failures = 0  # one the broker never takes must not hold the rest
+            if self.ack_queue and self.ack_queue[0] is item:
+                self.ack_queue.popleft()
+
+    def answer_client(self):
+        client = mqtt.Client(client_id=f"{self.client_id()}-ack", clean_session=True)
+        if not self.secure(client):
+            raise RuntimeError('TLS is not set up')
+        client.connect(self.mqtt_host, self.mqtt_port, 60)
+        deadline = time.monotonic() + ANSWER_TIMEOUT
+        while not client.is_connected():
+            if client.loop(0.1) != mqtt.MQTT_ERR_SUCCESS or time.monotonic() > deadline:
+                raise ConnectionError('the broker did not accept the connection for answers')
+        return client
+
+    def publish_answer(self, client, topic, payload):
+        """True once the broker has it."""
+        info = client.publish(topic, payload, qos=1, retain=False)
+        deadline = time.monotonic() + ANSWER_TIMEOUT
+        while not info.is_published():
+            if client.loop(0.1) != mqtt.MQTT_ERR_SUCCESS or time.monotonic() > deadline:
+                return False
+        return True
 
     def telemetry_body(self, device_id, payload):
         """The reading as POST /api/v1/telemetry takes it."""
@@ -1185,6 +1251,7 @@ class MQTTTelemetryBridge:
         stats_thread = threading.Thread(target=self.stats_worker, daemon=True)
         stats_thread.start()
         threading.Thread(target=self.send_loop, daemon=True).start()
+        threading.Thread(target=self.answer_loop, daemon=True).start()
         
         try:
             # Start MQTT loop
