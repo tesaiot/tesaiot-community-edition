@@ -31,7 +31,7 @@ from ..utils.timefmt import iso_from_utc_naive
 from ..services.telemetry_cache_service import invalidate_telemetry_cache_on_ingest
 from ..services.telemetry_transport import transport_of
 from ..services import relay_ingest
-from ..services.telemetry_receipts import receipt_recorded, take_receipt
+from ..services.telemetry_receipts import prepare_receipts, receipt_recorded, take_receipt
 
 # Protected Update (OTA) is out of scope for the Community Edition.
 logger = logging.getLogger(__name__)
@@ -371,6 +371,8 @@ def store_timescaledb_metrics(device_id, timestamp, data, metadata, organization
             logger.warning("TimescaleDB not available, skipping time-series storage")
             return False
 
+        if receipt:
+            prepare_receipts(postgres_conn)
         with postgres_conn.cursor() as cursor:
                 if receipt and not take_receipt(cursor, receipt, timestamp):
                     postgres_conn.commit()

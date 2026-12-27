@@ -844,6 +844,11 @@ class MQTTTelemetryBridge:
                     json.dumps(body, allow_nan=False)
                 except Exception as e:
                     logger.error(f"❌ Cannot read the reading of {parsed[0]}: {e}")
+                    receipt = parsed[2].get('receipt')
+                    if isinstance(receipt, dict) and isinstance(receipt.get('log'), str) \
+                            and type(receipt.get('seq')) is int:  # it never will be readable
+                        self.answer([(session, msg, None)], [{'ack': {
+                            'log': receipt['log'][:64], 'seq': receipt['seq'], 'why': 'bad_data'}}])
                 else:
                     # "delivery" is the same when the broker delivers this message
                     # again after a restart of the bridge

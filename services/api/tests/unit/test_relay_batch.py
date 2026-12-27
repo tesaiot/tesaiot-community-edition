@@ -57,6 +57,10 @@ class Collection:
     def create_index(self, *args, **kwargs):
         pass
 
+    def delete_many(self, query):
+        gone = self.find(query)
+        self.documents = [document for document in self.documents if document not in gone]
+
     def update_many(self, query, change):
         for document in self.find(query):
             for field in change['$unset']:

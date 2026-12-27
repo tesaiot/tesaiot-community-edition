@@ -213,6 +213,7 @@ def store(db, messages, validate, may_send, series_form, write_series,
     global _index_ready
     results = [None] * len(messages)
     readings = []
+    unread = []  # with a receipt and no usable values: answered once the sender is checked
 
     def reject(index, error, ack=None):
         results[index] = {'status': 'rejected', 'error': error}
@@ -239,11 +240,9 @@ def store(db, messages, validate, may_send, series_form, write_series,
             if not receipt:
                 _log_bad_receipt(body.get('device_id'))
         if not ok:
-            if receipt is None:
-                reject(index, error)
-            else:
-                refuse(index, receipt, 'bad_data')
-                results[index]['error'] = error
+            reject(index, error)
+            if receipt is not None and isinstance(body.get('device_id'), str):
+                unread.append((index, receipt, error, body['device_id']))
             continue
         reading['receipt'] = receipt
         delivery = message.get('delivery')
@@ -256,7 +255,7 @@ def store(db, messages, validate, may_send, series_form, write_series,
                        timestamp=_milliseconds(reading['timestamp']))
         readings.append(reading)
 
-    names = sorted({reading['device_id'] for reading in readings})
+    names = sorted({reading['device_id'] for reading in readings} | {name for *_, name in unread})
     devices = {}
     for device in db.devices.find({'device_id': {'$in': names}}):
         devices.setdefault(device['device_id'], device)
@@ -271,6 +270,12 @@ def store(db, messages, validate, may_send, series_form, write_series,
             if chip not in chips or (out_of_service and out_of_service(chips[chip])):
                 chips[chip] = device
         devices.update({name: chips[name.lower()] for name in others if name.lower() in chips})
+
+    for index, receipt, error, name in unread:
+        device = devices.get(name)
+        if may_send(device) and not (out_of_service and device and out_of_service(device)):
+            refuse(index, (device['device_id'],) + receipt if receipt and device else receipt, 'bad_data')
+            results[index]['error'] = error
 
     allowed = []
     for reading in readings:
@@ -315,7 +320,16 @@ def store(db, messages, validate, may_send, series_form, write_series,
                 row = _document(first)
             else:
                 why = judge_time(messages[reading['index']]['body']) if judge_time else None
-                if why == 'too_old' and receipt_recorded and receipt_recorded(reading['receipt']):
+                recorded = False
+                if why == 'too_old' and receipt_recorded:
+                    try:
+                        recorded = receipt_recorded(reading['receipt'])
+                    except Exception as error:  # this one waits; the others go on
+                        logger.warning(f"Cannot look up a receipt of {reading['device_id']}: {error}")
+                        refused.add(reading['index'])
+                        reject(reading['index'], 'The record of receipts cannot be asked')
+                        continue
+                if recorded:
                     # MongoDB may have let its row go; the record of receipts says it was stored
                     refused.add(reading['index'])
                     results[reading['index']] = {'status': 'stored', 'ack': _ack(reading)}
@@ -399,7 +413,13 @@ def store(db, messages, validate, may_send, series_form, write_series,
 
     for reading in skipped:
         results[reading['index']] = {'status': 'stored', 'skipped': 'retained message already stored'}
+    unstorable = [reading for reading, outcome in zip(allowed, outcomes) if outcome == 'unstorable']
+    if unstorable:  # refused means kept nowhere
+        db.telemetry.delete_many({'receipt_key': {'$in': [_receipt_key(r['receipt']) for r in unstorable]}})
     for reading, outcome in zip(allowed, outcomes):
+        if outcome == 'unstorable':
+            refuse(reading['index'], reading['receipt'], 'bad_data')
+            continue
         results[reading['index']] = {'status': 'stored'}
         if outcome == 'failed':
             results[reading['index']]['warning'] = 'timeseries_write_failed'

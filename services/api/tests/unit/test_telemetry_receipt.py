@@ -145,6 +145,34 @@ def test_a_receipt_not_in_the_agreed_form_is_not_stored(receipt):
     assert db.telemetry.documents == [] and series.rows == []
 
 
+def test_values_the_time_series_can_never_hold_are_refused_and_kept_nowhere():
+    db = Database()
+    results, _ = send(db, lambda rows: ['unstorable'] * len(rows), [message(1)])
+    assert acks(results) == [{'log': 'a3f9c1', 'seq': 1, 'why': 'bad_data'}]
+    assert db.telemetry.documents == []
+
+
+def test_a_record_that_cannot_be_asked_holds_back_only_that_reading():
+    db, series = Database(), Receipts()
+
+    def fail(receipt):
+        raise RuntimeError('down')
+
+    results = relay.store(db, [message(1, moment=now(days=8)), message(2)], validate, lambda d: d is not None,
+                          lambda r: (r['data'], {}), series, lambda name: None, lambda added: None,
+                          judge_time=lambda body: times.refusal(body['device_timestamp'], datetime.now(timezone.utc)),
+                          receipt_recorded=fail)
+    assert acks(results) == [None, {'log': 'a3f9c1', 'seq': 2}]
+
+
+@pytest.mark.parametrize('device, answered', [('a', True), ('nobody', False)])
+def test_no_values_is_answered_only_to_a_known_device(device, answered):
+    entry = message(1, device=device)
+    entry['body']['data'] = {}
+    results, _ = send(Database(), Receipts(), [entry])
+    assert acks(results) == [{'log': 'a3f9c1', 'seq': 1, 'why': 'bad_data'} if answered else None]
+
+
 def test_an_unknown_device_is_told_nothing():
     results, _ = send(Database(), Receipts(), [message(1, device='nobody')])
     assert acks(results) == [None] and results[0]['status'] == 'rejected'

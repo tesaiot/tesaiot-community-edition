@@ -15,7 +15,7 @@ import json
 from datetime import datetime
 from typing import Optional, Dict, Any
 
-from .telemetry_receipts import take_receipt
+from .telemetry_receipts import prepare_receipts, take_receipt
 
 logger = logging.getLogger(__name__)
 
@@ -359,6 +359,8 @@ class TelemetryTimescaleIntegration:
             raise RuntimeError('TimescaleDB not available')
         outcomes = []
         try:
+            if any(row.get('receipt') for row in rows):
+                prepare_receipts(conn)
             with conn.cursor() as cursor:
                 for row in rows:
                     device_type = row['device_type']
@@ -392,7 +394,9 @@ class TelemetryTimescaleIntegration:
                     except Exception as e:
                         logger.error(f"TimescaleDB refused a reading of {row['device_id']}: {e}")
                         cursor.execute("ROLLBACK TO SAVEPOINT reading")
-                        outcomes.append('failed')
+                        # DataError: these values will never go in, however often they are sent
+                        outcomes.append('unstorable' if row.get('receipt') and isinstance(e, psycopg2.DataError)
+                                        else 'failed')
             conn.commit()
         except Exception:
             try:
