@@ -39,12 +39,15 @@ set-domain: ## Set/change the public domain in one place: make set-domain DOMAIN
 	@test -n "$(DOMAIN)" || { echo "usage: make set-domain DOMAIN=iot.acme.com"; exit 1; }
 	@$(SCRIPTS)/generate-secrets.sh --domain=$(DOMAIN)
 	@# `up -d` (NOT `restart`): restart never re-reads .env, so the recreated
-	@# env (TESA_PUBLIC_*, EMQX_CERT_*) would not reach the containers.
-	@$(COMPOSE) up -d
-	@# The broker's certificate (8883/8884/8084) is re-issued when vault-agent starts.
-	@# Before `make init-pki` there is nothing to re-issue (.env has no AppRole yet).
-	@if grep -qE '^API_ROLE_ID=.+' .env && docker ps --format '{{.Names}}' | grep -qx tesa-vault-agent; then $(COMPOSE) up -d --force-recreate vault-agent emqx api; fi
-	@echo "Domain wired and services recreated. If Vault PKI is initialised, re-run: make init-pki  (re-appends the client-CA chain for the regenerated cert)"
+	@# env (TESA_PUBLIC_*, EMQX_CERT_*) would not reach the containers. The broker's
+	@# certificate (8883/8884/8084) is re-issued when vault-agent is recreated.
+	@# Before `make init-pki` (.env has no AppRole) the stack cannot start: stop here.
+	@if grep -qE '^API_ROLE_ID=.+' .env; then \
+	  $(COMPOSE) up -d && $(COMPOSE) up -d --force-recreate vault-agent emqx api && \
+	  echo "Domain wired and services recreated. Now run: make init-pki  (re-appends the client-CA chain for the regenerated cert)"; \
+	else \
+	  echo "Domain written to .env. Vault PKI is not set up yet, so nothing was restarted. Next: make init-pki, then make up (or make install)."; \
+	fi
 
 preflight: ## Check host prerequisites (docker, ports, disk, .env)
 	@$(SCRIPTS)/preflight-check.sh
