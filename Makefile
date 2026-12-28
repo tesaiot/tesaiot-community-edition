@@ -42,7 +42,8 @@ set-domain: ## Set/change the public domain in one place: make set-domain DOMAIN
 	@# env (TESA_PUBLIC_*, EMQX_CERT_*) would not reach the containers.
 	@$(COMPOSE) up -d
 	@# The broker's certificate (8883/8884/8084) is re-issued when vault-agent starts.
-	@if docker ps --format '{{.Names}}' | grep -qx tesa-vault-agent; then $(COMPOSE) up -d --force-recreate vault-agent emqx api; fi
+	@# Before `make init-pki` there is nothing to re-issue (.env has no AppRole yet).
+	@if grep -qE '^API_ROLE_ID=.+' .env && docker ps --format '{{.Names}}' | grep -qx tesa-vault-agent; then $(COMPOSE) up -d --force-recreate vault-agent emqx api; fi
 	@echo "Domain wired and services recreated. If Vault PKI is initialised, re-run: make init-pki  (re-appends the client-CA chain for the regenerated cert)"
 
 preflight: ## Check host prerequisites (docker, ports, disk, .env)
