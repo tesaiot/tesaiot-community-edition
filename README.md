@@ -123,7 +123,7 @@ To upgrade, run `make upgrade` ([upgrade guide](docs/en/upgrade.md)).
 - A device that stores readings while offline can ask for a receipt over MQTT, so each reading is stored once
   ([how](docs/en/device-management.md)).
 
-Full details are in [`CHANGELOG.md`](CHANGELOG.md#158---2026-12-28).
+Full details are in [`CHANGELOG.md`](CHANGELOG.md#158---2026-12-29).
 
 ## What's new in v1.5.7
 
