@@ -5,7 +5,7 @@ All notable changes to TESAIoT Community Edition are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.5.8] - 2026-12-28
+## [1.5.8] - 2026-12-29
 
 Upgrade with `make upgrade` ([docs/en/upgrade.md](docs/en/upgrade.md)).
 
@@ -29,6 +29,9 @@ Upgrade with `make upgrade` ([docs/en/upgrade.md](docs/en/upgrade.md)).
   8084). They kept the old name until the services were recreated by hand.
 - A slow machine gets five minutes, not two, before the message broker is
   reported unhealthy.
+- The manual installation steps (docs/en and docs/th, `installation.md`) now
+  initialise the databases before the API starts. In the old order, also the
+  one published with 1.5.7, the stack did not come up complete.
 
 ### Before going back to 1.5.7
 
