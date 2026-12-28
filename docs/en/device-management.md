@@ -30,9 +30,11 @@ status, the chosen auth mode, and identity references (e.g.
 ## 2. Registering a device
 
 ### Via the Admin UI
-Open **Devices → Add device**, give it a name and `device_id`, choose the
-authentication mode (serverTLS password or mTLS certificate), and save. The UI
-walks you through downloading credentials / certificate or showing a QR code.
+Open **Devices → Add Device**, enter a device name and type, choose the
+authentication mode (serverTLS password or mTLS certificate), and save. The form
+has no `device_id` field: the server assigns one, and the device's details show
+it as **Device ID**. The UI walks you through downloading credentials /
+certificate or showing a QR code.
 
 ### Via the API (prefix `/api/v1/devices`, admin JWT)
 

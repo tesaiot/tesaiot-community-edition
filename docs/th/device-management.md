@@ -22,7 +22,7 @@ Flask monolith ผ่าน FastAPI ข้อมูลอุปกรณ์เ�
 จาก Admin UI:
 
 1. login แล้วไปที่หน้า Devices
-2. กด "Register Device" กรอกข้อมูล: ชื่อ/รหัสอุปกรณ์, ประเภท, โหมดยืนยันตัวตน (serverTLS หรือ mTLS)
+2. กด "Add Device" กรอกข้อมูล: ชื่ออุปกรณ์, ประเภท, โหมดยืนยันตัวตน (serverTLS หรือ mTLS) ฟอร์มไม่มีช่อง `device_id` ระบบกำหนดให้เอง ดูได้ที่ **Device ID** ในรายละเอียดของอุปกรณ์
 3. ระบบสร้าง device identity และ (สำหรับ mTLS) ขอ Vault PKI ออกใบรับรองไคลเอนต์
 4. รับข้อมูลสำหรับติดตั้งบนอุปกรณ์: ใบรับรอง + key + CA chain หรือ API key สำหรับ ingest ผ่าน HTTP
 
