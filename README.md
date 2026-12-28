@@ -344,7 +344,7 @@ Only what was actually run is marked as tested. Tested here means run against v1
 | v1.5.5 | 23 Dec 2026 | Online and Offline follow each device's connection; hardening of device sign-in |
 | v1.5.6 | 23 Dec 2026 | Hardening of device data uploads |
 | v1.5.7 | 23 Dec 2026 | Readings are stored for registered devices only |
-| v1.5.8 | 28 Dec 2026 | Receipts for readings a device keeps while offline |
+| v1.5.8 | 29 Dec 2026 | Receipts for readings a device keeps while offline |
 
 ---
 
