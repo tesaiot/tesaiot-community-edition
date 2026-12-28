@@ -116,6 +116,15 @@ $ make backup
 
 ---
 
+## What's new in v1.5.8
+
+To upgrade, run `make upgrade` ([upgrade guide](docs/en/upgrade.md)).
+
+- A device that stores readings while offline can ask for a receipt over MQTT, so each reading is stored once
+  ([how](docs/en/device-management.md)).
+
+Full details are in [`CHANGELOG.md`](CHANGELOG.md#158---2026-12-28).
+
 ## What's new in v1.5.7
 
 A hardening release. To upgrade, run `make upgrade` ([upgrade guide](docs/en/upgrade.md)).
@@ -335,6 +344,7 @@ Only what was actually run is marked as tested. Tested here means run against v1
 | v1.5.5 | 23 Dec 2026 | Online and Offline follow each device's connection; hardening of device sign-in |
 | v1.5.6 | 23 Dec 2026 | Hardening of device data uploads |
 | v1.5.7 | 23 Dec 2026 | Readings are stored for registered devices only |
+| v1.5.8 | 28 Dec 2026 | Receipts for readings a device keeps while offline |
 
 ---
 

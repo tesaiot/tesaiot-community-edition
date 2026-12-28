@@ -5,6 +5,21 @@ All notable changes to TESAIoT Community Edition are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.8] - 2026-12-28
+
+Upgrade with `make upgrade` ([docs/en/upgrade.md](docs/en/upgrade.md)).
+
+### Added
+
+- A device that stores readings while offline can ask for a receipt over MQTT:
+  each `(device, log, seq)` is stored once, and the answer arrives on
+  `device/<id>/commands/telemetry_ack`. See
+  [docs/en/device-management.md](docs/en/device-management.md).
+
+### Changed
+
+- Readings without a `receipt` are handled as before.
+
 ## [1.5.7] - 2026-12-23
 
 A hardening release. Upgrade with `make upgrade` ([docs/en/upgrade.md](docs/en/upgrade.md)).
