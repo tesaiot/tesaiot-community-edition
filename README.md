@@ -56,7 +56,7 @@ The device must subscribe to `device/<id>/commands/config`. The sample code on t
 
 Needs Dev Kit MicroPython firmware **2.8.9 or newer** ([releases](https://github.com/tesaiot/tesaiot-pse84-devkit-sdk/releases)).
 
-1. The server certificate must name the address the board calls. Set it once: `make set-domain DOMAIN=<name or IP>`, then `make init-pki`.
+1. The server certificate must name the address the board calls. On an installed server, set it once: `make set-domain DOMAIN=<name or IP>`, then `make init-pki`.
 2. Add a device, set its password with **Reset Password**, and take `ca-root.pem` from its Server-TLS bundle.
 3. Join the board to Wi-Fi and run:
 
