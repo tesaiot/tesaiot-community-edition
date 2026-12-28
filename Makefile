@@ -46,7 +46,7 @@ set-domain: ## Set/change the public domain in one place: make set-domain DOMAIN
 	  $(COMPOSE) up -d && $(COMPOSE) up -d --force-recreate vault-agent emqx api && \
 	  echo "Domain wired and services recreated. Now run: make init-pki  (re-appends the client-CA chain for the regenerated cert)"; \
 	else \
-	  echo "Domain written to .env. Vault PKI is not set up yet, so nothing was restarted. Next: make install. By hand: follow docs/en/installation.md, sections 5.4 to 5.7."; \
+	  echo "Domain written to .env. Vault PKI is not set up yet, so nothing was restarted. Next: make install."; \
 	fi
 
 preflight: ## Check host prerequisites (docker, ports, disk, .env)
