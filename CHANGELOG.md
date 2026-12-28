@@ -20,6 +20,14 @@ Upgrade with `make upgrade` ([docs/en/upgrade.md](docs/en/upgrade.md)).
 
 - Readings without a `receipt` are handled as before.
 
+### Before going back to 1.5.7
+
+- Without a restored backup, a device that asks for receipts gets no answer
+  from 1.5.7, sends its readings again, and they are stored as duplicate rows.
+  Restore the pre-upgrade backup, or first stop the device asking: send its
+  readings without the `receipt` field. See
+  [docs/en/upgrade.md](docs/en/upgrade.md#6-rolling-back).
+
 ## [1.5.7] - 2026-12-23
 
 A hardening release. Upgrade with `make upgrade` ([docs/en/upgrade.md](docs/en/upgrade.md)).

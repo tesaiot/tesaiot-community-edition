@@ -334,6 +334,13 @@ Going back from 1.5.1 to an older release by hand: first keep the broker's data 
 `export` and `retire` (see "From 1.5.0 or earlier" above), and load it with `import`
 after the older release is up. `make upgrade`'s own roll-back does this by itself.
 
+Going back from 1.5.8 to 1.5.7: a device that asks for receipts
+([device-management.md](device-management.md), "Readings a device keeps while offline")
+gets no answer from 1.5.7, sends its readings again, and they are stored as duplicate
+rows. Either restore the pre-upgrade backup (step 3 below), or stop the request first:
+change the device so that it sends its readings without the `receipt` field. The
+platform has no switch for this.
+
 If an upgrade misbehaves:
 
 ```bash
