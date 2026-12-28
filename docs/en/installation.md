@@ -304,20 +304,24 @@ policy, creates the AppRole used by `vault-agent`, and appends the Vault
 client-CA chain to `config/tls/ca-bundle.pem` (what the nginx mTLS ingest
 verifies device certs against).
 
-### 5.5 Start the rest of the stack
+### 5.5 Initialise databases
+
+The databases come first: the API creates the admin and the MQTT bridge
+accounts when it starts, and can only write them once the replica set exists.
 
 ```bash
-make up               # docker compose up -d
-```
-
-### 5.6 Initialise databases
-
-```bash
+docker compose up -d mongodb timescaledb redis
 make init-db          # ./scripts/init-databases.sh
 ```
 
 Initiates the MongoDB single-node replica set `rs0` and verifies the
 `device_telemetry` hypertable created by `init-timescale.sql`.
+
+### 5.6 Start the rest of the stack
+
+```bash
+make up               # docker compose up -d
+```
 
 ### 5.7 Provision EMQX and APISIX
 

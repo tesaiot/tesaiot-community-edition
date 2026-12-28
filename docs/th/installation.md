@@ -141,7 +141,8 @@ make install PREBUILT=1 WIZARD=1
 
 **ลำดับสำคัญ**: ต้องยก Vault ขึ้นและรัน `make init-pki` ก่อนยก stack ที่เหลือ
 (vault-agent ต้องรอ AppRole credential ที่ init-pki เป็นคนสร้าง ไม่เช่นนั้น
-`depends_on` ของ api จะไม่มีวันผ่าน):
+`depends_on` ของ api จะไม่มีวันผ่าน) และต้องรัน `make init-db` ก่อน `make up`
+เพราะ api สร้างบัญชีผู้ดูแลและบัญชีของ MQTT bridge ตอนเริ่มทำงาน:
 
 ```bash
 make preflight              # ตรวจสอบ prerequisite ของ host
@@ -149,10 +150,12 @@ make secrets                # สร้าง .env, mongo keyfile, TLS certs + r
 make build                  # build อิมเมจจาก source  (หรือ: make pull — ดึงอิมเมจ pre-built จาก GHCR)
 docker compose up -d vault  # ยก Vault ขึ้นก่อน
 make init-pki               # initialise/unseal Vault และสร้าง PKI
+docker compose up -d mongodb timescaledb redis  # ยกฐานข้อมูลก่อน
+make init-db                # ตั้งค่า MongoDB replica set + ตรวจ TimescaleDB (ต้องทำก่อน make up)
 make up                     # ยก stack ที่เหลือขึ้นทั้งหมด
-make init-db                # ตั้งค่า MongoDB replica set + ตรวจ TimescaleDB
 make init-emqx              # provision broker auth (internal bridge user)
 make init-apisix            # sync admin key + ตรวจสอบ route ของ APISIX
+docker compose restart apisix
 make health                 # ตรวจสุขภาพและพิมพ์ตารางสถานะ
 ```
 
