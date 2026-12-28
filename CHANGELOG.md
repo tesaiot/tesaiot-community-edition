@@ -25,6 +25,10 @@ Upgrade with `make upgrade` ([docs/en/upgrade.md](docs/en/upgrade.md)).
 - **Download CA Certificate Chain** gives the intermediate and the root
   certificate. It gave the intermediate only, and clients such as mosquitto and
   Node.js refused to connect with that file: download it again.
+- `make set-domain` also renews the certificate on the MQTT ports (8883, 8884,
+  8084). They kept the old name until the services were recreated by hand.
+- A slow machine gets five minutes, not two, before the message broker is
+  reported unhealthy.
 
 ### Before going back to 1.5.7
 

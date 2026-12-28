@@ -552,8 +552,9 @@ services:
       retries: 12
       # EMQX can need a minute or more to answer on a small or busy host, and each
       # `emqx ctl` probe starts an Erlang node of its own. Failures inside the start
-      # period do not count, so allow two minutes before the retries begin.
-      start_period: 120s
+      # period do not count, so allow five minutes before the retries begin; a
+      # broker that answers sooner is healthy at once.
+      start_period: 300s
 
   # ---------------------------------------------------------------------------
   # MQTT TLS edge - ends TLS on 8884/8084 (hybrid key exchange) in front of EMQX
