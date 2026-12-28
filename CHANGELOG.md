@@ -20,6 +20,12 @@ Upgrade with `make upgrade` ([docs/en/upgrade.md](docs/en/upgrade.md)).
 
 - Readings without a `receipt` are handled as before.
 
+### Fixed
+
+- **Download CA Certificate Chain** gives the intermediate and the root
+  certificate. It gave the intermediate only, and clients such as mosquitto and
+  Node.js refused to connect with that file: download it again.
+
 ### Before going back to 1.5.7
 
 - Without a restored backup, a device that asks for receipts gets no answer

@@ -16,6 +16,7 @@ Copyright (C) 2024-2025 Wiroon Sriborrirux, Founder, BDH Corporation.
 import os
 import logging
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from flask import Blueprint, request, jsonify, g, Response
 from bson import ObjectId
@@ -1753,6 +1754,12 @@ def get_pending_certificates():
         logger.error(f"Error getting pending certificates: {e}")
         return jsonify({'error': 'Failed to get pending certificates'}), 500
 
+def _certificates_only(pem):
+    """The certificate blocks of ``pem``, one after another; nothing else of it."""
+    blocks = re.findall(r'-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----', pem or '', re.S)
+    return ''.join(block + '\n' for block in blocks)
+
+
 @certificates_bp.route('/ca-chain', methods=['GET'])
 @require_auth
 def download_ca_chain():
@@ -1801,10 +1808,11 @@ def download_ca_chain():
         vault = get_vault()
         if vault:
             try:
-                # Read CA certificate from Vault
-                ca_cert_response = vault.read('pki-int/cert/ca')
-                if ca_cert_response and 'data' in ca_cert_response:
-                    ca_chain_content = ca_cert_response['data'].get('certificate', '')
+                # cert/ca is the intermediate alone; a client also needs the root
+                ca_cert_response = vault.read('pki-int/cert/ca_chain')
+                ca_chain_content = _certificates_only(
+                    ((ca_cert_response or {}).get('data') or {}).get('certificate', ''))
+                if ca_chain_content:
                     
                     # Return as downloadable file
                     response = Response(
