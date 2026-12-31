@@ -166,7 +166,8 @@ cosign verify ghcr.io/tesaiot/tesa-api:1.5.8 \
 # Inspect the attached SBOM and provenance attestations
 docker buildx imagetools inspect ghcr.io/tesaiot/tesa-api:1.5.8 \
   --format '{{ json .Provenance }}'
-cosign download sbom ghcr.io/tesaiot/tesa-api:1.5.8
+docker buildx imagetools inspect ghcr.io/tesaiot/tesa-api:1.5.8 \
+  --format '{{ json .SBOM }}'
 ```
 
 Repeat for `tesa-admin-ui` and `tesa-mqtt-bridge`. A failed `cosign verify`

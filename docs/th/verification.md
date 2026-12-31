@@ -158,7 +158,8 @@ cosign verify ghcr.io/tesaiot/tesa-api:1.5.8 \
 # ดู SBOM และ provenance ที่แนบมา
 docker buildx imagetools inspect ghcr.io/tesaiot/tesa-api:1.5.8 \
   --format '{{ json .Provenance }}'
-cosign download sbom ghcr.io/tesaiot/tesa-api:1.5.8
+docker buildx imagetools inspect ghcr.io/tesaiot/tesa-api:1.5.8 \
+  --format '{{ json .SBOM }}'
 ```
 
 ทำซ้ำกับ `tesa-admin-ui` และ `tesa-mqtt-bridge` ถ้า `cosign verify` ล้มเหลว แปลว่า
