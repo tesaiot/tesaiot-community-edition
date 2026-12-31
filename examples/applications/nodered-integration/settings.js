@@ -30,7 +30,7 @@ module.exports = {
   functionExternalModules: true,
   exportGlobalContextKeys: true,
   functionGlobalContext: {
-    TESAIOT_BASE_URL: process.env.TESAIOT_BASE_URL || 'https://admin.tesaiot.com/api/v1/external',
+    TESAIOT_BASE_URL: process.env.TESAIOT_BASE_URL || 'https://localhost/api/v1',
     TESAIOT_API_KEY: process.env.TESAIOT_API_KEY || undefined
   },
   nodesDir,

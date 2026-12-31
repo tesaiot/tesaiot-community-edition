@@ -190,5 +190,3 @@ Apache License 2.0 - See [LICENSE](./LICENSE) file.
 ## Support
 
 - GitHub Issues: https://github.com/tesaiot/platform/issues
-- Documentation: https://docs.tesaiot.com
-- Community: https://community.tesaiot.com

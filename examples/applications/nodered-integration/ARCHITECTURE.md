@@ -101,10 +101,10 @@ nodered-integration/
 // tesaiot-config node properties
 {
   "name": "TESAIoT Production",
-  "mqttHost": "mqtt.tesaiot.com",
+  "mqttHost": "localhost",
   "mqttPort": 8085,
   "mqttProtocol": "wss",
-  "apiUrl": "https://admin.tesaiot.com/api/v1",
+  "apiUrl": "https://localhost/api/v1",
   "apiKey": "***",
   "organizationId": "my-org"
 }

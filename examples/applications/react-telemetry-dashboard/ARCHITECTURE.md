@@ -103,7 +103,7 @@ App
 import axios from 'axios';
 
 const client = axios.create({
-  baseURL: 'https://admin.tesaiot.com/api/v1',
+  baseURL: 'https://localhost/api/v1',
   headers: {
     'X-API-Key': process.env.VITE_API_KEY,
   },
@@ -161,6 +161,6 @@ npm run build
 
 ```bash
 # .env
-VITE_API_URL=https://admin.tesaiot.com/api/v1
+VITE_API_URL=https://localhost/api/v1
 VITE_API_KEY=your_api_key
 ```
