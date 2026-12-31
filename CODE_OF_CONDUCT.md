@@ -60,7 +60,7 @@ an individual is officially representing the community in public spaces.
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported to the project maintainers responsible for enforcement at
-**conduct@tesaiot.dev**. All complaints will be reviewed and investigated
+**contact@tesa.or.th**. All complaints will be reviewed and investigated
 promptly and fairly. All maintainers are obligated to respect the privacy and
 security of the reporter of any incident.
 
@@ -113,7 +113,7 @@ TESAIoT Platform เป็นประสบการณ์ที่ปราศ
 ### การบังคับใช้
 
 สามารถรายงานพฤติกรรมที่ไม่เหมาะสมหรือการคุกคามได้ที่ผู้ดูแลโครงการที่
-**conduct@tesaiot.dev** ทุกข้อร้องเรียนจะได้รับการพิจารณาและตรวจสอบอย่างรวดเร็วและ
+**contact@tesa.or.th** ทุกข้อร้องเรียนจะได้รับการพิจารณาและตรวจสอบอย่างรวดเร็วและ
 เป็นธรรม ผู้ดูแลทุกคนมีหน้าที่เคารพความเป็นส่วนตัวและความปลอดภัยของผู้รายงานเหตุการณ์
 
 ### ขอบเขต
