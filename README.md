@@ -223,7 +223,7 @@ Videos (Thai, with captions):
 - [Install TESAIoT Platform CE and let BENTO Scene send data into it](https://www.youtube.com/watch?v=Y2iPEaKX87E)
 - [Use the values from TESAIoT CE in other apps: web page, React, Node-RED, n8n](https://www.youtube.com/watch?v=VpVw6W21ek0)
 - [reTerminal with BENTO Scene and TESAIoT CE using the hybrid key exchange](https://www.youtube.com/watch?v=nzazf0qYKm0)
-- [Python, Node-RED and mosquitto with BENTO Scene and TESAIoT CE](https://www.youtube.com/watch?v=J3zgDhHm1Tc)
+- [mosquitto, Node-RED and Python: hybrid key exchange with BENTO Scene and TESAIoT CE](https://www.youtube.com/watch?v=qTQxOL26Rdw) (in English)
 
 ## What's new in v1.4.4
 

@@ -257,7 +257,7 @@ TESAIoT Dev Kit (MicroPython 2.8.9 ขึ้นไป) ส่งค่าที�
 - [ติดตั้ง TESAIoT Platform CE แล้วให้ BENTO Scene ส่งข้อมูลเข้าไป](https://www.youtube.com/watch?v=Y2iPEaKX87E)
 - [ดึงค่าจาก TESAIoT CE ไปใช้ในแอปอื่น: หน้าเว็บ, React, Node-RED, n8n](https://www.youtube.com/watch?v=VpVw6W21ek0)
 - [reTerminal ต่อ BENTO Scene และ TESAIoT CE ด้วยกุญแจแบบผสม X25519MLKEM768](https://www.youtube.com/watch?v=nzazf0qYKm0)
-- [Python, Node-RED และ mosquitto ต่อ BENTO Scene และ TESAIoT CE](https://www.youtube.com/watch?v=J3zgDhHm1Tc)
+- [mosquitto, Node-RED และ Python แลกกุญแจแบบผสมกับ BENTO Scene และ TESAIoT CE](https://www.youtube.com/watch?v=MmWRVF4NCLk)
 
 ## มีอะไรใหม่ใน v1.4.4
 
